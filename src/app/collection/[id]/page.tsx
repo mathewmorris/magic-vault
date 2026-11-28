@@ -7,6 +7,7 @@ import Button from "~/components/Button";
 import { AffiliateDisclosure } from "~/components/BuyLinks";
 import CollectionCards from "~/components/CollectionCards";
 import CollectionName from "~/components/CollectionName";
+import CollectionValueChart from "~/components/CollectionValueChart";
 import ExportMenu from "~/components/ExportMenu";
 import ImportPanel, { type ImportSummary } from "~/components/ImportPanel";
 import SearchBar from "~/components/SearchBar";
@@ -274,6 +275,7 @@ export default function Page() {
                 Prices from Scryfall, updated daily
               </a>
             </p>
+            <CollectionValueChart collectionId={collection.id} totalCents={value.totalCents} />
           </div>
         )}
         {cardsQuery.isError ? (

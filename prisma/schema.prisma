@@ -51,6 +51,7 @@ model Card {
   // Scryfall's purchase_uris. Refreshed by the daily sync.
   purchase_uris    Json?   @db.JsonB
   price            CardPrice?
+  priceHistory     CardPriceHistory[]
   embeddings       CardEmbedding[]
 
   @@index([oracle_id])
@@ -71,6 +72,24 @@ model CardPrice {
   cardId    String   @id
   prices    Json?    @db.JsonB
   updatedAt DateTime @default(now())
+}
+
+// A card's USD prices on the days they changed, in whole cents, for the
+// price history chart. Written by the nightly sync's price snapshot
+// (scryfall-data-broker/price_history.py), only for cards that are in
+// someone's collection or deck, and only when a price differs from the
+// card's last row: the price on any day is the newest row on or before it.
+// That keeps the table small enough for the free database. History starts
+// the day the snapshot first ran.
+model CardPriceHistory {
+  card      Card     @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  cardId    String
+  day       DateTime @db.Date
+  usd       Int?
+  usdFoil   Int?
+  usdEtched Int?
+
+  @@id([cardId, day])
 }
 
 // Official rulings for one oracle card (every printing of a card shares
@@ -126,6 +145,25 @@ model Collection {
     userId        String
     deletedAt       DateTime?
     cardEntries   CardsOnCollections[]
+    valueHistory  CollectionValueSnapshot[]
+}
+
+// What a collection was worth on one day, from the nightly price snapshot
+// (scryfall-data-broker/price_history.py): the same sum as the collection
+// page's "Total value" (price for each entry's finish times count), in whole
+// cents, for what was in the collection that day. One small row per
+// collection per day.
+model CollectionValueSnapshot {
+    collection    Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+    collectionId  String
+    day           DateTime   @db.Date
+    totalCents    Int
+    // Entries with no price for their finish (left out of totalCents).
+    unpriced      Int
+    // Copies counted, priced or not.
+    cardCount     Int
+
+    @@id([collectionId, day])
 }
 
 // One row per card in a collection, with how many copies are in it.

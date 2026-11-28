@@ -6,7 +6,7 @@ import { isScryfallFallbackEnabled, scryfall } from "../../scryfall/client";
 import { buildCard, emptyCardRowFields } from "../../testing/cardFixture";
 import { affiliateConfig } from "../../affiliate";
 import { buyLinks } from "~/utils/buyLinks";
-import { PRINTINGS_LIMIT } from "./card";
+import { PRICE_HISTORY_LIMIT, PRINTINGS_LIMIT } from "./card";
 import { type CardSearchRow } from "../../search/buildCardSearch";
 
 jest.mock("../../scryfall/client", () => ({
@@ -36,6 +36,7 @@ describe("card procedures", () => {
     jest.clearAllMocks();
     fallbackEnabled.mockReturnValue(false);
     mockedAffiliateConfig.mockReturnValue({ enabled: false });
+    prismaMock.cardPriceHistory.findMany.mockResolvedValue([]);
   });
 
   describe("byId", () => {
@@ -52,6 +53,8 @@ describe("card procedures", () => {
           released_at: "1993-10-01",
           image_uris: null,
           card_faces: null,
+          finishes: ["nonfoil"],
+          price: { prices: { usd: "30000.00" } },
         },
       ];
       prismaMock.card.findUnique.mockResolvedValue(card);
@@ -61,11 +64,15 @@ describe("card procedures", () => {
 
       expect(result).toStrictEqual({
         ...card,
+        priceHistory: [],
         printings,
         hasMorePrintings: false,
         buyLinks: buyLinks(card),
       });
-      expect(prismaMock.card.findUnique).toHaveBeenCalledWith({ where: { id: "a" } });
+      expect(prismaMock.card.findUnique).toHaveBeenCalledWith({
+        where: { id: "a" },
+        include: { price: { select: { prices: true } } },
+      });
     });
 
     test("asks for other printings of the same oracle card, newest first, list columns only", async () => {
@@ -86,6 +93,8 @@ describe("card procedures", () => {
           released_at: true,
           image_uris: true,
           card_faces: true,
+          finishes: true,
+          price: { select: { prices: true } },
         },
         orderBy: [{ released_at: { sort: "desc", nulls: "last" } }, { id: "asc" }],
         take: PRINTINGS_LIMIT + 1,
@@ -111,11 +120,33 @@ describe("card procedures", () => {
 
       expect(result).toStrictEqual({
         ...card,
+        priceHistory: [],
         printings: [],
         hasMorePrintings: false,
         buyLinks: buyLinks(card),
       });
       expect(prismaMock.card.findMany).not.toHaveBeenCalled();
+    });
+
+    test("returns this printing's price changes oldest first, days as YYYY-MM-DD", async () => {
+      prismaMock.card.findUnique.mockResolvedValue(buildCard({ id: "a" }));
+      prismaMock.cardPriceHistory.findMany.mockResolvedValue([
+        { cardId: "a", day: new Date("2026-12-03T00:00:00Z"), usd: 175, usdFoil: 400, usdEtched: null },
+        { cardId: "a", day: new Date("2026-12-01T00:00:00Z"), usd: 150, usdFoil: 400, usdEtched: null },
+      ]);
+
+      const result = await callerWithoutSession().card.byId({ id: "a" });
+
+      expect(result.priceHistory).toEqual([
+        { cardId: "a", day: "2026-12-01", usd: 150, usdFoil: 400, usdEtched: null },
+        { cardId: "a", day: "2026-12-03", usd: 175, usdFoil: 400, usdEtched: null },
+      ]);
+      expect(prismaMock.cardPriceHistory.findMany).toHaveBeenCalledWith({
+        where: { cardId: "a" },
+        select: { day: true, usd: true, usdFoil: true, usdEtched: true },
+        orderBy: { day: "desc" },
+        take: PRICE_HISTORY_LIMIT,
+      });
     });
 
     test("buy links carry no affiliate tracking while the switch is off", async () => {
