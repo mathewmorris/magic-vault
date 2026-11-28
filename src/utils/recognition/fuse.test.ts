@@ -1050,6 +1050,15 @@ describe("Mat's Goblin Piledriver (Onslaught #205, no pictures indexed)", () => 
     expect(result.confident).toBe(true);
   });
 
+  test("a World Championship deck card is gold-bordered even with no border on its row", () => {
+    const result = rankRecognition({ ...base, border: { value: "black", quality: 0.9 } });
+    expect(signal(byId(result, "gp-wc03"), "border")[0]?.agreement).toBe(-1);
+    const noBorder = card("gp-wc03b", "Goblin Piledriver", "wc03", "we205", { released_at: "2003-08-06" });
+    const again = rankRecognition({ ...base, named: [ons, noBorder], border: { value: "black", quality: 0.9 } });
+    expect(signal(byId(again, "gp-wc03b"), "border")[0]?.agreement).toBe(-1);
+    expect(signal(byId(again, "gp-ons"), "border")).toHaveLength(0);
+  });
+
   test("a number bigger than the set's total is a misread and counts for nothing", () => {
     const result = rankRecognition({ ...base, collector: collector(null, "351", { total: "350" }) });
     expect(result.confident).toBe(false);

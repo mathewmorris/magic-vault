@@ -370,8 +370,16 @@ export function symbolEvidence(card: ScanCard, input: RecognitionInput): SignalE
 
 // ---- Border ----
 
+/**
+ * World Championship decks and the Pro Tour Collector Set are all
+ * gold-bordered: known from the set alone when a row has no border_color yet.
+ */
+const GOLD_BORDER_SETS = /^(wc\d{2}|ptc)$/;
+
 function borderEvidence(card: ScanCard, input: RecognitionInput): SignalEvidence[] {
-  const actual = (card as ScanCard & CueFields).border_color?.trim().toLowerCase();
+  const stored = (card as ScanCard & CueFields).border_color?.trim().toLowerCase();
+  const fromSet = !stored && GOLD_BORDER_SETS.test(card.set?.toLowerCase() ?? "");
+  const actual = stored || (fromSet ? "gold" : undefined);
   const read = input.border;
   if (!actual || !read) return [];
   const agrees = read.value === actual;
@@ -379,7 +387,7 @@ function borderEvidence(card: ScanCard, input: RecognitionInput): SignalEvidence
     evidence(
       "border",
       agrees ? 1 : -1,
-      read.quality,
+      fromSet ? read.quality * 0.8 : read.quality,
       `looks ${read.value}${agrees ? "" : `, card is ${actual}`}`,
     ),
   ];
