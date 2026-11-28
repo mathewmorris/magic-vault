@@ -42,8 +42,14 @@ const NAMES = [
   "The One Ring",
 ];
 
-async function scryfall(url) {
+async function scryfall(url, tries = 5) {
   const response = await fetch(url, { headers });
+  // Scryfall rate limits shared CI runners; wait and try again.
+  if (response.status === 429 && tries > 1) {
+    const wait = Number(response.headers.get("retry-after")) * 1000 || 2000;
+    await new Promise((r) => setTimeout(r, wait));
+    return scryfall(url, tries - 1);
+  }
   if (!response.ok) throw new Error(`Scryfall ${response.status} for ${url}`);
   return response.json();
 }
@@ -57,7 +63,7 @@ async function named(name, set) {
     return await scryfall(`https://api.scryfall.com/cards/named?${query}`);
   } catch (err) {
     console.warn(`${name} not found in ${set}, using Scryfall's pick: ${err.message}`);
-    await new Promise((r) => setTimeout(r, 120));
+    await new Promise((r) => setTimeout(r, 250));
     return named(name);
   }
 }
@@ -93,7 +99,7 @@ const cards = [];
 for (const line of NAMES) {
   const [name, set] = line.split("|");
   cards.push(await named(name, set));
-  await new Promise((r) => setTimeout(r, 120));
+  await new Promise((r) => setTimeout(r, 250));
 }
 
 const prisma = new PrismaClient();
