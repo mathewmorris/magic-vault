@@ -7,14 +7,27 @@ import AuthButton from "~/components/AuthButton";
 import SupportLink from "~/components/SupportLink";
 import { env } from "~/env";
 import { getServerAuthSession } from "~/server/auth";
+import { siteUrl } from "~/server/linkPreview/siteUrl";
 import "~/styles/globals.css";
 import { Providers } from "./providers";
 
+const SITE_DESCRIPTION =
+  "A web app for managing and playtesting your Magic the Gathering card collection.";
+
 export const metadata: Metadata = {
+  // Makes link preview URLs (og:image, og:url) absolute, which chat apps need.
+  metadataBase: siteUrl(),
   title: "Magic Vault",
-  description:
-    "A web app for managing and playtesting your Magic the Gathering card collection.",
+  description: SITE_DESCRIPTION,
   icons: { icon: "/favicon.ico" },
+  // The preview image itself comes from opengraph-image.tsx.
+  openGraph: {
+    type: "website",
+    siteName: "Magic Vault",
+    title: "Magic Vault",
+    description: SITE_DESCRIPTION,
+  },
+  twitter: { card: "summary_large_image" },
 };
 
 type NavLink = { href: string; label: string };

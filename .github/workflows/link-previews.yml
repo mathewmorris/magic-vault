@@ -1,0 +1,81 @@
+name: Link previews
+# What chat apps show for a shared Magic Vault link: reads card and site pages
+# the way a crawler does (no JS), checks the preview image, and loads the card
+# page in Chromium signed out and as each preview test user.
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  link-previews:
+    name: Link previews in a browser
+    # Playwright 1.59 has no Chromium build for ubuntu-latest (26.04) yet.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: magicvault_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SKIP_ENV_VALIDATION: "true"
+      DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/magicvault_e2e"
+      NEXTAUTH_SECRET: "ci"
+      NEXTAUTH_URL: "http://localhost:3000"
+      # Turns on the test-user sign-in (src/server/previewLogin/enabled.ts).
+      VERCEL_ENV: "preview"
+      E2E_PREVIEW_LOGIN: "on"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Database and cards
+        run: |
+          npx prisma migrate deploy
+          node e2e/link-preview/seed-cards.mjs
+
+      - name: Build
+        run: npm run build
+
+      - name: Check link previews
+        run: |
+          mkdir -p e2e-out
+          npm run start > e2e-out/server.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:3000 && break; sleep 1; done
+          curl -sf -o /dev/null http://localhost:3000 || { cat e2e-out/server.log; exit 1; }
+          npx playwright test e2e/link-preview.spec.ts --reporter=list --retries=0
+          # Keep the card preview so it can be looked at.
+          curl -sf -o e2e-out/goblin-grenade-preview.png \
+            http://localhost:3000/card/c5dacb5a-68d7-4eb0-b3ba-b1b96a100d3c/opengraph-image
+
+      - name: Server log
+        if: failure()
+        run: tail -n 200 e2e-out/server.log
+
+      - name: Preview images
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: link-previews
+          path: |
+            e2e-out/*.png
+            test-results/
+          retention-days: 7
