@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Spinner from "~/components/Spinner";
 import { COLOR_SWATCH } from "~/components/collection/ui";
 import DeckAddPanel from "~/components/deck/DeckAddPanel";
@@ -50,6 +50,16 @@ export default function DeckPage() {
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+
+  // "?import=1" (from New deck's "Create and import") opens the import
+  // panel straight away, then comes off the address so a reload doesn't.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("import") !== "1") return;
+    setImporting(true);
+    url.searchParams.delete("import");
+    window.history.replaceState(window.history.state, "", url.toString());
+  }, []);
 
   // Both queries are keyed on the id from the URL, so they start together.
   const deckQuery = api.deck.getById.useQuery({ id }, { enabled: id !== "", retry: shouldRetry });

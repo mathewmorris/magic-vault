@@ -169,6 +169,7 @@ async function fullRound(page: Page, label: string, problems: string[]) {
   } finally {
     // Leaves nothing behind, even when a step above failed.
     if (await deckExists(page.request, deck.id)) {
+      await mutate(page.request, "deck.softDelete", { deckId: deck.id });
       await mutate(page.request, "deck.destroy", { deckId: deck.id });
     }
   }

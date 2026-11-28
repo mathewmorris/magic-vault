@@ -26,11 +26,19 @@ export const deckPageProcedures = {
       });
     }),
 
-  // For good: the deck's card rows go with it (cascade).
+  // For good: the deck's card rows go with it (cascade). Only a deck that's
+  // already deleted, so one stray call can't wipe a live deck.
   destroy: protectedProcedure
     .input(z.object({ deckId: z.string() }))
     .mutation(async ({ ctx, input }) => {
       const deck = await verifyDeckOwnership(ctx.prisma, ctx.session.user.id, input.deckId);
+
+      if (deck.deletedAt === null) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Delete the deck before removing it for good",
+        });
+      }
 
       return ctx.prisma.deck.delete({
         where: { id: deck.id },
