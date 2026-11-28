@@ -74,6 +74,38 @@ it refocus, and the notice says so. It never touches the zoom: that moves the
 whole picture out from under the card's outline, and on an iPhone the preview
 visibly jumps and tears while the camera reconfigures.
 
+### Calibrating focus once (a camera that doesn't move)
+
+Autofocus is built for a camera that moves. A webcam on a stand, always the
+same distance from the mat, gains nothing from it and loses a lot: it hunts
+every time a card goes down. So the first time a camera that a page can focus
+by hand shows up, the scanner opens a Focus panel before it scans
+(`FocusCalibration.tsx`). Nothing is scanned while it's open.
+
+- **The meter** reads the card's text sharpness on the same scale as
+  `TEXT_SHARPNESS_MIN` (the pink line is what a scan needs), or the middle of
+  the picture when there's no card in view. It's smoothed and shows its best.
+- **Find best focus** sweeps the lens: 11 stops across its whole range, then 7
+  more between the best stop's neighbours, three looks at each, and takes the
+  top of a parabola through the best three (`focusCalibration.ts`). Then it
+  holds the lens there.
+- **Lens position** is a slider to set it by hand, with Save.
+- **Back to autofocus** forgets it.
+
+The best lens position is saved in the browser, per camera, under
+`magic-vault:scan:focus:<camera>`. Next time it's set before the first scan,
+without the panel. While focus is held the scanner never asks the camera to
+refocus; a blurry read tells you to put the card where you calibrated or
+calibrate again.
+
+`/focus-target` is a card-sized target to calibrate on: a black border so it's
+found like a card, fine print where a card's name and bottom line are, and a
+QR-like block of 2 mm squares. Print it at 100% or show it on a phone.
+
+Cameras that only offer manual and continuous with no lens range get "Hold
+focus here". iPhone Safari offers none of this to a page; the panel says so
+and shows only the meter.
+
 ### A different card in the same spot
 
 After a scan the tracker waits for the card to leave before it scans again.

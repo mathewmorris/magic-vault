@@ -10,9 +10,16 @@
  * moving, and tell it to focus where the card is.
  */
 
-type FocusCapabilities = { focusMode?: string[]; pointsOfInterest?: unknown; zoom?: { min: number; max: number } };
+type Range = { min: number; max: number; step?: number };
+type FocusCapabilities = {
+  focusMode?: string[];
+  focusDistance?: Range;
+  pointsOfInterest?: unknown;
+  zoom?: Range;
+};
 type FocusConstraints = MediaTrackConstraintSet & {
   focusMode?: string;
+  focusDistance?: number;
   pointsOfInterest?: { x: number; y: number }[];
   zoom?: number;
 };
@@ -87,4 +94,61 @@ export async function refocus(track: MediaStreamTrack, x: number, y: number): Pr
     }
   }
   return false;
+}
+
+// ---------------------------------------------------------------------------
+// Manual focus, for calibrating a camera that stays put (a desktop webcam).
+
+/** The lens positions a page may set by hand, or null when it can't. */
+export type FocusRange = { min: number; max: number; step: number };
+
+/** Where the lens can be set by hand: Chrome offers this on most desktop webcams, iPhones never. */
+export function manualFocusRange(track: MediaStreamTrack): FocusRange | null {
+  const caps = capabilities(track);
+  const range = caps.focusDistance;
+  if (!caps.focusMode?.includes("manual") || !range) return null;
+  const { min, max } = range;
+  if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return null;
+  const step = range.step && range.step > 0 ? range.step : (max - min) / 100;
+  return { min, max, step };
+}
+
+/** Whether the camera can hold its focus where it is (manual mode), even without a distance to set. */
+export function canHoldFocus(track: MediaStreamTrack): boolean {
+  return capabilities(track).focusMode?.includes("manual") ?? false;
+}
+
+/** The lens position the camera reports, if it reports one. */
+export function currentFocusDistance(track: MediaStreamTrack): number | null {
+  try {
+    const value = (track.getSettings?.() as { focusDistance?: number } | undefined)?.focusDistance;
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Set the lens by hand and keep it there (no autofocus). True when the camera took it. */
+export async function setFocusDistance(track: MediaStreamTrack, distance: number): Promise<boolean> {
+  const range = manualFocusRange(track);
+  if (!range) return false;
+  const clamped = Math.min(range.max, Math.max(range.min, distance));
+  return apply(track, { focusMode: "manual", focusDistance: clamped });
+}
+
+/** Stop autofocus and keep the lens where it is now. True when the camera took it. */
+export async function holdFocus(track: MediaStreamTrack): Promise<boolean> {
+  if (!canHoldFocus(track)) return false;
+  return apply(track, { focusMode: "manual" });
+}
+
+/** Which camera this is, to remember its calibration (stable per site in Chrome). */
+export function cameraId(track: MediaStreamTrack): string {
+  try {
+    const id = (track.getSettings?.() as { deviceId?: string } | undefined)?.deviceId;
+    if (id) return id;
+  } catch {
+    // Fall through to the label.
+  }
+  return track.label || "camera";
 }

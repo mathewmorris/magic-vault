@@ -8,14 +8,17 @@
  * e2e/scan/seed-cards.mjs and makes the fake camera video. Skipped without
  * E2E_FAKE_CAMERA and E2E_SCAN_TARGET.
  *
- * Seven runs: the card upright, the card going in and out of focus like a
+ * Eight runs: the card upright, the card going in and out of focus like a
  * phone refocusing (E2E_FAKE_CAMERA_REFOCUS), wobbling in a hand
  * (E2E_FAKE_CAMERA_HELD; once added it must not be read again), held upside down
  * (E2E_FAKE_CAMERA_FLIPPED), with WebGPU switched on (SwiftShader, a software
  * GPU, since phones run the models on WebGPU and headless Chromium otherwise
  * has none), and an older card with no set code on it (E2E_FAKE_CAMERA_OLD,
  * E2E_OLD_TARGET), which may be added on its own or picked from the list the
- * scanner shows when it isn't sure which printing it is.
+ * scanner shows when it isn't sure which printing it is. The eighth
+ * calibrates focus first, on a camera made to look like a desktop webcam
+ * whose lens can be set by hand (focusWebcamStub), checks the lens is held
+ * still through the scan and that the setting comes back after a reload.
  *
  * Findings are also printed as GitHub annotations, so they show on the PR's
  * checks without opening the log.
@@ -173,6 +176,49 @@ async function mainThreadStack(page: Page): Promise<string[]> {
   }
 }
 
+/**
+ * Makes the fake camera look like a desktop webcam whose lens a page can set
+ * (focusMode manual, focusDistance 0 to 250), and records every focus change
+ * in window.__focusCalls. Chromium's fake camera ignores focus, so sharpness
+ * doesn't change with it; this checks the flow, not the optics.
+ */
+function focusWebcamStub() {
+  const proto = MediaStreamTrack.prototype;
+  const lens = new WeakMap<MediaStreamTrack, Record<string, unknown>>();
+  const state = (track: MediaStreamTrack) => {
+    let s = lens.get(track);
+    if (!s) {
+      s = { focusMode: "continuous", focusDistance: 120 };
+      lens.set(track, s);
+    }
+    return s;
+  };
+  const calls: string[] = [];
+  (window as unknown as { __focusCalls: string[] }).__focusCalls = calls;
+  /* eslint-disable @typescript-eslint/unbound-method -- each is called with .call(this) */
+  const capabilities = proto.getCapabilities;
+  const settings = proto.getSettings;
+  const apply = proto.applyConstraints;
+  /* eslint-enable @typescript-eslint/unbound-method */
+  proto.getCapabilities = function (this: MediaStreamTrack) {
+    const caps = capabilities.call(this);
+    return this.kind === "video"
+      ? ({ ...caps, focusMode: ["manual", "continuous"], focusDistance: { min: 0, max: 250, step: 5 } } as MediaTrackCapabilities)
+      : caps;
+  };
+  proto.getSettings = function (this: MediaStreamTrack) {
+    const current = settings.call(this);
+    return this.kind === "video" ? ({ ...current, ...state(this) } as MediaTrackSettings) : current;
+  };
+  proto.applyConstraints = function (this: MediaStreamTrack, constraints?: MediaTrackConstraints) {
+    if (this.kind !== "video") return apply.call(this, constraints);
+    const set = (constraints?.advanced?.[0] ?? {}) as Record<string, unknown>;
+    calls.push(JSON.stringify(set));
+    Object.assign(state(this), set);
+    return Promise.resolve();
+  };
+}
+
 type ScanCase = {
   /** Test user (src/server/previewLogin/testUsers.ts). */
   id: string;
@@ -185,6 +231,8 @@ type ScanCase = {
   mayAsk?: boolean;
   /** Once added, the card stays in view: it must not be read again. */
   staysQuiet?: boolean;
+  /** Calibrate focus first, on a webcam whose lens can be set (focusWebcamStub). */
+  calibrate?: boolean;
 };
 
 const CASES: ScanCase[] = [
@@ -195,6 +243,7 @@ const CASES: ScanCase[] = [
   { id: "preview-user-deckbuilder", label: "Dana, card held upside down", video: flippedVideoFile },
   { id: "preview-user-vintage", label: "Vic, on WebGPU", video: videoFile, webGpu: true },
   { id: "preview-user-vintage", label: "Vic, older card", video: oldVideoFile, card: oldTarget, mayAsk: true },
+  { id: "preview-user-collector", label: "Casey, focus calibrated first", video: videoFile, calibrate: true },
 ];
 
 // Each case needs its own camera video (a browser launch flag), so each
@@ -211,6 +260,7 @@ function defineScanTest(user: ScanCase) {
       args: [...cameraArgs(user.video), ...(user.webGpu ? WEBGPU_ARGS : [])],
     });
     const context = await browser.newContext({ baseURL, permissions: ["camera"] });
+    if (user.calibrate) await context.addInitScript(focusWebcamStub);
     const page = await context.newPage();
     const problems = watchProblems(page);
     const timeline: string[] = [];
@@ -283,6 +333,37 @@ function defineScanTest(user: ScanCase) {
       );
       mark("camera playing");
 
+      const focusPanel = page.getByTestId("focus-calibration");
+      const focusStatus = page.getByTestId("focus-status");
+      const focusDone = page.getByTestId("focus-done");
+      if (user.calibrate) {
+        // A camera whose lens can be set, never calibrated: focus comes first.
+        await expect(focusPanel, "the focus step opens by itself").toHaveAttribute("open", "", { timeout: 10_000 });
+        await expect(page.getByTestId("focus-sharpness"), "the meter reads the picture").not.toHaveText("...", {
+          timeout: 10_000,
+        });
+        await page.getByRole("button", { name: "Find best focus" }).click();
+        await expect(focusStatus, "focus found, held and saved").toHaveText("held, saved for this camera", {
+          timeout: 60_000,
+        });
+        const saved = await page.evaluate(() =>
+          Object.keys(localStorage).filter((key) => key.startsWith("magic-vault:scan:focus:")),
+        );
+        expect(saved, "the focus is saved for this camera").toHaveLength(1);
+        mark(`focus calibrated: ${(await focusStatus.textContent()) ?? ""}; ${(await page.getByTestId("focus-message").textContent()) ?? ""}`);
+        const panelShot = await focusPanel.screenshot({ type: "png" }).catch(() => null);
+        if (panelShot) console.log(`E2E_IMAGE focus-panel ${user.id} data:image/png;base64,${panelShot.toString("base64")}`);
+        await page.evaluate(() => {
+          (window as unknown as { __focusCalls: string[] }).__focusCalls.length = 0;
+        });
+        await focusDone.click();
+        await expect(focusPanel).not.toHaveAttribute("open", "");
+      } else if (await focusDone.isVisible()) {
+        // The fake camera offers manual focus here: skip the focus step.
+        mark("focus step offered; skipping it");
+        await focusDone.click();
+      }
+
       // What the scanner says while it works, so a miss shows where it gave up.
       const added = page.getByText(`Added ${card!.name}`).first();
       // When the scanner isn't sure, the right printing must be on its list.
@@ -292,6 +373,12 @@ function defineScanTest(user: ScanCase) {
       let lastSays = "";
       let picked = false;
       while (Date.now() < addBy && !(await added.isVisible())) {
+        if (!user.calibrate && (await focusDone.isVisible())) {
+          // The focus step can open a moment after the camera starts.
+          mark("focus step offered; skipping it");
+          await focusDone.click();
+          continue;
+        }
         if (user.mayAsk && !picked && (await option.isVisible())) {
           mark(`not sure, asked; picking ${detail}`);
           await option.click();
@@ -315,6 +402,29 @@ function defineScanTest(user: ScanCase) {
         .catch(() => []);
       if (corners.length) mark(`debug corner labels: ${corners.join(" ")}`);
       await expect(page.getByText(/Added this session: 1 card/)).toBeVisible();
+      if (user.calibrate) {
+        // Held focus stays held: nothing during the scan asked for autofocus
+        // or a new focus point.
+        const calls = await page.evaluate(() => (window as unknown as { __focusCalls: string[] }).__focusCalls);
+        expect(
+          calls.filter((call) => /continuous|single-shot|pointsOfInterest/.test(call)),
+          "focus stays held while scanning",
+        ).toEqual([]);
+        mark(`focus calls while scanning: ${calls.length ? calls.join(" ") : "none"}`);
+        // Next visit: the saved focus is set before scanning, no step.
+        await page.reload();
+        await page.waitForFunction(() => {
+          const video = document.querySelector("video");
+          return !!video && video.videoWidth > 0;
+        });
+        await expect(focusStatus, "the saved focus comes back").toHaveText("held, saved for this camera", {
+          timeout: 10_000,
+        });
+        await expect(focusPanel, "no focus step once it's saved").not.toHaveAttribute("open", "");
+        const restored = await page.evaluate(() => (window as unknown as { __focusCalls: string[] }).__focusCalls);
+        expect(restored.some((call) => call.includes('"focusMode":"manual"') && call.includes("focusDistance"))).toBe(true);
+        mark(`after a reload: ${restored.join(" ")}`);
+      }
       if (user.staysQuiet) {
         // The same card, still wobbling in view, is done: reading it again
         // (and again) is what made the preview tear on a real webcam.

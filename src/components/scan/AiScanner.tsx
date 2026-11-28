@@ -44,6 +44,7 @@ import type { RecognitionCandidate } from "~/utils/recognition/fuse";
 import { logScan, markLastUndone } from "~/utils/recognition/scanLog";
 import { encodeSymbol, SYMBOL_SIZE } from "~/utils/recognition/setSymbol";
 import type { SetSymbolOutcome } from "~/utils/recognition/orientation";
+import FocusCalibration, { type FocusReading } from "./FocusCalibration";
 import ScoringTuner from "./ScoringTuner";
 import type { Quad } from "~/utils/recognition/geometry";
 import { FocusSampler, quadBounds, regionSharpness, textSharpness } from "~/utils/recognition/focus";
@@ -520,9 +521,50 @@ export default function AiScanner({
   const trackRef = useRef<MediaStreamTrack | null>(null);
   /** Whether the lens was pointed at the card in view (reset when it's gone). */
   const focusedOnCardRef = useRef(false);
+  const [cameraTrack, setCameraTrack] = useState<MediaStreamTrack | null>(null);
   const handleTrack = useCallback((track: MediaStreamTrack | null) => {
     trackRef.current = track;
     focusedOnCardRef.current = false;
+    setCameraTrack(track);
+  }, []);
+  /** Focus is held still (calibrated or set by hand): no focus hints, nothing that starts a hunt. */
+  const focusLockedRef = useRef(false);
+  const [focusLocked, setFocusLocked] = useState(false);
+  /** The focus panel is open: watch the card but don't scan it. */
+  const calibratingRef = useRef(false);
+  const handleFocusLock = useCallback((locked: boolean) => {
+    focusLockedRef.current = locked;
+    setFocusLocked(locked);
+  }, []);
+  const handleFocusPanel = useCallback((open: boolean) => {
+    calibratingRef.current = open;
+  }, []);
+  /**
+   * How sharp the picture is now, for the focus meter: the card's text (the
+   * same score a scan needs) when there's an outline, else the middle of the
+   * picture. With `region`, that spot.
+   */
+  const measureFocus = useCallback((region?: Quad | null): FocusReading<Quad> | null => {
+    const grab = grabRef.current;
+    const video = frameSizeRef.current;
+    if (!grab || !video) return null;
+    const quad = region === undefined ? lastQuadRef.current : region;
+    const maxSide = captureMaxSide(quad, video.width, video.height);
+    const canvas = grab(maxSide);
+    if (!canvas) return null;
+    const frame = canvasToRgba(canvas, maxSide);
+    if (quad) {
+      const text = measureText(frame, scaleQuad(quad, frame.width / video.width));
+      if (text !== null) return { value: text, kind: "text", region: quad };
+    }
+    const middle = {
+      x: Math.round(frame.width * 0.3),
+      y: Math.round(frame.height * 0.3),
+      width: Math.round(frame.width * 0.4),
+      height: Math.round(frame.height * 0.4),
+    };
+    const value = regionSharpness(frame, middle);
+    return Number.isFinite(value) ? { value, kind: "picture", region: null } : null;
   }, []);
   const trackerRef = useRef<AutoCaptureTracker | null>(null);
   if (!trackerRef.current) {
@@ -772,7 +814,8 @@ export default function AiScanner({
           setSoft(true);
           const track = trackRef.current;
           const video = frameSizeRef.current;
-          if (track && quad && video) {
+          // Held focus is calibrated for this spot: refocusing would undo it.
+          if (track && quad && video && !focusLockedRef.current) {
             const cx = quad.reduce((sum, p) => sum + p.x, 0) / quad.length / video.width;
             const cy = quad.reduce((sum, p) => sum + p.y, 0) / quad.length / video.height;
             await refocus(track, cx, cy);
@@ -838,12 +881,20 @@ export default function AiScanner({
         const sure = detection && detection.source !== "guide" && detection.score >= knobs.DETECT_MIN_SCORE;
         const quad = sure ? scaleQuad(detection.quad, toVideo) : null;
         const now = Date.now();
-        const update = trackerRef.current!.update(quad, video.width, video.height, now);
         lastQuadRef.current = quad;
+        if (calibratingRef.current) {
+          // Calibrating: show the outline (the meter reads the card's text)
+          // but don't scan the target, and leave the tracker as it was.
+          setLiveQuad(quad);
+          setLiveRaw(null);
+          setOutlineStill(false);
+          return;
+        }
+        const update = trackerRef.current!.update(quad, video.width, video.height, now);
         // Point the lens at a card once when it arrives, not again while it's
         // held: a new focus point is itself a refocus.
         const track = trackRef.current;
-        if (quad && track && !focusedOnCardRef.current) {
+        if (quad && track && !focusedOnCardRef.current && !focusLockedRef.current) {
           focusedOnCardRef.current = true;
           const cx = quad.reduce((sum, p) => sum + p.x, 0) / quad.length / video.width;
           const cy = quad.reduce((sum, p) => sum + p.y, 0) / quad.length / video.height;
@@ -1051,14 +1102,22 @@ export default function AiScanner({
               Sound
             </label>
           </div>
+          <FocusCalibration
+            track={cameraTrack}
+            measure={measureFocus}
+            textMin={knobs.TEXT_SHARPNESS_MIN}
+            onLockChange={handleFocusLock}
+            onOpenChange={handleFocusPanel}
+          />
         </div>
       )}
 
       {reading && <p>Reading the card...</p>}
       {!reading && soft && (
         <p className="text-sm text-gray-400" data-testid="scan-soft">
-          The text is too blurry to trust, refocusing. If it stays blurry, move the card a little closer or
-          further away.
+          {focusLocked
+            ? "The text is too blurry to trust, and focus is held. Put the card where you calibrated, or open Focus and find it again."
+            : "The text is too blurry to trust, refocusing. If it stays blurry, move the card a little closer or further away."}
         </p>
       )}
       {!reading && !soft && attempt > 0 && (

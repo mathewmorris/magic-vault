@@ -1,4 +1,14 @@
-import { focusAt, preferContinuousFocus, refocus } from "./cameraFocus";
+import {
+  cameraId,
+  canHoldFocus,
+  currentFocusDistance,
+  focusAt,
+  holdFocus,
+  manualFocusRange,
+  preferContinuousFocus,
+  refocus,
+  setFocusDistance,
+} from "./cameraFocus";
 
 function fakeTrack(caps: Record<string, unknown> | null, apply = jest.fn(() => Promise.resolve())) {
   const track = {
@@ -80,5 +90,57 @@ describe("refocus", () => {
     const { track, apply } = fakeTrack({});
     await expect(refocus(track, 0.5, 0.5)).resolves.toBe(false);
     expect(apply).not.toHaveBeenCalled();
+  });
+});
+
+describe("manual focus", () => {
+  const webcam = { focusMode: ["manual", "continuous"], focusDistance: { min: 0, max: 250, step: 5 } };
+
+  test("reads the range a desktop webcam lets a page set", () => {
+    expect(manualFocusRange(fakeTrack(webcam).track)).toEqual({ min: 0, max: 250, step: 5 });
+  });
+
+  test("no range without manual mode, a distance, or a sensible range", () => {
+    expect(manualFocusRange(fakeTrack({ focusMode: ["continuous"], focusDistance: { min: 0, max: 1 } }).track)).toBeNull();
+    expect(manualFocusRange(fakeTrack({ focusMode: ["manual"] }).track)).toBeNull();
+    expect(manualFocusRange(fakeTrack({ focusMode: ["manual"], focusDistance: { min: 1, max: 1 } }).track)).toBeNull();
+    expect(manualFocusRange(fakeTrack(null).track)).toBeNull();
+  });
+
+  test("a missing step becomes a hundredth of the range", () => {
+    const range = manualFocusRange(fakeTrack({ focusMode: ["manual"], focusDistance: { min: 0, max: 2 } }).track);
+    expect(range?.step).toBeCloseTo(0.02);
+  });
+
+  test("sets the lens by hand, kept inside the range", async () => {
+    const { track, apply } = fakeTrack(webcam);
+    await expect(setFocusDistance(track, 300)).resolves.toBe(true);
+    expect(apply).toHaveBeenCalledWith({ advanced: [{ focusMode: "manual", focusDistance: 250 }] });
+  });
+
+  test("can't set a lens it has no range for", async () => {
+    const { track, apply } = fakeTrack({ focusMode: ["continuous"] });
+    await expect(setFocusDistance(track, 10)).resolves.toBe(false);
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  test("holds focus where manual mode exists", async () => {
+    const { track, apply } = fakeTrack({ focusMode: ["manual", "continuous"] });
+    expect(canHoldFocus(track)).toBe(true);
+    await expect(holdFocus(track)).resolves.toBe(true);
+    expect(apply).toHaveBeenCalledWith({ advanced: [{ focusMode: "manual" }] });
+    await expect(holdFocus(fakeTrack({ focusMode: ["continuous"] }).track)).resolves.toBe(false);
+  });
+
+  test("reads the lens position and the camera's id from its settings", () => {
+    const track = {
+      getSettings: () => ({ focusDistance: 120, deviceId: "abc" }),
+      label: "Logitech",
+    } as unknown as MediaStreamTrack;
+    expect(currentFocusDistance(track)).toBe(120);
+    expect(cameraId(track)).toBe("abc");
+    const bare = { getSettings: () => ({}), label: "Logitech" } as unknown as MediaStreamTrack;
+    expect(currentFocusDistance(bare)).toBeNull();
+    expect(cameraId(bare)).toBe("Logitech");
   });
 });
