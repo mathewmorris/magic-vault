@@ -4,7 +4,9 @@
 //
 //   node e2e/scan/seed-cards.mjs <out-dir>
 //
-// Writes <out-dir>/card.png and <out-dir>/target.json ({ id, name, set, collectorNumber }).
+// Writes <out-dir>/card.png and <out-dir>/target.json ({ id, name, set, collectorNumber }),
+// and the same for an older card with no set code on it (old-card.png,
+// old-target.json): those are matched by name, number and copyright year.
 
 import { PrismaClient } from "@prisma/client";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -64,22 +66,34 @@ const toRow = (card) => ({
   illustration_id: card.illustration_id ?? null,
 });
 
-const printings = await allPages(
-  `https://api.scryfall.com/cards/search?unique=prints&q=${encodeURIComponent(`!"${CARD_NAME}" lang:en`)}`,
-);
-const [target] = await allPages(
-  `https://api.scryfall.com/cards/search?unique=prints&order=released&dir=desc&q=${encodeURIComponent(TARGET_QUERY)}`,
-);
-if (!target?.image_uris?.png) throw new Error("No scannable target printing found");
+// Before 2015 the collector line has no set code: this one is M12's (2011),
+// one of several printings of the name, so the scanner has to tell them apart
+// by the number and copyright year on its bottom line.
+const OLD_CARD_NAME = "Goblin Grenade";
+const OLD_TARGET_QUERY = `!"${OLD_CARD_NAME}" set:m12 lang:en`;
 
 const prisma = new PrismaClient();
-const { count } = await prisma.card.createMany({ data: printings.map(toRow), skipDuplicates: true });
-await prisma.$disconnect();
-
 await mkdir(outDir, { recursive: true });
-const image = await fetch(target.image_uris.png, { headers: { "User-Agent": headers["User-Agent"] } });
-if (!image.ok) throw new Error(`Card image ${image.status}`);
-await writeFile(path.join(outDir, "card.png"), Buffer.from(await image.arrayBuffer()));
-const info = { id: target.id, name: target.name, set: target.set, collectorNumber: target.collector_number };
-await writeFile(path.join(outDir, "target.json"), JSON.stringify(info));
-console.log(`Seeded ${count} printings; scanning ${info.name} (${info.set} ${info.collectorNumber}).`);
+
+async function seed(name, targetQuery, prefix) {
+  const printings = await allPages(
+    `https://api.scryfall.com/cards/search?unique=prints&q=${encodeURIComponent(`!"${name}" lang:en`)}`,
+  );
+  const [target] = await allPages(
+    `https://api.scryfall.com/cards/search?unique=prints&order=released&dir=desc&q=${encodeURIComponent(targetQuery)}`,
+  );
+  if (!target?.image_uris?.png) throw new Error(`No scannable printing of ${name} found`);
+
+  const { count } = await prisma.card.createMany({ data: printings.map(toRow), skipDuplicates: true });
+
+  const image = await fetch(target.image_uris.png, { headers: { "User-Agent": headers["User-Agent"] } });
+  if (!image.ok) throw new Error(`Card image ${image.status}`);
+  await writeFile(path.join(outDir, `${prefix}card.png`), Buffer.from(await image.arrayBuffer()));
+  const info = { id: target.id, name: target.name, set: target.set, collectorNumber: target.collector_number };
+  await writeFile(path.join(outDir, `${prefix}target.json`), JSON.stringify(info));
+  console.log(`Seeded ${count} printings; scanning ${info.name} (${info.set} ${info.collectorNumber}).`);
+}
+
+await seed(CARD_NAME, TARGET_QUERY, "");
+await seed(OLD_CARD_NAME, OLD_TARGET_QUERY, "old-");
+await prisma.$disconnect();

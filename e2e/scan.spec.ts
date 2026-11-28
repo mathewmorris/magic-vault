@@ -8,10 +8,13 @@
  * e2e/scan/seed-cards.mjs and makes the fake camera video. Skipped without
  * E2E_FAKE_CAMERA and E2E_SCAN_TARGET.
  *
- * Four runs: two test users with the card upright, one with the card held
- * upside down (E2E_FAKE_CAMERA_FLIPPED), and one with WebGPU switched on
- * (SwiftShader, a software GPU), since phones run the models on WebGPU and
- * headless Chromium otherwise has none.
+ * Six runs: the card upright, the card going in and out of focus like a
+ * phone refocusing (E2E_FAKE_CAMERA_REFOCUS), held upside down
+ * (E2E_FAKE_CAMERA_FLIPPED), with WebGPU switched on (SwiftShader, a software
+ * GPU, since phones run the models on WebGPU and headless Chromium otherwise
+ * has none), and an older card with no set code on it (E2E_FAKE_CAMERA_OLD,
+ * E2E_OLD_TARGET), which may be added on its own or picked from the list the
+ * scanner shows when it isn't sure which printing it is.
  *
  * Findings are also printed as GitHub annotations, so they show on the PR's
  * checks without opening the log.
@@ -21,10 +24,15 @@ import { readFileSync } from "node:fs";
 
 const videoFile = process.env.E2E_FAKE_CAMERA;
 const flippedVideoFile = process.env.E2E_FAKE_CAMERA_FLIPPED ?? videoFile;
-const targetFile = process.env.E2E_SCAN_TARGET;
-const target = targetFile
-  ? (JSON.parse(readFileSync(targetFile, "utf8")) as { name: string; set: string; collectorNumber: string })
-  : null;
+const refocusVideoFile = process.env.E2E_FAKE_CAMERA_REFOCUS;
+const oldVideoFile = process.env.E2E_FAKE_CAMERA_OLD;
+
+type Target = { name: string; set: string; collectorNumber: string };
+function readTarget(file: string | undefined): Target | null {
+  return file ? (JSON.parse(readFileSync(file, "utf8")) as Target) : null;
+}
+const target = readTarget(process.env.E2E_SCAN_TARGET);
+const oldTarget = readTarget(process.env.E2E_OLD_TARGET);
 
 /** How long the models get to download and start. */
 const LOAD_TIMEOUT_MS = 150_000;
@@ -48,6 +56,10 @@ const WEBGPU_ARGS = [
   "--use-webgpu-adapter=swiftshader",
   "--enable-dawn-features=allow_unsafe_apis",
 ];
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 function annotate(level: "error" | "warning" | "notice", title: string, lines: string[]) {
   const escape = (text: string) => text.replace(/%/g, "%25").replace(/\r/g, "").replace(/\n/g, "%0A");
@@ -163,21 +175,30 @@ type ScanCase = {
   label: string;
   video: string | undefined;
   webGpu?: boolean;
+  /** The card in the video, when it isn't the usual one. */
+  card?: Target | null;
+  /** The scanner may ask which printing instead of adding on its own; pick it. */
+  mayAsk?: boolean;
 };
 
 const CASES: ScanCase[] = [
   { id: "preview-user-newcomer", label: "Nova, no collections yet", video: videoFile },
   { id: "preview-user-collector", label: "Casey, has collections", video: videoFile },
+  { id: "preview-user-collector", label: "Casey, camera refocusing", video: refocusVideoFile },
   { id: "preview-user-deckbuilder", label: "Dana, card held upside down", video: flippedVideoFile },
   { id: "preview-user-vintage", label: "Vic, on WebGPU", video: videoFile, webGpu: true },
+  { id: "preview-user-vintage", label: "Vic, older card", video: oldVideoFile, card: oldTarget, mayAsk: true },
 ];
 
 // Each case needs its own camera video (a browser launch flag), so each
-// launches its own browser instead of sharing the worker's.
+// launches its own browser instead of sharing the worker's. A case whose
+// video wasn't made (an older CI setup) is skipped.
 for (const user of CASES) defineScanTest(user);
 
 function defineScanTest(user: ScanCase) {
-  test(`scans ${target?.name ?? "a card"} hands-free as ${user.label}`, async ({ baseURL }) => {
+  const card = user.card === undefined ? target : user.card;
+  test(`scans ${card?.name ?? "a card"} hands-free as ${user.label}`, async ({ baseURL }) => {
+    test.skip(!user.video || !card, "This case's video or card wasn't made");
     test.setTimeout(LOAD_TIMEOUT_MS + ADD_TIMEOUT_MS + 60_000);
     const browser = await chromium.launch({
       args: [...cameraArgs(user.video), ...(user.webGpu ? WEBGPU_ARGS : [])],
@@ -256,10 +277,21 @@ function defineScanTest(user: ScanCase) {
       mark("camera playing");
 
       // What the scanner says while it works, so a miss shows where it gave up.
-      const added = page.getByText(`Added ${target!.name}`).first();
+      const added = page.getByText(`Added ${card!.name}`).first();
+      // When the scanner isn't sure, the right printing must be on its list.
+      const detail = `${card!.set.toUpperCase()} #${card!.collectorNumber}`;
+      const option = page.getByRole("button", { name: new RegExp(`${escapeRegExp(detail)}\\b`) }).first();
       const addBy = Date.now() + ADD_TIMEOUT_MS;
       let lastSays = "";
+      let picked = false;
       while (Date.now() < addBy && !(await added.isVisible())) {
+        if (user.mayAsk && !picked && (await option.isVisible())) {
+          mark(`not sure, asked; picking ${detail}`);
+          await option.click();
+          await page.getByRole("button", { name: new RegExp(`^Add ${escapeRegExp(card!.name)} to `) }).click();
+          picked = true;
+          continue;
+        }
         const says = (await page.locator("main").innerText().catch(() => ""))
           .replace(/\s+/g, " ")
           .replace(/Debug: what the scanner saw.*/, "")
@@ -269,7 +301,7 @@ function defineScanTest(user: ScanCase) {
         await page.waitForTimeout(2000);
       }
       await expect(added, "the card was added").toBeVisible({ timeout: 1000 });
-      mark(`added ${target!.name}`);
+      mark(picked ? `added ${card!.name} after picking it` : `added ${card!.name} on its own`);
       const corners = await page
         .getByTestId("debug-corner")
         .allTextContents()

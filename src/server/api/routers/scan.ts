@@ -6,6 +6,7 @@ import { createTRPCRouter, publicProcedure } from "~/server/api/trpc";
 import {
   findNearestCards,
   findPrinting,
+  findPrintingsByName,
   MAX_MATCH_LIMIT,
 } from "~/server/recognition/matchEmbeddings";
 import { prismaExecutor, prismaTransaction } from "~/server/recognition/prismaSql";
@@ -32,6 +33,8 @@ export const scanCardSelect = {
   frame_effects: true,
   promo_types: true,
   finishes: true,
+  // Against the copyright year on an older card's bottom line.
+  released_at: true,
 } satisfies Prisma.CardSelect;
 
 export type ScanCard = Prisma.CardGetPayload<{ select: typeof scanCardSelect }>;
@@ -43,6 +46,13 @@ export type ScanStatus = { enabled: boolean; modelId: string; indexed: number };
 export type ScanMatchResult = {
   matches: ScanMatch[];
   printing: ScanCard | null;
+  /**
+   * Printings of the card whose name is closest to the name read, when one
+   * was sent: how cards with no set code on the collector line (most from
+   * before 2015) are found at all. Best guesses first (the number read, then
+   * the language, then newest). See findPrintingsByName.
+   */
+  named?: ScanCard[];
   /**
    * Only when `alternates` were sent: which embedding `matches` came from
    * (0 = `embedding`, i = `alternates[i - 1]`), and the best similarity each
@@ -91,12 +101,18 @@ export const scanRouter = createTRPCRouter({
           .optional(),
         modelId: z.string().min(1).max(200),
         limit: z.number().int().min(1).max(MAX_MATCH_LIMIT).default(20),
+        /**
+         * What OCR read. Set and number together look up that exact printing;
+         * a name looks up that card's printings (`named`), the number and
+         * language then sorting the likeliest first.
+         */
         printing: z
           .object({
-            set: z.string().trim().min(1).max(10),
-            collectorNumber: z.string().trim().min(1).max(16),
-            /** The name read off the title bar, to catch a clipped number. */
+            set: z.string().trim().min(1).max(10).optional(),
+            collectorNumber: z.string().trim().min(1).max(16).optional(),
+            /** The name read off the title bar. */
             name: z.string().trim().min(1).max(200).optional(),
+            lang: z.string().trim().min(1).max(8).optional(),
           })
           .optional(),
       }),
@@ -112,7 +128,8 @@ export const scanRouter = createTRPCRouter({
 
       const exec = prismaExecutor(ctx.prisma);
       const embeddings = [input.embedding, ...(input.alternates ?? [])];
-      const [searches, printingRef] = await Promise.all([
+      const printingRead = input.printing;
+      const [searches, printingRef, namedIds] = await Promise.all([
         Promise.all(
           embeddings.map((embedding) =>
             findNearestCards(
@@ -122,13 +139,24 @@ export const scanRouter = createTRPCRouter({
             ),
           ),
         ),
-        input.printing ? findPrinting(exec, input.printing) : Promise.resolve(null),
+        printingRead?.set && printingRead.collectorNumber
+          ? findPrinting(exec, { ...printingRead, set: printingRead.set, collectorNumber: printingRead.collectorNumber })
+          : Promise.resolve(null),
+        printingRead?.name
+          ? findPrintingsByName(exec, {
+              name: printingRead.name,
+              collectorNumber: printingRead.collectorNumber,
+              lang: printingRead.lang,
+            })
+          : Promise.resolve(null),
       ]);
       const variantSimilarities = searches.map((rows) => topSimilarity(rows));
       const variant = bestVariantIndex(variantSimilarities);
       const nearest = searches[variant] ?? [];
 
-      const ids = [...new Set([...nearest.map((n) => n.cardId), ...(printingRef ? [printingRef.id] : [])])];
+      const ids = [
+        ...new Set([...nearest.map((n) => n.cardId), ...(printingRef ? [printingRef.id] : []), ...(namedIds ?? [])]),
+      ];
       const cards =
         ids.length > 0
           ? await ctx.prisma.card.findMany({ where: { id: { in: ids } }, select: scanCardSelect })
@@ -141,6 +169,9 @@ export const scanRouter = createTRPCRouter({
         if (card) matches.push({ card, face, similarity });
       }
       const printing = (printingRef && byId.get(printingRef.id)) ?? null;
-      return input.alternates ? { matches, printing, variant, variantSimilarities } : { matches, printing };
+      const found = namedIds ? { named: namedIds.flatMap((id) => byId.get(id) ?? []) } : {};
+      return input.alternates
+        ? { matches, printing, ...found, variant, variantSimilarities }
+        : { matches, printing, ...found };
     }),
 });

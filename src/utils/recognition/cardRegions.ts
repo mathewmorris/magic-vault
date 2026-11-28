@@ -56,6 +56,13 @@ export const CARD_REGIONS = {
   titleOldFrame: { left: 0.04, top: 0.03, width: 0.92, height: 0.1 },
   /** The two-line collector info block, bottom left. */
   collector: { left: 0.025, top: 0.885, width: 0.5, height: 0.095 },
+  /**
+   * The whole bottom line of an older card (2003 frame and before): artist,
+   * copyright years and, from 8th Edition on, "140/249" at the right end,
+   * e.g. "Illus. Kev Walker  TM & (c) 1993-2011 Wizards of the Coast  140/249".
+   * Only read when the collector block named no set.
+   */
+  bottomLine: { left: 0.03, top: 0.925, width: 0.94, height: 0.07 },
   /** The printed border, four thin strips inside the outer edge, corners left out. */
   borderTop: { left: 0.08, top: 0.008, width: 0.84, height: 0.014 },
   borderBottom: { left: 0.08, top: 0.978, width: 0.84, height: 0.014 },

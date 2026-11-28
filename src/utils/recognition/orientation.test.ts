@@ -239,7 +239,7 @@ describe("recognizeOriented", () => {
     expect(out.card).toBe(best);
     expect(out.result.confident).toBe(true);
     expect(out.result.candidates[0]!.card.id).toBe("bolt");
-    expect(f.calls).toEqual([{ embedding: [2], printing: undefined }]);
+    expect(f.calls).toEqual([{ embedding: [2], printing: { name: "Lightning Bolt" } }]);
     expect(f.embedded).toHaveLength(0);
     expect(f.ocrRead).toEqual([best]);
   });
@@ -280,9 +280,9 @@ describe("recognizeOriented", () => {
     expect(f.ocrTurns).toEqual([0, 180]);
     expect(out.card).toBe(f.embedded[0]);
     expect(f.calls).toEqual([
-      { embedding: [2], printing: undefined },
-      { embedding: [2], alternates: [[101]], printing: undefined },
-      { embedding: [101], printing: { set: "M11", collectorNumber: "149", name: "Lightning Bolt" } },
+      { embedding: [2], printing: { name: "uɐǝ ʇɥƃıl" } },
+      { embedding: [2], alternates: [[101]], printing: { name: "uɐǝ ʇɥƃıl" } },
+      { embedding: [101], printing: { set: "M11", collectorNumber: "149", name: "Lightning Bolt", lang: "en" } },
     ]);
     expect(out.server.printing).toEqual(bolt);
     expect(out.server.variant).toBe(1);
@@ -332,7 +332,7 @@ describe("recognizeOriented", () => {
       [6, 4],
       [6, 4],
     ]);
-    expect(f.calls[1]).toEqual({ embedding: [2], alternates: [[101], [102], [103]], printing: undefined });
+    expect(f.calls[1]).toEqual({ embedding: [2], alternates: [[101], [102], [103]], printing: { name: "Shock" } });
     expect(out.card).toBe(f.embedded[1]);
     // OCR read "Lightning Bolt" off the turned card, but a landscape crop has
     // no title bar where it looked, so the name isn't used.
@@ -376,7 +376,7 @@ describe("recognizeOriented", () => {
       expect(f.ocrTurns).toEqual([0, 180]);
       expect(f.calls[2]).toEqual({
         embedding: [101],
-        printing: { set: "M11", collectorNumber: "149", name: "Lightning Bolt" },
+        printing: { set: "M11", collectorNumber: "149", name: "Lightning Bolt", lang: "en" },
       });
       expect(out.server.printing).toEqual(bolt);
       expect(out.result.confident).toBe(true);
@@ -395,7 +395,8 @@ describe("recognizeOriented", () => {
     });
 
     it("keeps upright on a tie", async () => {
-      const f = fakes([empty, noScores], [ocr("Shock"), ocr("Kcohs")]);
+      // The upside-down read has a name too, so it asks the server once more.
+      const f = fakes([empty, noScores, empty], [ocr("Shock"), ocr("Kcohs")]);
       const out = await recognizeOriented({ cards: burst, best, quad: cardQuad(0) }, f.deps);
       expect(out.orientation).toBe(0);
     });

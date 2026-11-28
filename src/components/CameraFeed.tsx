@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { preferContinuousFocus } from "~/utils/scan/cameraFocus";
 import Button from "./Button";
 
 /** Snapshot the current frame, long side capped at maxSide if given. */
@@ -27,6 +28,16 @@ interface CameraFeedProps {
    * canvas straight away instead of a full-resolution one.
    */
   onFrameSource?: (grab: FrameGrabber | null) => void;
+  /**
+   * Called with the video track once the stream starts (null when it stops),
+   * for camera hints like where to focus (~/utils/scan/cameraFocus).
+   */
+  onTrack?: (track: MediaStreamTrack | null) => void;
+  /**
+   * Ask for a sharper picture (up to 1080p) and continuous autofocus, for
+   * reading small print. Off by default: plain previews don't need it.
+   */
+  detailed?: boolean;
 }
 
 /**
@@ -42,6 +53,8 @@ export default function CameraFeed({
   disabled = false,
   captureLabel = "Capture",
   onFrameSource,
+  onTrack,
+  detailed = false,
 }: CameraFeedProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [ready, setReady] = useState(false);
@@ -51,6 +64,11 @@ export default function CameraFeed({
   useEffect(() => {
     onErrorRef.current = onError;
   }, [onError]);
+  const onTrackRef = useRef(onTrack);
+  useEffect(() => {
+    onTrackRef.current = onTrack;
+  }, [onTrack]);
+  const detailedRef = useRef(detailed);
 
   useEffect(() => {
     let stream: MediaStream | null = null;
@@ -65,13 +83,21 @@ export default function CameraFeed({
     }
 
     void navigator.mediaDevices
-      .getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false })
+      .getUserMedia({
+        video: detailedRef.current
+          ? { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+          : { facingMode: { ideal: "environment" } },
+        audio: false,
+      })
       .then(async (mediaStream) => {
         if (cancelled) {
           mediaStream.getTracks().forEach((track) => track.stop());
           return;
         }
         stream = mediaStream;
+        const track = mediaStream.getVideoTracks()[0] ?? null;
+        if (track && detailedRef.current) void preferContinuousFocus(track);
+        onTrackRef.current?.(track);
         const video = videoRef.current;
         if (!video) return;
         video.srcObject = mediaStream;
@@ -83,6 +109,7 @@ export default function CameraFeed({
 
     return () => {
       cancelled = true;
+      if (stream) onTrackRef.current?.(null);
       stream?.getTracks().forEach((track) => track.stop());
     };
   }, []);

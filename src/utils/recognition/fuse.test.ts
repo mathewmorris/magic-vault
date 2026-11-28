@@ -813,3 +813,53 @@ describe("suggestFinish", () => {
     expect(suggestFinish(foilOrEtched, null).finish).toBe("foil");
   });
 });
+
+describe("cards with no set code (before 2015), no card pictures indexed", () => {
+  const released = (date: string) => ({ released_at: date }) as Partial<ScanCard>;
+  const ggJ22 = card("gg-j22", "Goblin Grenade", "j22", "542", released("2022-12-02"));
+  const ggM12 = card("gg-m12", "Goblin Grenade", "m12", "140", released("2011-07-15"));
+  const ggFem = card("gg-fem", "Goblin Grenade", "fem", "56a", released("1994-11-01"));
+  const named = [ggJ22, ggM12, ggFem];
+  const base: RecognitionInput = { matches: [], printing: null, named, ocrName: "Goblin Grenade", collector: null };
+
+  test("the name alone lists every printing to pick from, but isn't sure which", () => {
+    const result = rankRecognition(base);
+    expect(result.candidates.map((c) => c.card.id)).toEqual(["gg-j22", "gg-m12", "gg-fem"]);
+    expect(result.candidates[0]!.reasons).toContain("found by name");
+    expect(result.confident).toBe(false);
+  });
+
+  test("the copyright year picks the printing, and that's sure", () => {
+    const result = rankRecognition({ ...base, printedYear: 2011 });
+    expect(result.candidates[0]!.card.id).toBe("gg-m12");
+    expect(signal(result.candidates[0]!, "year")[0]?.agreement).toBeGreaterThan(0);
+    expect(result.confident).toBe(true);
+  });
+
+  test("a number read off the bottom line picks the printing too", () => {
+    const result = rankRecognition({ ...base, collector: collector(null, "140", { total: "249" }) });
+    expect(result.candidates[0]!.card.id).toBe("gg-m12");
+    expect(result.candidates[0]!.reasons).toContain("number matches");
+    expect(result.confident).toBe(true);
+  });
+
+  test("a card with one printing is sure on a clean name read alone", () => {
+    const only = card("only", "Goblin Grenadier", "ody", "200");
+    const result = rankRecognition({ ...base, named: [only], ocrName: "Goblin Grenadier" });
+    expect(result.candidates.map((c) => c.card.id)).toEqual(["only"]);
+    expect(result.confident).toBe(true);
+  });
+
+  test("a name the server only guessed at doesn't join", () => {
+    const result = rankRecognition({ ...base, ocrName: "Goblin Guide" });
+    expect(result.candidates).toHaveLength(0);
+  });
+
+  test("a year that doesn't fit keeps the card on top but asks instead of adding it", () => {
+    const only = card("only", "Goblin Grenadier", "ody", "200", released("2001-10-01"));
+    const result = rankRecognition({ ...base, named: [only], ocrName: "Goblin Grenadier", printedYear: 2011 });
+    expect(result.candidates[0]!.card.id).toBe("only");
+    expect(result.candidates[0]!.reasons).toContain("year doesn't match");
+    expect(result.confident).toBe(false);
+  });
+});

@@ -177,6 +177,9 @@ jobs:
       VERCEL_ENV: "preview"
       E2E_FAKE_CAMERA: ${{ github.workspace }}/e2e-out/card.y4m
       E2E_FAKE_CAMERA_FLIPPED: ${{ github.workspace }}/e2e-out/card-flipped.y4m
+      E2E_FAKE_CAMERA_REFOCUS: ${{ github.workspace }}/e2e-out/card-refocus.y4m
+      E2E_FAKE_CAMERA_OLD: ${{ github.workspace }}/e2e-out/old-card.y4m
+      E2E_OLD_TARGET: ${{ github.workspace }}/e2e-out/old-target.json
       E2E_SCAN_TARGET: ${{ github.workspace }}/e2e-out/target.json
       E2E_SOURCE_MAPS: "1"
     steps:
@@ -205,6 +208,15 @@ jobs:
           ffmpeg -loglevel error -loop 1 -i e2e-out/card.png \
             -vf "scale=-2:600,hflip,vflip,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=0x2a2a2a,format=yuv420p" \
             -t 4 -r 15 e2e-out/card-flipped.y4m
+          # A phone refocusing: the card goes soft for 0.6 s in every 1.2 s.
+          ffmpeg -loglevel error -loop 1 -i e2e-out/card.png \
+            -vf "scale=-2:600,boxblur=4:1:enable='lt(mod(t\,1.2)\,0.6)',pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=0x2a2a2a,format=yuv420p" \
+            -t 4.8 -r 15 e2e-out/card-refocus.y4m
+          # An older card (no set code on it), filling more of the frame like a
+          # phone held close, so its bottom line is readable.
+          ffmpeg -loglevel error -loop 1 -i e2e-out/old-card.png \
+            -vf "scale=-2:700,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=0x2a2a2a,format=yuv420p" \
+            -t 4 -r 15 e2e-out/old-card.y4m
 
       - name: Build
         run: npm run build

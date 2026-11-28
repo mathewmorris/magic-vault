@@ -42,6 +42,8 @@ import { isFeatureEnabled } from "~/utils/featureFlags";
 import { faceImageUrl, printingDetail } from "~/utils/recognition/display";
 import type { RecognitionCandidate } from "~/utils/recognition/fuse";
 import type { Quad } from "~/utils/recognition/geometry";
+import { FocusSampler, quadBounds, regionSharpness } from "~/utils/recognition/focus";
+import { focusAt } from "~/utils/scan/cameraFocus";
 import { AutoCaptureTracker, scaleQuad, type RearmReason } from "~/utils/recognition/liveTracking";
 import { EMBED_MODEL } from "~/utils/recognition/model";
 import {
@@ -73,9 +75,14 @@ export type ScannerTiming = {
   tickMs: number;
   /** How long the outline must hold still before a scan. */
   stableMs: number;
-  /** Frames per capture burst, and the gap between them. */
+  /**
+   * Frames handed to the reader per scan, and the gap between samples while
+   * waiting for the camera to focus (see ~/utils/recognition/focus).
+   */
   burstSize: number;
   burstGapMs: number;
+  /** Most frames sampled while waiting for focus before reading anyway. */
+  focusMaxSamples: number;
   /**
    * Ticks in a row without a card that mean it was taken away. A little
    * longer than a detector blip, so a card sitting there isn't scanned (and
@@ -92,7 +99,8 @@ export const DEFAULT_TIMING: ScannerTiming = {
   tickMs: 250,
   stableMs: 800,
   burstSize: 3,
-  burstGapMs: 120,
+  burstGapMs: 100,
+  focusMaxSamples: 16,
   missesToLeave: 4,
   noCardMs: 3000,
   flashMs: 700,
@@ -428,6 +436,14 @@ export default function AiScanner({
   const [outlineStill, setOutlineStill] = useState(false);
   /** The live outline in video pixels, for sizing the next capture. */
   const lastQuadRef = useRef<Quad | null>(null);
+  /** The camera's video track, for focus hints. */
+  const trackRef = useRef<MediaStreamTrack | null>(null);
+  /** Whether the lens was pointed at the card in view (reset when it's gone). */
+  const focusedOnCardRef = useRef(false);
+  const handleTrack = useCallback((track: MediaStreamTrack | null) => {
+    trackRef.current = track;
+    focusedOnCardRef.current = false;
+  }, []);
   const trackerRef = useRef<AutoCaptureTracker | null>(null);
   if (!trackerRef.current) {
     trackerRef.current = new AutoCaptureTracker({
@@ -615,12 +631,23 @@ export default function AiScanner({
         const maxSide = video
           ? captureMaxSide(lastQuadRef.current, video.width, video.height)
           : captureMaxSide(null, 0, 0);
-        const frames: RgbaImage[] = [];
-        for (let i = 0; i < timing.burstSize; i++) {
-          if (i > 0) await sleep(timing.burstGapMs);
+        // Holding still is when phones refocus, so wait for the card's part
+        // of the picture to stop getting sharper, and read the sharpest frames.
+        const sampler = new FocusSampler<RgbaImage>({
+          keep: timing.burstSize,
+          maxSamples: Math.max(timing.burstSize, timing.focusMaxSamples),
+        });
+        const quad = lastQuadRef.current;
+        while (!sampler.done()) {
+          if (sampler.count > 0) await sleep(timing.burstGapMs);
           const canvas = grab(maxSide);
-          if (canvas) frames.push(canvasToRgba(canvas, maxSide));
+          if (!canvas) break;
+          const frame = canvasToRgba(canvas, maxSide);
+          const toFrame = video ? frame.width / video.width : 1;
+          const region = quad ? quadBounds(scaleQuad(quad, toFrame), frame.width, frame.height) : undefined;
+          sampler.add(frame, regionSharpness(frame, region && region.width > 2 && region.height > 2 ? region : undefined));
         }
+        const frames = sampler.frames();
         const outcome = await recognize(frames, { allowGuideFallback: mode === "manual" });
         const kept = keepScan(outcome, ++scanIdRef.current, debug);
         setLastScan(kept);
@@ -641,7 +668,7 @@ export default function AiScanner({
         setReading(false);
       }
     },
-    [modelsReady, recognize, timing.burstGapMs, timing.burstSize, debug, lockOnto, notSure],
+    [modelsReady, recognize, timing.burstGapMs, timing.burstSize, timing.focusMaxSamples, debug, lockOnto, notSure],
   );
 
   // The loop below runs on an interval; read the latest callback through a
@@ -678,6 +705,15 @@ export default function AiScanner({
         const now = Date.now();
         const update = trackerRef.current!.update(quad, video.width, video.height, now);
         lastQuadRef.current = quad;
+        // Point the lens at a card once when it arrives, not again while it's
+        // held: a new focus point is itself a refocus.
+        const track = trackRef.current;
+        if (quad && track && !focusedOnCardRef.current) {
+          focusedOnCardRef.current = true;
+          const cx = quad.reduce((sum, p) => sum + p.x, 0) / quad.length / video.width;
+          const cy = quad.reduce((sum, p) => sum + p.y, 0) / quad.length / video.height;
+          void focusAt(track, cx, cy);
+        }
         setLiveQuad(quad);
         setLiveRaw(
           detection && {
@@ -690,6 +726,7 @@ export default function AiScanner({
 
         if (quad) lastSeen = now;
         const gone = !quad && now - lastSeen >= timing.noCardMs;
+        if (gone) focusedOnCardRef.current = false;
         if (gone !== longGone) {
           longGone = gone;
           setNoCardLong(gone);
@@ -791,8 +828,9 @@ export default function AiScanner({
     <div className="flex flex-col gap-4" onPointerDown={() => soundOn && signalRef.current?.unlock()}>
       {textOnly && (
         <p className="text-sm text-gray-400">
-          No card pictures are indexed yet, so this matches by the name and the set and number at the bottom.
-          Cards without a set code there, mostly from before 2015, won&apos;t match yet.
+          No card pictures are indexed yet, so this matches by what it reads: the name, the set and number at
+          the bottom, and on older cards the number and copyright year. When more than one printing fits, it
+          asks you which.
         </p>
       )}
       {(loadState.status === "idle" || loadingProgress !== null) && (
@@ -822,6 +860,8 @@ export default function AiScanner({
             onError={handleCameraError}
             onReady={handleReady}
             onFrameSource={handleFrameSource}
+            onTrack={handleTrack}
+            detailed
             overlay={
               frameSize && (
                 <>

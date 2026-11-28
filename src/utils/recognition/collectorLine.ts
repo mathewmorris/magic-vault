@@ -365,3 +365,39 @@ export function parseCollectorInfo(text: string): CollectorInfo {
 
   return result;
 }
+
+/**
+ * What the bottom line of an older card says (see CARD_REGIONS.bottomLine).
+ * `year` is the last copyright year printed ("1993-2011" -> 2011), which is
+ * about when that printing came out; `collectorNumber` and `total` are the
+ * "140/249" some of them end with.
+ */
+export type BottomLineInfo = { year: number | null; collectorNumber: string | null; total: string | null };
+
+/** Copyright years on cards: Alpha (1993) to a year past now, for preprints. */
+const FIRST_YEAR = 1993;
+
+export function parseBottomLine(raw: string, now = new Date()): BottomLineInfo {
+  const text = raw.replace(/[Oo](?=\d)|(?<=\d)[Oo]/g, "0").replace(/(?<=\d)[Il|](?=\d)/g, "1");
+  const lastYear = now.getFullYear() + 1;
+  const years = [...text.matchAll(/(?<!\d)(19|20)\d\d(?!\d)/g)]
+    .map((m) => Number(m[0]))
+    .filter((y) => y >= FIRST_YEAR && y <= lastYear);
+  const year = years.length > 0 ? Math.max(...years) : null;
+
+  let collectorNumber: string | null = null;
+  let total: string | null = null;
+  for (const m of text.matchAll(/(?<!\d)(\d{1,3})\s*[/\\|]\s*(\d{2,3})(?!\d)/g)) {
+    const number = Number(m[1]);
+    const size = Number(m[2]);
+    if (number >= 1 && number <= size + 20) {
+      collectorNumber = String(number);
+      total = String(size);
+    }
+  }
+  return { year, collectorNumber, total };
+}
+
+export function isEmptyBottomLine(info: BottomLineInfo): boolean {
+  return info.year === null && info.collectorNumber === null;
+}

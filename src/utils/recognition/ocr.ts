@@ -14,7 +14,14 @@ import type { Worker as TesseractWorker } from "tesseract.js";
 import { extractCardName } from "~/utils/scan/cleanOcrText";
 import { rgbaToCanvas } from "./browser/frame";
 import { CARD_REGIONS, LOOSE_REGIONS, regionRect, type CardRegion } from "./cardRegions";
-import { isEmptyCollectorInfo, parseCollectorInfo, type CollectorInfo } from "./collectorLine";
+import {
+  isEmptyBottomLine,
+  isEmptyCollectorInfo,
+  parseBottomLine,
+  parseCollectorInfo,
+  type BottomLineInfo,
+  type CollectorInfo,
+} from "./collectorLine";
 import type { RgbaImage } from "./preprocess";
 
 export type CropPlan = {
@@ -69,20 +76,26 @@ export const COLLECTOR_WHITELIST =
 export type CardOcrResult = {
   name: string | null;
   collector: CollectorInfo | null;
+  /** The bottom line of an older card, read when the collector block named no set. */
+  bottom?: BottomLineInfo | null;
   rawTitle: string;
   rawCollector: string;
+  rawBottom?: string;
 };
 
 /** Turn raw Tesseract text into a name and collector info. */
-export function interpretOcr(rawTitle: string, rawCollector: string): CardOcrResult {
+export function interpretOcr(rawTitle: string, rawCollector: string, rawBottom?: string): CardOcrResult {
   const name = extractCardName(rawTitle) || null;
   const info = parseCollectorInfo(rawCollector);
-  return {
+  const result: CardOcrResult = {
     name,
     collector: isEmptyCollectorInfo(info) ? null : info,
     rawTitle,
     rawCollector,
   };
+  if (rawBottom === undefined) return result;
+  const bottom = parseBottomLine(rawBottom);
+  return { ...result, bottom: isEmptyBottomLine(bottom) ? null : bottom, rawBottom };
 }
 
 export type CardOcr = {
@@ -188,7 +201,13 @@ export async function createCardOcr(onProgress?: (progress: number) => void): Pr
             }
           }
         }
-        return interpretOcr(rawTitle, rawCollector);
+        // No set code: an older card (or a missed read). Its bottom line has
+        // the copyright year and, from 8th Edition on, the number.
+        let rawBottom: string | undefined;
+        if (!interpretOcr(rawTitle, rawCollector).collector?.setCode) {
+          rawBottom = await recognize(cropForOcr(source, plan(CARD_REGIONS.bottomLine)), PSM.SINGLE_LINE, "");
+        }
+        return interpretOcr(rawTitle, rawCollector, rawBottom);
       }),
     terminate: async () => {
       await worker.terminate();

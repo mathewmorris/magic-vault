@@ -29,6 +29,7 @@
 
 import type { ScanMatch, ScanMatchResult } from "~/server/api/routers/scan";
 import { sampleBorder, sampleRarityColour } from "./colourCues";
+import type { CollectorInfo } from "./collectorLine";
 import { rankRecognition, type RecognitionResult } from "./fuse";
 import { isSideways, rotateImage, type Orientation, type Quad } from "./geometry";
 import type { CardOcrResult } from "./ocr";
@@ -116,16 +117,43 @@ export function trustedOcrName(
   return ocrName;
 }
 
-export type PrintingQuery = { set: string; collectorNumber: string; name?: string };
+/**
+ * What OCR read, for scan.match: set and number look up that printing, a
+ * name looks up the card's printings (how cards with no set code are found).
+ */
+export type PrintingQuery = { set?: string; collectorNumber?: string; name?: string; lang?: string };
+
+/** The number read: the collector block's, else an older card's bottom line. */
+function numberRead(ocr: CardOcrResult | null): string | null {
+  return ocr?.collector?.collectorNumber ?? ocr?.bottom?.collectorNumber ?? null;
+}
 
 export function printingQuery(ocr: CardOcrResult | null): PrintingQuery | undefined {
   const collector = ocr?.collector ?? null;
-  if (!collector?.setCode || !collector.collectorNumber) return undefined;
   const name = ocr?.name?.trim();
+  const number = numberRead(ocr);
+  if (!(collector?.setCode && number) && !name) return undefined;
   return {
-    set: collector.setCode,
-    collectorNumber: collector.collectorNumber,
+    ...(collector?.setCode && number ? { set: collector.setCode } : {}),
+    ...(number ? { collectorNumber: number.slice(0, 16) } : {}),
     ...(name ? { name: name.slice(0, 200) } : {}),
+    ...(collector?.lang ? { lang: collector.lang } : {}),
+  };
+}
+
+/** The collector info to rank with: an older card's bottom line fills in the number. */
+function collectorRead(ocr: CardOcrResult | null): CollectorInfo | null {
+  const collector = ocr?.collector ?? null;
+  const bottom = ocr?.bottom;
+  if (!bottom?.collectorNumber || collector?.collectorNumber) return collector;
+  return {
+    setCode: null,
+    lang: null,
+    rarity: null,
+    foilMark: null,
+    ...collector,
+    collectorNumber: bottom.collectorNumber,
+    total: bottom.total,
   };
 }
 
@@ -181,8 +209,10 @@ function rank(
   return rankRecognition({
     matches: server.matches,
     printing: server.printing,
+    named: server.named ?? [],
     ocrName: trustedOcrName(ocr?.name, server.matches, orientation),
-    collector: ocr?.collector ?? null,
+    collector: collectorRead(ocr),
+    printedYear: ocr?.bottom?.year ?? null,
     ...readColourCues(card, orientation),
   });
 }
@@ -191,9 +221,10 @@ function samePrinting(a: PrintingQuery | undefined, b: PrintingQuery | undefined
   return (
     !!a &&
     !!b &&
-    a.set.trim().toLowerCase() === b.set.trim().toLowerCase() &&
-    a.collectorNumber.trim() === b.collectorNumber.trim() &&
-    (a.name ?? "").trim().toLowerCase() === (b.name ?? "").trim().toLowerCase()
+    (a.set ?? "").trim().toLowerCase() === (b.set ?? "").trim().toLowerCase() &&
+    (a.collectorNumber ?? "").trim() === (b.collectorNumber ?? "").trim() &&
+    (a.name ?? "").trim().toLowerCase() === (b.name ?? "").trim().toLowerCase() &&
+    (a.lang ?? "") === (b.lang ?? "")
   );
 }
 
@@ -206,11 +237,15 @@ export function imageCanTellOrientation(server: ScanMatchResult): boolean {
   return (server.variantSimilarities ?? []).some((s) => typeof s === "number");
 }
 
-/** How much the OCR on one orientation found: a printing beats a set and number beats a name. */
+/**
+ * How much the OCR on one orientation found: a printing beats a set and
+ * number beats a real card's name beats any name.
+ */
 export function textEvidence(ocr: CardOcrResult | null, server: ScanMatchResult): number {
   let score = 0;
   if (server.printing) score += 4;
   if (ocr?.collector?.setCode && ocr.collector.collectorNumber) score += 2;
+  if ((server.named?.length ?? 0) > 0) score += 2;
   if (ocr?.name) score += 1;
   return score;
 }
@@ -245,7 +280,7 @@ async function readUpsideDown(
         variant,
         variantSimilarities: ctx.server.variantSimilarities,
       }
-    : { ...ctx.server, printing: null, variant };
+    : { ...ctx.server, printing: null, named: [], variant };
   const result = rank(flipped, ocr, 180, card);
   const upright = { ...ctx.upright, orientationsTried, server: ctx.server };
 
@@ -313,8 +348,10 @@ export async function recognizeOriented(
   // The upright OCR read the card the wrong way round; read it again this way.
   const ocr = await deps.ocr(card, orientation);
   const printing = printingQuery(ocr);
-  let final: ScanMatchResult = { ...server, printing: null };
-  if (printing) {
+  // The image picked this way round, so only an exact printing is worth
+  // another call; the names it already found come with the image matches.
+  let final: ScanMatchResult = { ...server, printing: null, named: [] };
+  if (printing?.set && printing.collectorNumber) {
     final = samePrinting(printing, uprightPrinting)
       ? server
       : {

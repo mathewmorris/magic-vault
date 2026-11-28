@@ -1,4 +1,4 @@
-import { isEmptyCollectorInfo, parseCollectorInfo, type CollectorInfo } from "./collectorLine";
+import { isEmptyCollectorInfo, parseBottomLine, parseCollectorInfo, type CollectorInfo } from "./collectorLine";
 
 type Expected = Partial<CollectorInfo>;
 
@@ -258,5 +258,20 @@ describe("parseCollectorInfo", () => {
     test("numbers too long to be collector numbers are skipped", () => {
       expectInfo("123456 R", { collectorNumber: null });
     });
+  });
+});
+
+describe("parseBottomLine", () => {
+  const now = new Date("2026-11-28T00:00:00Z");
+  test.each([
+    ["Illus. Kev Walker TM & © 1993-2011 Wizards of the Coast LLC 140/249", { year: 2011, collectorNumber: "140", total: "249" }],
+    ["Illus. Kev Walker ™&©1993-2O11 Wizards 14O/249", { year: 2011, collectorNumber: "140", total: "249" }],
+    ["Illus. Dan Frazier © 1994 Wizards of the Coast, Inc.", { year: 1994, collectorNumber: null, total: null }],
+    ["Illus. Someone 2011 Wizards 1l2/249", { year: 2011, collectorNumber: "112", total: "249" }],
+    ["artist only, nothing else", { year: null, collectorNumber: null, total: null }],
+    // Not years on a card, not a card number past the set size.
+    ["1850 3021 999/100", { year: null, collectorNumber: null, total: null }],
+  ])("%j", (raw, expected) => {
+    expect(parseBottomLine(raw, now)).toEqual(expected);
   });
 });

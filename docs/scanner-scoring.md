@@ -1,0 +1,132 @@
+# How the scanner decides which card it's looking at
+
+This is the plain version. The knobs live in
+[`src/utils/recognition/scoringConfig.ts`](../src/utils/recognition/scoringConfig.ts),
+and the code that uses them is `src/utils/recognition/fuse.ts`.
+
+## The short version
+
+1. The camera finds the card's outline and waits for the picture to get sharp.
+2. It reads everything it can off the card. Each thing it reads is a **cue**.
+3. Every card it could be is a **candidate**. Each candidate gets a **score**.
+4. Each cue pushes a candidate's score up (it fits) or down (it doesn't).
+5. The best score wins, but the scanner only adds the card on its own when it's
+   **confident**. Otherwise it shows a short list and you tap the right one.
+
+That's not machine learning yet. It's a hand-built scorecard: we picked the
+points each cue is worth. The "Teaching it" section at the bottom is how we'd
+let real scans pick the points instead.
+
+## Getting a sharp picture
+
+Phones refocus the moment the picture holds still, which is exactly when a
+scan starts. So the scanner doesn't grab the first frames. It takes a frame
+every `burstGapMs` (100 ms), scores how sharp the card's part of each frame is
+(how much the edges jump from pixel to pixel), and stops once three frames in
+a row are within 10% of the sharpest it has seen. It reads the three sharpest.
+If the camera never settles it gives up after 16 frames and uses the best it
+got. On Android Chrome it also asks the camera to focus continuously and to
+focus on the card's middle. iPhones don't let a web page do that.
+
+Those numbers are `DEFAULT_FOCUS` in `src/utils/recognition/focus.ts`.
+
+## The cues
+
+Each cue gives every candidate two numbers:
+
+- **agreement**, from -1 (says it's definitely not this card) to 1 (says it is);
+- **quality**, from 0 to 1, for how well the cue was read.
+
+A cue that couldn't be read says nothing at all. It never counts against a card.
+
+| Cue | Where it comes from | What it's good for |
+| --- | --- | --- |
+| image | What the card looks like compared with indexed card pictures | Which card, and often which art |
+| name | The title bar, read as text | Which card |
+| collector | Set code and number at the bottom left (2015 and later), or just "140/249" on older cards | Which printing |
+| year | The last year in the copyright line on older cards ("1993-2011" means 2011) | Which printing, before 2015 |
+| rarity, border, foil | Set symbol colour, border colour, the star or dot by the number | Telling reprints apart, a little |
+
+## The score
+
+```
+score = how alike the pictures are (0 to 1)
+      + up to NAME_WEIGHT for the name
+      + EXACT_PRINTING_BONUS if set and number are this printing
+        (or SET_BONUS for the set alone, or NUMBER_ONLY_BONUS for the number alone)
+      + YEAR_BONUS if the copyright year fits (minus YEAR_PENALTY if it doesn't)
+      + small bonuses or penalties for rarity, border, foil
+```
+
+With no card pictures indexed, the picture part is replaced by a starting
+score: `PRINTING_ONLY_SIMILARITY` for a printing found by set and number,
+`NAMED_ONLY_SIMILARITY` for one found by name alone.
+
+The name only starts adding points above `NAME_FLOOR` (60% alike), so a
+half-right read can't drag a wrong card up. A bad name read never subtracts,
+because text reading misses far more often than the pictures do.
+
+## When it adds on its own
+
+Never when a well-read cue says "not this card". Otherwise, any one of these:
+
+- **a.** It's ahead of the next card by `CONFIDENT_MARGIN`, and at least
+  `CONFIDENT_SIGNALS` (2) of image, name, collector and year agree with it.
+- **b.** The set and number name this exact printing, and the name agrees.
+- **c.** The picture alone is very sure (`IMAGE_ALONE_SIMILARITY`) and no other
+  printing of the same card is close.
+- **d.** No card pictures to compare, the name read is near perfect
+  (`NAME_ALONE_SCORE`), only one printing has that name, and anything else read
+  (set, number, year) fits.
+
+"Agrees" means agreement of at least `SIGNAL_AGREES` read at quality of at
+least `SIGNAL_QUALITY`. Rarity, border and foil can veto but never count toward
+the two, since they only narrow reprints down.
+
+So a Goblin Grenade from 2011 goes like this: the name finds all its
+printings, the "140/249" and the 2011 copyright both fit M12 and nothing else,
+so name plus number (or name plus year) is two agreeing cues and M12 pulls
+ahead. If the bottom line was too blurry to read, only the name agrees, so it
+shows the printings and asks.
+
+## Turning the knobs
+
+- Turn one at a time, then rescan the same few cards.
+- Want it to ask less? Lower `CONFIDENT_MARGIN` or `CONFIDENT_SIGNALS`.
+  Want it to add the wrong printing less? Raise them.
+- A cue you don't trust: lower its bonus, or its quality, so it can't veto.
+- `fuse.test.ts` and `orientation.test.ts` pin who wins in the cases that
+  matter. If a change breaks one, that's the behaviour you changed.
+
+The debug panel on /scan (with the debug flag on) shows each candidate's
+score and every cue's agreement and quality for the last scan.
+
+## Teaching it (training)
+
+The points above are guesses. The standard way to replace guesses with real
+numbers is **logistic regression**, which is the simplest kind of model and
+easy to read:
+
+1. Every scan saves a row per candidate: each cue's agreement times quality,
+   plus whether that candidate was the card you kept (you tapped Add, or picked
+   it from the list). Corrections, where you picked something other than the
+   top card, are the most useful rows.
+2. Fit the model on those rows. It hands back one weight per cue, which is the
+   "how many points is this cue worth" number, learned instead of guessed.
+3. Plot its predicted chance of being right against how often it actually was.
+   Pick the confidence line where that's, say, 98% right.
+
+Rough size: about 10 corrections per cue, so around 100 corrections, which is
+roughly 1,000 scans if one in ten gets corrected. Re-check after any change to
+the text reader or the picture model, since the cues shift.
+
+What others do, from reading around:
+
+- Most scanner apps match on the picture and admit they mix up reprints with
+  the same art. They make fixing it a tap instead (ManaBox, TCG Machines).
+- Narrowing to one name's printings before comparing anything else is the
+  biggest single win reported (85% to 96% right in one paper).
+- One scanner only adds on its own when the picture and the collector number
+  agree and the next printing is clearly further away, which is our rule a.
+- Throwing out blurry frames took one scanner's number reads from 33% to 79%
+  right, which is why we wait for focus.

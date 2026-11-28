@@ -406,7 +406,7 @@ describe("AiScanner", () => {
       embedding: [0.6, 0.8],
       modelId: EMBED_MODEL.id,
       limit: 20,
-      printing: { set: "m11", collectorNumber: "149", name: "Lightning Bolt" },
+      printing: { set: "m11", collectorNumber: "149", name: "Lightning Bolt", lang: "en" },
     });
   });
 
@@ -494,7 +494,7 @@ describe("AiScanner", () => {
     const top = screen.getByRole("button", { name: /Lightning Bolt 2XM #141 · EN/ });
     expect(top.getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("button", { name: /Lightning Bolt M11 #149 · EN/ })).toBeTruthy();
-    expect(mockFetch).toHaveBeenCalledWith(expect.objectContaining({ printing: undefined }));
+    expect(mockFetch).toHaveBeenCalledWith(expect.objectContaining({ printing: { name: "Lightning Bolt" } }));
 
     // It gave up on this card: no more scans while it sits there.
     await wait(150);

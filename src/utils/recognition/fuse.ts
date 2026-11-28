@@ -79,95 +79,63 @@ import { normalizeName } from "~/utils/scan/cleanOcrText";
 import { nameSimilarity, scoreCardName } from "~/utils/scan/fuzzyMatch";
 import type { CollectorInfo, FoilMark } from "./collectorLine";
 
-export const NAME_WEIGHT = 0.15;
-/** OCR name similarity at or below this adds nothing. */
-export const NAME_FLOOR = 0.6;
-/** OCR name similarity that counts as "the OCR read this card's name". */
-export const NAME_AGREES = 0.8;
-export const EXACT_PRINTING_BONUS = 0.25;
-export const SET_BONUS = 0.05;
-export const LANG_BONUS = 0.02;
-/**
- * Similarity assumed for the server's printing lookup when the image search
- * didn't return that printing and no same-named printing was returned either.
- */
-export const PRINTING_ONLY_SIMILARITY = 0.4;
-/** Confident when the top score leads the next by this much... */
-export const CONFIDENT_MARGIN = 0.06;
-/** ...and enough signals agree. The image agrees (agreement 0.5) from this similarity up. */
-export const CONFIDENT_SIMILARITY = 0.55;
-/** How many candidates to return. */
-export const MAX_CANDIDATES = 10;
-
-// ---- Signals ----
-
-/** A signal agrees with a candidate at or above this agreement... */
-export const SIGNAL_AGREES = 0.5;
-/** ...and contradicts it at or below this one. */
-export const SIGNAL_CONTRADICTS = -0.5;
-/** A cue read at least this well counts: it can agree, veto, or cost points. */
-export const SIGNAL_QUALITY = 0.6;
-/** Independent signals that count toward confidence. */
-export const COUNTED_SIGNALS: readonly SignalName[] = ["image", "name", "collector"];
-/** How many of COUNTED_SIGNALS must agree for the margin path. */
-export const CONFIDENT_SIGNALS = 2;
-/** Path c: the image alone is enough at this similarity... */
-export const IMAGE_ALONE_SIMILARITY = 0.8;
-/** ...with this lead, when no other candidate is a printing of the same card. */
-export const IMAGE_ALONE_MARGIN = 2 * CONFIDENT_MARGIN;
-
-/** Image similarity that's no evidence at all; agreement ramps from here... */
-export const IMAGE_ZERO = 0.3;
-/** ...to 1 here. Halfway is CONFIDENT_SIMILARITY. */
-export const IMAGE_FULL = 2 * CONFIDENT_SIMILARITY - IMAGE_ZERO;
-/** Quality of an image score borrowed from a same-named printing with the same art. */
-export const IMAGE_BORROWED_QUALITY = 0.8;
-
-/** Quality of the OCR'd name when tesseract's confidence isn't given. */
-export const NAME_DEFAULT_QUALITY = 0.8;
-
-/** Collector read with set and number both resolved... */
-export const COLLECTOR_QUALITY_FULL = 0.9;
-/** ...with only the set code... */
-export const COLLECTOR_QUALITY_SET = 0.7;
-/** ...or a set code nothing else confirms is real (likely a misread). */
-export const COLLECTOR_QUALITY_UNVERIFIED = 0.3;
-/** Agreement when only the set matches (no number read). */
-export const COLLECTOR_SET_AGREEMENT = 0.6;
-/** Agreement when the set matches but the number read is another card's. */
-export const COLLECTOR_NUMBER_MISMATCH_AGREEMENT = 0.2;
-/** Agreement when the set read isn't this printing's. */
-export const COLLECTOR_CONTRADICTION = -0.6;
-
-export const RARITY_BONUS = 0.03;
-export const RARITY_PENALTY = 0.04;
-/** Quality of the rarity letter on the collector line. */
-export const RARITY_LETTER_QUALITY = 0.7;
-/** Set symbol colour one step off (common/uncommon, rare/mythic): easy to confuse. */
-export const RARITY_NEAR_MISS = -0.4;
-
-export const BORDER_BONUS = 0.02;
-export const BORDER_PENALTY = 0.03;
-
-export const FOIL_BONUS = 0.01;
-export const FOIL_PENALTY = 0.03;
-/** Quality of a star or dot the collector parser was willing to call. */
-export const FOIL_MARK_QUALITY = 0.7;
-/** Agreement when the printing comes in the finish the mark says (most do). */
-export const FOIL_ALLOWED_AGREEMENT = 0.3;
-
-// ---- Suggested finish ----
-
-/** The printing only comes in one finish. */
-export const FINISH_ONLY_OPTION_CONFIDENCE = 1;
-/** The foil mark read, and the printing comes in that finish. */
-export const FINISH_FROM_MARK_CONFIDENCE = 0.7;
-/** The foil mark read, but we don't know the printing's finishes. */
-export const FINISH_MARK_UNCHECKED_CONFIDENCE = 0.5;
-/** Nothing to go on: a guess. */
-export const FINISH_DEFAULT_CONFIDENCE = 0.2;
-
-export type SignalName = "image" | "name" | "collector" | "rarity" | "border" | "foil";
+// Every number the ranking uses lives in ./scoringConfig.ts, with what it
+// does in plain words; docs/scanner-scoring.md explains how they combine.
+export * from "./scoringConfig";
+import {
+  NAME_WEIGHT,
+  NAME_FLOOR,
+  NAME_AGREES,
+  EXACT_PRINTING_BONUS,
+  SET_BONUS,
+  LANG_BONUS,
+  PRINTING_ONLY_SIMILARITY,
+  CONFIDENT_MARGIN,
+  MAX_CANDIDATES,
+  SIGNAL_AGREES,
+  SIGNAL_CONTRADICTS,
+  SIGNAL_QUALITY,
+  COUNTED_SIGNALS,
+  CONFIDENT_SIGNALS,
+  IMAGE_ALONE_SIMILARITY,
+  IMAGE_ALONE_MARGIN,
+  IMAGE_ZERO,
+  IMAGE_FULL,
+  IMAGE_BORROWED_QUALITY,
+  NAME_DEFAULT_QUALITY,
+  COLLECTOR_QUALITY_FULL,
+  COLLECTOR_QUALITY_SET,
+  COLLECTOR_QUALITY_UNVERIFIED,
+  COLLECTOR_SET_AGREEMENT,
+  COLLECTOR_NUMBER_MISMATCH_AGREEMENT,
+  COLLECTOR_CONTRADICTION,
+  RARITY_BONUS,
+  RARITY_PENALTY,
+  RARITY_LETTER_QUALITY,
+  RARITY_NEAR_MISS,
+  BORDER_BONUS,
+  BORDER_PENALTY,
+  FOIL_BONUS,
+  FOIL_PENALTY,
+  FOIL_MARK_QUALITY,
+  FOIL_ALLOWED_AGREEMENT,
+  FINISH_ONLY_OPTION_CONFIDENCE,
+  FINISH_FROM_MARK_CONFIDENCE,
+  FINISH_MARK_UNCHECKED_CONFIDENCE,
+  FINISH_DEFAULT_CONFIDENCE,
+  NAMED_ONLY_SIMILARITY,
+  NUMBER_ONLY_BONUS,
+  NUMBER_ONLY_AGREEMENT,
+  NUMBER_ONLY_QUALITY,
+  YEAR_BONUS,
+  YEAR_AGREEMENT,
+  YEAR_QUALITY,
+  YEAR_PENALTY,
+  YEAR_MISMATCH_AGREEMENT,
+  YEAR_MISMATCH_QUALITY,
+  NAME_ALONE_SCORE,
+  type SignalName,
+} from "./scoringConfig";
 
 export type SignalEvidence = {
   signal: SignalName;
@@ -214,6 +182,10 @@ export type RecognitionResult = {
 export type RecognitionInput = {
   matches: EmbeddingMatch[];
   printing: ScanCard | null;
+  /** The server's printings of the card whose name is closest to the name read (scan.match `named`). */
+  named?: ScanCard[];
+  /** The last copyright year on an older card's bottom line. */
+  printedYear?: number | null;
   ocrName: string | null;
   collector: CollectorInfo | null;
   /** Tesseract's confidence in the name read, 0..1. Scales the name signal's quality. */
@@ -228,7 +200,12 @@ export type RecognitionInput = {
  * Card fields this file reads that ScanCard may not have yet. Read through
  * this narrow type so it compiles before and after they're selected.
  */
-type CueFields = { border_color?: string | null; finishes?: unknown; frame?: string | null };
+type CueFields = {
+  border_color?: string | null;
+  finishes?: unknown;
+  frame?: string | null;
+  released_at?: string | null;
+};
 
 /** Scryfall frame values from before the 2003 frame moved the set symbol to the type line. */
 const OLD_FRAMES = new Set(["1993", "1997"]);
@@ -454,7 +431,14 @@ function collectorEvidence(
   collector: CollectorInfo | null,
   setVerified: boolean,
 ): SignalEvidence[] {
-  if (!collector?.setCode) return [];
+  if (!collector?.setCode) {
+    // An older card's "140/249": no set, but the number still tells reprints apart.
+    const readNumber = normalizeNumber(collector?.collectorNumber);
+    if (readNumber && readNumber === normalizeNumber(card.collector_number)) {
+      return [evidence("collector", NUMBER_ONLY_AGREEMENT, NUMBER_ONLY_QUALITY, `#${readNumber} matches`)];
+    }
+    return [];
+  }
   const setCode = collector.setCode.toLowerCase();
   const hasNumber = !!collector.collectorNumber;
   const read = hasNumber ? `${setCode} #${normalizeNumber(collector.collectorNumber)}` : setCode;
@@ -499,16 +483,38 @@ function collectorEvidence(
   return [evidence("collector", COLLECTOR_CONTRADICTION, quality, `read ${read}, card is ${card.set}`)];
 }
 
+// ---- Copyright year ----
+
+function releaseYear(card: ScanCard): number | null {
+  const released = (card as CueFields).released_at;
+  const year = released ? Number(released.slice(0, 4)) : NaN;
+  return Number.isFinite(year) ? year : null;
+}
+
+function yearEvidence(card: ScanCard, printedYear: number | null | undefined): SignalEvidence[] {
+  if (!printedYear) return [];
+  const released = releaseYear(card);
+  if (released === null) return [];
+  // Sets print the year before they come out, so © 2011 fits a 2011 or 2012 release.
+  if (released === printedYear || released === printedYear + 1) {
+    return [evidence("year", YEAR_AGREEMENT, YEAR_QUALITY, `© ${printedYear}, released ${released}`)];
+  }
+  return [
+    evidence("year", YEAR_MISMATCH_AGREEMENT, YEAR_MISMATCH_QUALITY, `© ${printedYear}, but released ${released}`),
+  ];
+}
+
 export function rankRecognition(input: RecognitionInput): RecognitionResult {
   const { printing, collector } = input;
   const ocrName = input.ocrName?.trim() ? input.ocrName.trim() : null;
 
   // One entry per printing; a DFC can match on both faces, keep the better.
-  const byId = new Map<string, { card: ScanCard; face: number; similarity: number | null }>();
+  type Entry = { card: ScanCard; face: number; similarity: number | null; foundBy: "image" | "printing" | "name" };
+  const byId = new Map<string, Entry>();
   for (const match of input.matches) {
     const existing = byId.get(match.card.id);
     if (!existing || (existing.similarity ?? -1) < match.similarity) {
-      byId.set(match.card.id, { card: match.card, face: match.face, similarity: match.similarity });
+      byId.set(match.card.id, { card: match.card, face: match.face, similarity: match.similarity, foundBy: "image" });
     }
   }
 
@@ -533,7 +539,26 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
     }
     if (agreesWithImage || nameFace !== null) {
       const imageFace = agreesWithImage && topMatch.face < faceCount(printing) ? topMatch.face : 0;
-      byId.set(printing.id, { card: printing, face: nameFace ?? imageFace, similarity: null });
+      byId.set(printing.id, { card: printing, face: nameFace ?? imageFace, similarity: null, foundBy: "printing" });
+    }
+  }
+
+  // Printings found by the name read only join when the name really is theirs
+  // (the server's lookup is fuzzy). This is how cards with no set code on the
+  // collector line, most from before 2015, are found without card pictures.
+  if (ocrName !== null) {
+    for (const card of input.named ?? []) {
+      if (byId.has(card.id)) continue;
+      let bestFace: number | null = null;
+      let bestScore = -1;
+      for (let face = 0; face < faceCount(card); face++) {
+        const score = ocrNameScore(ocrName, card, face);
+        if (score >= NAME_AGREES && score > bestScore) {
+          bestScore = score;
+          bestFace = face;
+        }
+      }
+      if (bestFace !== null) byId.set(card.id, { card, face: bestFace, similarity: null, foundBy: "name" });
     }
   }
 
@@ -554,7 +579,7 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
   const ramp = (score: number) => clamp((score - NAME_FLOOR) / (1 - NAME_FLOOR), 0, 1);
 
   const candidates: RecognitionCandidate[] = [];
-  for (const { card, face, similarity } of entries) {
+  for (const { card, face, similarity, foundBy } of entries) {
     const reasons: string[] = [];
     const signals: SignalEvidence[] = [];
 
@@ -568,8 +593,8 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
       const sibling = input.matches
         .filter((match) => sameName(match.card, card))
         .reduce<number | null>((best, match) => Math.max(best ?? -1, match.similarity), null);
-      base = sibling ?? PRINTING_ONLY_SIMILARITY;
-      reasons.push("found by set and number");
+      base = sibling ?? (foundBy === "name" ? NAMED_ONLY_SIMILARITY : PRINTING_ONLY_SIMILARITY);
+      reasons.push(foundBy === "name" ? "found by name" : "found by set and number");
       signals.push(
         sibling === null
           ? evidence("image", 0, 0, "not in the image matches")
@@ -612,7 +637,18 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
     if (collector?.lang && sameCode(card.lang, collector.lang)) {
       printingBonus += LANG_BONUS;
     }
-    signals.push(...collectorEvidence(card, collector, setVerified));
+    const collectorSignals = collectorEvidence(card, collector, setVerified);
+    if (!collector?.setCode && collectorSignals.some(signalAgrees)) {
+      printingBonus += NUMBER_ONLY_BONUS;
+      reasons.push("number matches");
+    }
+    signals.push(...collectorSignals);
+
+    for (const e of yearEvidence(card, input.printedYear)) {
+      printingBonus += signalAgrees(e) ? YEAR_BONUS : -YEAR_PENALTY;
+      reasons.push(signalAgrees(e) ? "year matches" : "year doesn't match");
+      signals.push(e);
+    }
 
     let cueBonus = 0;
     const cues: [SignalEvidence[], number, number][] = [
@@ -671,7 +707,18 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
       (top.similarity ?? 0) >= IMAGE_ALONE_SIMILARITY &&
       !candidates.slice(1).some((other) => sameName(other.card, top.card));
 
-    confident = !contradicted && (signalsSure || printingSure || imageAloneSure);
+    // d: a near-perfect name read of a card with only one printing, when
+    // there are no pictures to compare at all (none indexed yet). With
+    // pictures, the image has to have its say (a, c).
+    const nameAloneSure =
+      input.matches.length === 0 &&
+      (top.nameScore ?? 0) >= NAME_ALONE_SCORE &&
+      top.signals.some((e) => e.signal === "name" && e.quality >= SIGNAL_QUALITY) &&
+      // Anything else read off the card (set, number, year) has to fit too.
+      !top.signals.some((e) => (e.signal === "collector" || e.signal === "year") && !signalAgrees(e)) &&
+      !candidates.slice(1).some((other) => sameName(other.card, top.card) || (other.nameScore ?? 0) >= NAME_AGREES);
+
+    confident = !contradicted && (signalsSure || printingSure || imageAloneSure || nameAloneSure);
   }
 
   return { candidates: candidates.slice(0, MAX_CANDIDATES), confident };

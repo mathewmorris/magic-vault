@@ -1,0 +1,161 @@
+/**
+ * The scanner's scoring knobs, all in one place.
+ *
+ * docs/scanner-scoring.md explains how they combine. In short: every card the
+ * scanner could be (a "candidate") gets a score, each thing read off the card
+ * (a "cue") adds to it or takes from it, and the scanner only adds a card on
+ * its own when the top candidate clears the confidence rules at the bottom of
+ * this file. When it isn't sure it shows a short list to pick from instead.
+ *
+ * Turn one knob at a time and rescan the same cards. The tests in fuse.test.ts
+ * and orientation.test.ts pin who wins in the cases that matter; if a change
+ * breaks one, that's the behaviour it changed.
+ */
+
+/** The cues. Each candidate gets one reading per cue that was read. */
+export type SignalName = "image" | "name" | "collector" | "year" | "rarity" | "border" | "foil";
+
+// ===== Image (what the card looks like, needs card pictures indexed) =====
+
+/** Image similarity that's no evidence at all; agreement ramps from here... */
+export const IMAGE_ZERO = 0.3;
+/** ...to 1 here (CONFIDENT_SIMILARITY, below, is halfway). */
+export const CONFIDENT_SIMILARITY = 0.55;
+export const IMAGE_FULL = 2 * CONFIDENT_SIMILARITY - IMAGE_ZERO;
+/** How much to trust an image score borrowed from a reprint with the same art. */
+export const IMAGE_BORROWED_QUALITY = 0.8;
+/**
+ * Starting score for a printing found only by set and number (the image
+ * search didn't return it or a reprint of it).
+ */
+export const PRINTING_ONLY_SIMILARITY = 0.4;
+/**
+ * Starting score for a printing found only by the name read (no picture to
+ * compare, e.g. before card pictures are indexed). Lower than the set and
+ * number one: a name alone doesn't say which printing.
+ */
+export const NAMED_ONLY_SIMILARITY = 0.35;
+
+// ===== Name (the title bar) =====
+
+/** Most points a perfect name read adds. */
+export const NAME_WEIGHT = 0.15;
+/** Name similarity at or below this adds nothing (half-right reads don't help). */
+export const NAME_FLOOR = 0.6;
+/** Name similarity that counts as "read this card's name". */
+export const NAME_AGREES = 0.8;
+/** How much to trust the name read when Tesseract doesn't say. */
+export const NAME_DEFAULT_QUALITY = 0.8;
+
+// ===== Collector line (set code and number, bottom left from 2015) =====
+
+/** Points when the set AND number read are this printing's. */
+export const EXACT_PRINTING_BONUS = 0.25;
+/** Points when only the set matches. */
+export const SET_BONUS = 0.05;
+/** Points when the language code matches. */
+export const LANG_BONUS = 0.02;
+/** How much to trust a set and number that both resolved... */
+export const COLLECTOR_QUALITY_FULL = 0.9;
+/** ...a set code alone... */
+export const COLLECTOR_QUALITY_SET = 0.7;
+/** ...or a set code nothing else confirms is real (likely a misread). */
+export const COLLECTOR_QUALITY_UNVERIFIED = 0.3;
+/** Agreement when only the set matches (no number read). */
+export const COLLECTOR_SET_AGREEMENT = 0.6;
+/** Agreement when the set matches but the number read is another card's. */
+export const COLLECTOR_NUMBER_MISMATCH_AGREEMENT = 0.2;
+/** Agreement when the set read isn't this printing's. */
+export const COLLECTOR_CONTRADICTION = -0.6;
+
+/**
+ * A number read with no set code ("140/249" on an older card): points,
+ * agreement and trust when it's this printing's number. Several printings of
+ * a name rarely share one, so it's enough to pick one with the name.
+ */
+export const NUMBER_ONLY_BONUS = 0.08;
+export const NUMBER_ONLY_AGREEMENT = 0.6;
+export const NUMBER_ONLY_QUALITY = 0.7;
+
+// ===== Copyright year (bottom line of an older card) =====
+
+/**
+ * The last year printed in the copyright ("1993-2011" -> 2011) against the
+ * printing's release year. It agrees when the printing came out that year or
+ * the next (sets print the year before they release). Points, agreement and
+ * trust when it agrees...
+ */
+export const YEAR_BONUS = 0.08;
+export const YEAR_AGREEMENT = 0.7;
+export const YEAR_QUALITY = 0.7;
+/**
+ * ...and when it doesn't. Trusted less than SIGNAL_QUALITY on purpose: a
+ * misread digit is common, so a wrong year costs a little but never vetoes.
+ */
+export const YEAR_PENALTY = 0.04;
+export const YEAR_MISMATCH_AGREEMENT = -0.5;
+export const YEAR_MISMATCH_QUALITY = 0.5;
+
+// ===== Small cues: they narrow reprints down, never decide alone =====
+
+export const RARITY_BONUS = 0.03;
+export const RARITY_PENALTY = 0.04;
+/** How much to trust the rarity letter on the collector line. */
+export const RARITY_LETTER_QUALITY = 0.7;
+/** Set symbol colour one step off (common/uncommon, rare/mythic): easy to confuse. */
+export const RARITY_NEAR_MISS = -0.4;
+
+export const BORDER_BONUS = 0.02;
+export const BORDER_PENALTY = 0.03;
+
+export const FOIL_BONUS = 0.01;
+export const FOIL_PENALTY = 0.03;
+/** How much to trust a star or dot the collector parser was willing to call. */
+export const FOIL_MARK_QUALITY = 0.7;
+/** Agreement when the printing comes in the finish the mark says (most do). */
+export const FOIL_ALLOWED_AGREEMENT = 0.3;
+
+// ===== When a cue counts =====
+
+/** A cue agrees with a candidate at or above this agreement... */
+export const SIGNAL_AGREES = 0.5;
+/** ...and contradicts it at or below this one. */
+export const SIGNAL_CONTRADICTS = -0.5;
+/** A cue read at least this well counts: it can agree, veto, or cost points. */
+export const SIGNAL_QUALITY = 0.6;
+
+// ===== Confidence: when the scanner adds a card on its own =====
+//
+// Never when any well-read cue contradicts the top card. Otherwise any of:
+//  a. it leads the next card by CONFIDENT_MARGIN and CONFIDENT_SIGNALS of the
+//     COUNTED_SIGNALS agree with it;
+//  b. the set and number name this exact printing and the name agrees;
+//  c. the image alone is very sure and no reprint competes;
+//  d. no card pictures to compare at all, the name read is near perfect,
+//     only one printing has that name, and any set, number or year read fits.
+
+/** a: the lead over the next card... */
+export const CONFIDENT_MARGIN = 0.06;
+/** ...and how many independent cues must agree. */
+export const COUNTED_SIGNALS: readonly SignalName[] = ["image", "name", "collector", "year"];
+export const CONFIDENT_SIGNALS = 2;
+/** c: the image alone is enough at this similarity... */
+export const IMAGE_ALONE_SIMILARITY = 0.8;
+/** ...with this lead. */
+export const IMAGE_ALONE_MARGIN = 2 * CONFIDENT_MARGIN;
+/** d: how close the name read must be. */
+export const NAME_ALONE_SCORE = 0.95;
+
+/** How many candidates to keep for the pick list. */
+export const MAX_CANDIDATES = 10;
+
+// ===== Suggested finish (foil or not) =====
+
+/** The printing only comes in one finish. */
+export const FINISH_ONLY_OPTION_CONFIDENCE = 1;
+/** The foil mark read, and the printing comes in that finish. */
+export const FINISH_FROM_MARK_CONFIDENCE = 0.7;
+/** The foil mark read, but we don't know the printing's finishes. */
+export const FINISH_MARK_UNCHECKED_CONFIDENCE = 0.5;
+/** Nothing to go on: a guess. */
+export const FINISH_DEFAULT_CONFIDENCE = 0.2;
