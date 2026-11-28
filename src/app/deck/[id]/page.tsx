@@ -9,8 +9,9 @@ import DeckAddPanel from "~/components/deck/DeckAddPanel";
 import DeckCardList from "~/components/deck/DeckCardList";
 import DeckName, { DeckFormatSelect } from "~/components/deck/DeckName";
 import DeckNotes from "~/components/deck/DeckNotes";
-import DeckProblems from "~/components/deck/DeckProblems";
-import MissingCards from "~/components/deck/MissingCards";
+import DeckExportMenu from "~/components/deck/DeckExportMenu";
+import DeckImportPanel from "~/components/deck/DeckImportPanel";
+import DeckStats from "~/components/deck/DeckStats";
 import { mutedText, panel, primaryAction, secondaryAction } from "~/components/home/styles";
 import { useToast } from "~/components/toast";
 import { api } from "~/utils/api";
@@ -347,7 +348,7 @@ export default function DeckPage() {
               </button>
             </>
           )}
-          {/* Export menu goes here, next to Import. */}
+          {!empty && <DeckExportMenu deckId={deck.id} deckName={deck.name} />}
           {editable && (
             <div className="relative">
               <button
@@ -416,7 +417,16 @@ export default function DeckPage() {
         onSave={(description) => setDescription.mutateAsync({ id: deck.id, description })}
       />
 
-      {importing && /* DeckImportPanel goes here */ null}
+      {importing && editable && (
+        <DeckImportPanel
+          deckId={deck.id}
+          onClose={() => setImporting(false)}
+          onImported={({ cards }) => {
+            setImporting(false);
+            toast.success(`Imported ${cards} ${cards === 1 ? "card" : "cards"}.`);
+          }}
+        />
+      )}
 
       {actionError && (
         <p role="alert" className="text-red-600 dark:text-red-500">
@@ -453,30 +463,14 @@ export default function DeckPage() {
           ) : (
             <>
               <div id={PROBLEMS_ID} className="scroll-mt-40">
-                {/* deck stats slot: lead swaps in DeckStats */}
-                <div className="grid gap-8 md:grid-cols-2">
-                  <section className="flex flex-col gap-2">
-                    <h2 className="text-xl">Problems</h2>
-                    <DeckProblems problems={problems} />
-                  </section>
-
-                  <section className="flex flex-col gap-2">
-                    <h2 className="text-xl">Your collection</h2>
-                    {ownershipQuery.isError ? (
-                      <div className="flex items-center gap-4">
-                        <p>Couldn&apos;t check which cards you own.</p>
-                        <button type="button" className={secondaryAction} onClick={() => void ownershipQuery.refetch()}>
-                          Try again
-                        </button>
-                      </div>
-                    ) : ownershipQuery.data ? (
-                      <MissingCards ownership={ownershipQuery.data} />
-                    ) : (
-                      <Spinner label="Checking which cards you own" />
-                    )}
-                  </section>
-                </div>
-                {/* end deck stats slot */}
+                <DeckStats
+                  cards={deck.cards}
+                  format={deck.format}
+                  problems={problems}
+                  ownership={ownershipQuery.data}
+                  ownershipError={ownershipQuery.isError}
+                  onRetryOwnership={() => void ownershipQuery.refetch()}
+                />
               </div>
 
               <section aria-label="Cards" className="flex flex-col gap-4">

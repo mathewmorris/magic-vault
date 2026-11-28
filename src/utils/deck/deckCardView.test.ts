@@ -159,7 +159,7 @@ describe("boards", () => {
 });
 
 describe("deckSummary", () => {
-  test("counts main plus commander, totals every board, and skips the sideboard's colors", () => {
+  test("counts main plus commander and leaves the sideboard out of the value and colors", () => {
     const summary = deckSummary([
       entry({}, 4),
       entry({ id: "atraxa", name: "Atraxa", color_identity: ["W", "U", "B", "G"], price: null }, 1, "commander"),
@@ -169,7 +169,7 @@ describe("deckSummary", () => {
     expect(summary).toEqual({
       cards: 5,
       sideboard: 2,
-      totalCents: 4 * 150 + 2 * 300,
+      totalCents: 4 * 150,
       unpriced: 1,
       colors: ["W", "U", "B", "R", "G"],
     });

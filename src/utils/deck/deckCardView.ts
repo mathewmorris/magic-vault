@@ -185,7 +185,7 @@ export type DeckSummary = {
   colors: ManaColor[];
 };
 
-/** Counts, value (every board) and color identity for the header line. */
+/** Counts, value (main and commander) and color identity for the header line. */
 export function deckSummary(entries: DeckEntryView[]): DeckSummary {
   const colors = new Set<ManaColor>();
   let cards = 0;
@@ -193,12 +193,16 @@ export function deckSummary(entries: DeckEntryView[]): DeckSummary {
   let totalCents = 0;
   let unpriced = 0;
   for (const { view, count, board } of entries) {
-    if (board === "side") sideboard += count;
-    else cards += count;
+    // The sideboard is a maybe pile: it isn't counted in the deck's value or
+    // colors, same as the deck tiles and the stats panel.
+    if (board === "side") {
+      sideboard += count;
+      continue;
+    }
+    cards += count;
     if (view.priceCents === null) unpriced += count;
     else totalCents += view.priceCents * count;
-    // The sideboard doesn't change what colors the deck is.
-    if (board !== "side") view.colors.forEach((color) => colors.add(color));
+    view.colors.forEach((color) => colors.add(color));
   }
   return { cards, sideboard, totalCents, unpriced, colors: COLOR_ORDER.filter((color) => colors.has(color)) };
 }
