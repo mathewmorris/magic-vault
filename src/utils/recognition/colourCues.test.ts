@@ -1,5 +1,5 @@
 import { CARD_HEIGHT, CARD_WIDTH } from "./model";
-import { classifyBorderColour, sampleBorder, sampleRarityColour } from "./colourCues";
+import { classifyBorderColour, readSetSymbolShape, sampleBorder, sampleRarityColour } from "./colourCues";
 import { resizeBilinear, type RgbaImage } from "./preprocess";
 
 type Rgb = [number, number, number];
@@ -375,3 +375,28 @@ describe("sampleRarityColour", () => {
   });
 });
 
+
+describe("readSetSymbolShape", () => {
+  test("reads the symbol's filled outline, cropped to it", () => {
+    const shape = readSetSymbolShape(makeCard({ symbol: { fill: [225, 185, 80], shade: [165, 125, 45] } }))!;
+    expect(shape).not.toBeNull();
+    // The test symbol is an ellipse 27 px wide and 23 px tall.
+    expect(shape.width).toBeGreaterThanOrEqual(25);
+    expect(shape.width).toBeLessThanOrEqual(29);
+    expect(shape.height).toBeGreaterThanOrEqual(21);
+    expect(shape.height).toBeLessThanOrEqual(25);
+    const filled = shape.mask.reduce((sum, v) => sum + v, 0) / (shape.width * shape.height);
+    // An ellipse fills about pi/4 of its box.
+    expect(filled).toBeGreaterThan(0.7);
+    expect(filled).toBeLessThan(0.86);
+    expect(shape.quality).toBeGreaterThan(0.5);
+  });
+
+  test("reads a black (common) symbol too", () => {
+    expect(readSetSymbolShape(makeCard({ symbol: { fill: [18, 18, 18] } }))).not.toBeNull();
+  });
+
+  test("returns null when the type line has no symbol", () => {
+    expect(readSetSymbolShape(makeCard({ symbol: null }))).toBeNull();
+  });
+});

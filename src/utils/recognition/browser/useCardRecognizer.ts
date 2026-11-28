@@ -17,12 +17,13 @@ import type { ScanMatchResult } from "~/server/api/routers/scan";
 import type { RecognitionResult } from "../fuse";
 import { EMBED_MODEL, POSE_MODEL } from "../model";
 import { createCardOcr, type CardOcr, type CardOcrResult } from "../ocr";
-import { recognizeOriented, type Orientation } from "../orientation";
+import { recognizeOriented, type Orientation, type SetSymbolOutcome } from "../orientation";
 import { rotateImage } from "../geometry";
 import type { RgbaImage } from "../preprocess";
 import { createCardDetector, type CardDetector, type Detection } from "./detector";
 import { createEmbedder, embedBurst, type Embedder } from "./embedder";
 import { captureCard, type CardCapture } from "./pipeline";
+import { loadSetSymbols } from "./setSymbols";
 
 export type LoadState =
   | { status: "idle" }
@@ -49,6 +50,8 @@ export type RecognitionOutcome = {
   orientationsTried: Orientation[];
   /** capture.best turned to `orientation`: what OCR read. */
   orientedCard: RgbaImage | null;
+  /** The set symbol read off the card and each candidate set's fit; null when none was read. */
+  setSymbol: SetSymbolOutcome | null;
 };
 
 type Engine = { detector: CardDetector; embedder: Embedder; ocr: CardOcr | null };
@@ -191,6 +194,7 @@ export function useCardRecognizer() {
           orientation: null,
           orientationsTried: [],
           orientedCard: null,
+          setSymbol: null,
         };
       }
 
@@ -218,6 +222,7 @@ export function useCardRecognizer() {
               limit: MATCH_LIMIT,
               printing,
             }),
+          setSymbols: loadSetSymbols,
         },
       );
       return {
@@ -228,6 +233,7 @@ export function useCardRecognizer() {
         orientation: oriented.orientation,
         orientationsTried: oriented.orientationsTried,
         orientedCard: oriented.card,
+        setSymbol: oriented.setSymbol ?? null,
       };
     },
     [utils],

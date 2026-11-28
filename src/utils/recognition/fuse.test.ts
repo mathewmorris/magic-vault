@@ -932,3 +932,62 @@ describe("changing knobs for a session (the tuning panel)", () => {
     expect(knobs.NAME_WEIGHT).toBe(0.15);
   });
 });
+
+describe("set symbol", () => {
+  // Same art, same name, same rarity: only the set tells them apart.
+  const boltM11 = card("bolt-m11", "Lightning Bolt", "m11", "149");
+  const bolt2xm = card("bolt-2xm", "Lightning Bolt", "2xm", "141");
+  const matches = [match(bolt2xm, 0.841), match(boltM11, 0.839), match(blast, 0.4)];
+  const base = { matches, printing: null, ocrName: "Lightning Bolt", collector: null } as const;
+
+  afterEach(() => setKnobs({}));
+
+  test("a clear fit moves the right set to the top", () => {
+    const without = rankRecognition(base);
+    const withSymbol = rankRecognition({ ...base, setSymbol: { scores: { m11: 0.86, "2xm": 0.52, m10: 0.4 }, quality: 0.8 } });
+    expect(without.candidates[0]!.card.id).toBe("bolt-2xm");
+    expect(withSymbol.candidates[0]!.card.id).toBe("bolt-m11");
+    expect(withSymbol.candidates[0]!.reasons).toContain("symbol matches");
+    const read = signal(withSymbol.candidates[0]!, "symbol")[0]!;
+    expect(read.agreement).toBe(1);
+    expect(read.detail).toMatch(/M11.*2XM/);
+  });
+
+  test("another set fitting better contradicts, and blocks adding on its own", () => {
+    const result = rankRecognition({ ...base, setSymbol: { scores: { m11: 0.86, "2xm": 0.52 }, quality: 0.8 } });
+    const loser = byId(result, "bolt-2xm");
+    expect(signal(loser, "symbol")[0]!.agreement).toBe(-1);
+    expect(loser.reasons).toContain("symbol doesn't match");
+  });
+
+  test("two sets that fit about the same say little either way", () => {
+    const result = rankRecognition({ ...base, setSymbol: { scores: { m11: 0.8, "2xm": 0.78 }, quality: 0.9 } });
+    const read = signal(byId(result, "bolt-m11"), "symbol")[0]!;
+    expect(read.agreement).toBeGreaterThan(0);
+    expect(read.agreement).toBeLessThan(0.5);
+    expect(signal(byId(result, "bolt-2xm"), "symbol")[0]!.agreement).toBeGreaterThan(-0.5);
+  });
+
+  test("nothing fitting says nothing", () => {
+    const result = rankRecognition({ ...base, setSymbol: { scores: { m11: 0.4, "2xm": 0.2 }, quality: 0.9 } });
+    expect(signal(byId(result, "bolt-m11"), "symbol")[0]!.agreement).toBe(0);
+    expect(signal(byId(result, "bolt-2xm"), "symbol")[0]!.agreement).toBe(0);
+  });
+
+  test("with one set to go on, a poor fit doesn't count against it", () => {
+    const result = rankRecognition({ ...base, matches: [match(boltM11, 0.84)], setSymbol: { scores: { m11: 0.3 }, quality: 0.9 } });
+    expect(signal(result.candidates[0]!, "symbol")[0]!.agreement).toBe(0);
+  });
+
+  test("old frames get no symbol evidence", () => {
+    const old = { ...boltM11, id: "bolt-old", frame: "1997" } as typeof boltM11;
+    const result = rankRecognition({ ...base, matches: [match(old, 0.84)], setSymbol: { scores: { m11: 0.9 }, quality: 0.9 } });
+    expect(signal(result.candidates[0]!, "symbol")).toHaveLength(0);
+  });
+
+  test("the tuning panel's knobs change it", () => {
+    setKnobs({ SYMBOL_MATCH: 0.9 });
+    const result = rankRecognition({ ...base, setSymbol: { scores: { m11: 0.86, "2xm": 0.52 }, quality: 0.8 } });
+    expect(signal(byId(result, "bolt-m11"), "symbol")[0]!.agreement).toBe(0);
+  });
+});

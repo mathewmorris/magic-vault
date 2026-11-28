@@ -13,7 +13,7 @@
  */
 
 /** The cues. Each candidate gets one reading per cue that was read. */
-export type SignalName = "image" | "name" | "collector" | "year" | "rarity" | "border" | "foil";
+export type SignalName = "image" | "name" | "collector" | "year" | "symbol" | "rarity" | "border" | "foil";
 
 // ===== Image (what the card looks like, needs card pictures indexed) =====
 
@@ -95,6 +95,22 @@ export const YEAR_QUALITY = 0.7;
 export const YEAR_PENALTY = 0.04;
 export const YEAR_MISMATCH_AGREEMENT = -0.5;
 export const YEAR_MISMATCH_QUALITY = 0.5;
+
+// ===== Set symbol (its shape says which set; its colour is the rarity) =====
+//
+// The symbol read off the card is compared with each candidate set's symbol
+// (overlap over union, 0..1; see setSymbol.ts). It moves the score more than
+// the small cues below, because a set is most of what tells reprints apart,
+// and a clear mismatch blocks the scanner from adding the card on its own.
+// It isn't one of COUNTED_SIGNALS yet: these defaults haven't been tried on
+// enough real photos to let it vouch for a card.
+
+/** A set's symbol fits at or above this overlap... */
+export const SYMBOL_MATCH = 0.6;
+/** ...and is told apart from another candidate set's by at least this much. */
+export const SYMBOL_MARGIN = 0.1;
+export const SYMBOL_BONUS = 0.06;
+export const SYMBOL_PENALTY = 0.08;
 
 // ===== Small cues: they narrow reprints down, never decide alone =====
 
@@ -225,6 +241,10 @@ export const DEFAULT_KNOBS = {
   YEAR_PENALTY,
   YEAR_MISMATCH_AGREEMENT,
   YEAR_MISMATCH_QUALITY,
+  SYMBOL_MATCH,
+  SYMBOL_MARGIN,
+  SYMBOL_BONUS,
+  SYMBOL_PENALTY,
   RARITY_BONUS,
   RARITY_PENALTY,
   RARITY_LETTER_QUALITY,

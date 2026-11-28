@@ -42,6 +42,8 @@ import { isFeatureEnabled } from "~/utils/featureFlags";
 import { faceImageUrl, printingDetail } from "~/utils/recognition/display";
 import type { RecognitionCandidate } from "~/utils/recognition/fuse";
 import { logScan, markLastUndone } from "~/utils/recognition/scanLog";
+import { encodeSymbol, SYMBOL_SIZE } from "~/utils/recognition/setSymbol";
+import type { SetSymbolOutcome } from "~/utils/recognition/orientation";
 import ScoringTuner from "./ScoringTuner";
 import type { Quad } from "~/utils/recognition/geometry";
 import { FocusSampler, quadBounds, regionSharpness, textSharpness } from "~/utils/recognition/focus";
@@ -212,6 +214,7 @@ function keepScan(
     result: outcome.result,
     orientation: outcome.orientation,
     orientationsTried: outcome.orientationsTried,
+    setSymbol: outcome.setSymbol,
     id,
     found: capture !== null,
     detection: capture?.detection ?? null,
@@ -278,6 +281,45 @@ function SignalBreakdown({ candidates }: { candidates: RecognitionCandidate[] })
           </table>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** How many sets the debug panel lists against the symbol read. */
+const DEBUG_SYMBOL_SETS = 5;
+
+/** Debug only: the set symbol's outline as read, and how each set's fits. */
+function SetSymbolDebug({ symbol }: { symbol: SetSymbolOutcome }) {
+  const cells: string[] = [];
+  for (let y = 0; y < SYMBOL_SIZE; y++) {
+    for (let x = 0; x < SYMBOL_SIZE; x++) if (symbol.mask[y * SYMBOL_SIZE + x]) cells.push(`M${x} ${y}h1v1h-1z`);
+  }
+  const ranked = Object.entries(symbol.scores)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, DEBUG_SYMBOL_SETS);
+  return (
+    <div data-testid="debug-set-symbol" className="flex items-start gap-3">
+      <svg
+        viewBox={`0 0 ${SYMBOL_SIZE} ${SYMBOL_SIZE}`}
+        className="h-16 w-16 shrink-0 rounded bg-white"
+        role="img"
+        aria-label="Set symbol outline as read off the card"
+      >
+        <path d={cells.join("")} fill="black" />
+      </svg>
+      <div>
+        <p>
+          Set symbol, read at quality <code>{symbol.quality.toFixed(2)}</code> (fits at{" "}
+          {knobs.SYMBOL_MATCH}):
+        </p>
+        <ol className="list-decimal pl-5">
+          {ranked.map(([code, score]) => (
+            <li key={code}>
+              {code.toUpperCase()}: <code>{score.toFixed(3)}</code>
+            </li>
+          ))}
+        </ol>
+      </div>
     </div>
   );
 }
@@ -626,7 +668,13 @@ export default function AiScanner({
         // scored, and that the scanner's pick was kept.
         if (debugRef.current) {
           loggedRef.current = `${kept.id}:${option.id}`;
-          logScan({ how: "auto", chosen: option.id, confident: true, candidates: kept.result?.candidates ?? [] });
+          logScan({
+            how: "auto",
+            chosen: option.id,
+            confident: true,
+            candidates: kept.result?.candidates ?? [],
+            ...(kept.setSymbol ? { symbol: encodeSymbol(kept.setSymbol.mask) } : {}),
+          });
         }
       }
     },
@@ -1096,6 +1144,7 @@ export default function AiScanner({
                   chosen: match.id,
                   confident: view.result?.confident ?? false,
                   candidates: view.result?.candidates ?? [],
+                  ...(view.setSymbol ? { symbol: encodeSymbol(view.setSymbol.mask) } : {}),
                 });
               }
             }}
@@ -1168,6 +1217,11 @@ export default function AiScanner({
                 Top pick: <code>{lastScan.result.candidates[0].score.toFixed(3)}</code> (
                 {lastScan.result.candidates[0].reasons.join(", ")})
               </p>
+            )}
+            {lastScan.setSymbol ? (
+              <SetSymbolDebug symbol={lastScan.setSymbol} />
+            ) : (
+              <p data-testid="debug-set-symbol">Set symbol: not read</p>
             )}
             {lastScan.result && lastScan.result.candidates.length > 0 && (
               <SignalBreakdown candidates={lastScan.result.candidates.slice(0, DEBUG_SIGNAL_CANDIDATES)} />

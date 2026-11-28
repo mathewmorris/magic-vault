@@ -13,7 +13,7 @@ export const SCAN_LOG_KEY = "magic-vault:scan:log";
 export const MAX_LOG_ENTRIES = 2000;
 
 /** Every cue, in a fixed order: the columns of the training file. */
-export const LOG_SIGNALS: readonly SignalName[] = ["image", "name", "collector", "year", "rarity", "border", "foil"];
+export const LOG_SIGNALS: readonly SignalName[] = ["image", "name", "collector", "year", "symbol", "rarity", "border", "foil"];
 
 export type LoggedCandidate = {
   id: string;
@@ -39,6 +39,11 @@ export type ScanLogEntry = {
   confident: boolean;
   /** Undo took the card back out, so this one says nothing about what was right. */
   undone?: boolean;
+  /**
+   * The set symbol's outline as read off the card (setSymbol.ts encodeSymbol),
+   * for training the symbol matcher on real photos. Absent when none was read.
+   */
+  symbol?: string;
   candidates: LoggedCandidate[];
 };
 

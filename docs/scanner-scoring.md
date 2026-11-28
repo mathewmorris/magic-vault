@@ -114,6 +114,7 @@ A cue that couldn't be read says nothing at all. It never counts against a card.
 | name | The title bar, read as text | Which card |
 | collector | Set code and number at the bottom left (2015 and later), or just "140/249" on older cards | Which printing |
 | year | The last year in the copyright line on older cards ("1993-2011" means 2011) | Which printing, before 2015 |
+| symbol | The set symbol's shape, compared with each candidate set's symbol | Which set, on any card from 8th Edition on |
 | rarity, border, foil | Set symbol colour, border colour, the star or dot by the number | Telling reprints apart, a little |
 
 ## The score
@@ -124,6 +125,7 @@ score = how alike the pictures are (0 to 1)
       + EXACT_PRINTING_BONUS if set and number are this printing
         (or SET_BONUS for the set alone, or NUMBER_ONLY_BONUS for the number alone)
       + YEAR_BONUS if the copyright year fits (minus YEAR_PENALTY if it doesn't)
+      + SYMBOL_BONUS if the set symbol fits this set (minus SYMBOL_PENALTY if another fits better)
       + small bonuses or penalties for rarity, border, foil
 ```
 
@@ -150,13 +152,38 @@ Never when a well-read cue says "not this card". Otherwise, any one of these:
 
 "Agrees" means agreement of at least `SIGNAL_AGREES` read at quality of at
 least `SIGNAL_QUALITY`. Rarity, border and foil can veto but never count toward
-the two, since they only narrow reprints down.
+the two, since they only narrow reprints down. The set symbol can veto too, and
+for now doesn't count toward the two either, until it's been tried on enough
+real photos (see "The set symbol" below).
 
 So a Goblin Grenade from 2011 goes like this: the name finds all its
 printings, the "140/249" and the 2011 copyright both fit M12 and nothing else,
 so name plus number (or name plus year) is two agreeing cues and M12 pulls
 ahead. If the bottom line was too blurry to read, only the name agrees, so it
 shows the printings and asks.
+
+## The set symbol
+
+The symbol at the right end of the type line is the set (its colour is the
+rarity, read separately). The scanner finds the symbol's blob there, fills it
+in (holes count as inside), and scales it into a 32x32 square keeping its
+proportions. Each candidate set's symbol is drawn the same way from
+Scryfall's SVG (fetched once per set through `/api/set-symbol/<code>` and
+kept). The score is overlap over union at the best of a few one-pixel shifts.
+
+- A set fits at `SYMBOL_MATCH` (0.6) or above.
+- It agrees with a candidate when that card's set fits and beats every other
+  candidate set by `SYMBOL_MARGIN` (0.1); full agreement at that lead.
+- It contradicts a candidate when another candidate set fits and beats this
+  one's by the margin.
+- With only one set among the candidates, a fit agrees and a poor fit says
+  nothing (the read may be off).
+- Cards in the 1993 and 1997 frames get no symbol evidence: the symbol sits
+  elsewhere, or isn't there.
+
+The debug panel shows the outline it read and the top sets it compared. Each
+kept scan logs that outline (as 256 hex characters) so the matcher can be
+trained on real photos later.
 
 ## Turning the knobs
 

@@ -14,7 +14,7 @@
 import type { ScanLogEntry } from "./scanLog";
 
 /** The columns: the picture similarity, then each read cue's agreement times quality. */
-export const FIT_FEATURES = ["image", "name", "collector", "year", "rarity", "border", "foil"] as const;
+export const FIT_FEATURES = ["image", "name", "collector", "year", "symbol", "rarity", "border", "foil"] as const;
 export type FitFeature = (typeof FIT_FEATURES)[number];
 
 type Scan = { rows: number[][]; chosen: number; top: number };

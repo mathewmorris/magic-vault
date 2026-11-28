@@ -475,14 +475,23 @@ function symbolPixelColour(r: number, g: number, b: number): keyof typeof RARITY
   return "other";
 }
 
+type LocatedSymbol = {
+  check: ImageCheck;
+  rect: { x: number; y: number; width: number; height: number };
+  rgb: Float32Array;
+  n: number;
+  symbol: Component;
+  /** Lower when the symbol is cut by the region's top or bottom. */
+  edgeFactor: number;
+};
+
 /**
- * The set symbol's rarity colour, from the right end of the type line (M15
- * and 2003 frames): black for common, silver for uncommon, gold for rare,
- * orange-red for mythic. Null when no symbol-shaped blob is there (pre-2003
- * frames, cards with no symbol, art in that spot), when the symbol is a
- * colour none of those are, or when the image is too small or dark.
+ * The set symbol's blob at the right end of the type line, or null when no
+ * symbol-shaped blob is there. Holes inside the symbol count as part of it
+ * (only background reached from the region's edges is left out), so the blob
+ * is the symbol's filled outline.
  */
-export function sampleRarityColour(img: RgbaImage): ColourCue<RarityColour> | null {
+function locateSetSymbol(img: RgbaImage): LocatedSymbol | null {
   const check = checkImage(img);
   if (!check) return null;
   const { rect, rgb, n } = readRegion(img, CARD_REGIONS.setSymbol, check.scale);
@@ -525,7 +534,52 @@ export function sampleRarityColour(img: RgbaImage): ColourCue<RarityColour> | nu
   const pool = inside.length ? inside : shaped;
   if (!pool.length) return null;
   const symbol = pool.reduce((best, blob) => (blob.pixels.length > best.pixels.length ? blob : best));
-  const edgeFactor = symbol.touchesTopOrBottom ? 0.6 : 1;
+  return { check, rect, rgb, n, symbol, edgeFactor: symbol.touchesTopOrBottom ? 0.6 : 1 };
+}
+
+/** The set symbol's shape as read off the card. */
+export type SymbolShape = {
+  /** The filled outline, cropped to it: 1 inside, 0 outside, row by row. */
+  mask: Uint8Array;
+  width: number;
+  height: number;
+  /** 0..1: how far to trust the outline (small, cut off, dark or blurry reads lower). */
+  quality: number;
+};
+
+/**
+ * The set symbol's outline, for matching against each set's symbol (see
+ * setSymbol.ts). Null when there's no symbol-shaped blob on the type line.
+ */
+export function readSetSymbolShape(img: RgbaImage): SymbolShape | null {
+  const found = locateSetSymbol(img);
+  if (!found) return null;
+  const { check, rect, n, symbol, edgeFactor } = found;
+  const width = symbol.maxX - symbol.minX + 1;
+  const height = symbol.maxY - symbol.minY + 1;
+  const mask = new Uint8Array(width * height);
+  for (const k of symbol.pixels) {
+    const x = (k % rect.width) - symbol.minX;
+    const y = Math.floor(k / rect.width) - symbol.minY;
+    mask[y * width + x] = 1;
+  }
+  const sizeFactor = clamp01(symbol.pixels.length / (n * 0.08));
+  const imageFactor = check.exposure * (0.4 + 0.6 * check.sharpness);
+  const quality = clamp01(sizeFactor * imageFactor * edgeFactor);
+  return quality < MIN_QUALITY ? null : { mask, width, height, quality };
+}
+
+/**
+ * The set symbol's rarity colour, from the right end of the type line (M15
+ * and 2003 frames): black for common, silver for uncommon, gold for rare,
+ * orange-red for mythic. Null when no symbol-shaped blob is there (pre-2003
+ * frames, cards with no symbol, art in that spot), when the symbol is a
+ * colour none of those are, or when the image is too small or dark.
+ */
+export function sampleRarityColour(img: RgbaImage): ColourCue<RarityColour> | null {
+  const found = locateSetSymbol(img);
+  if (!found) return null;
+  const { check, rect, rgb, n, symbol, edgeFactor } = found;
 
   let glare = 0;
   let dark = 0;

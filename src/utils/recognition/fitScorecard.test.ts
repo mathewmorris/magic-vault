@@ -24,7 +24,7 @@ describe("trainingScans", () => {
       entry("z", two),
     ]);
     expect(scans).toHaveLength(1);
-    expect(scans[0]!.rows[0]).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(scans[0]!.rows[0]).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
   });
 });
 

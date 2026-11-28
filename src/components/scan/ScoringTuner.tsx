@@ -86,6 +86,15 @@ const GROUPS: { title: string; knobs: [KnobName, string][] }[] = [
     ],
   },
   {
+    title: "Set symbol",
+    knobs: [
+      ["SYMBOL_MATCH", "Overlap that counts as a fit (0 to 1)"],
+      ["SYMBOL_MARGIN", "How much better than the next set"],
+      ["SYMBOL_BONUS", "Points when the set fits"],
+      ["SYMBOL_PENALTY", "Points off when another set fits better"],
+    ],
+  },
+  {
     title: "Rarity, border, foil",
     knobs: [
       ["RARITY_BONUS", "Rarity points"],

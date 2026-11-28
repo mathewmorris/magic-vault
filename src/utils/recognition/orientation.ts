@@ -28,12 +28,13 @@
  */
 
 import type { ScanMatch, ScanMatchResult } from "~/server/api/routers/scan";
-import { sampleBorder, sampleRarityColour } from "./colourCues";
+import { readSetSymbolShape, sampleBorder, sampleRarityColour } from "./colourCues";
 import type { CollectorInfo } from "./collectorLine";
 import { rankRecognition, type RecognitionResult } from "./fuse";
 import { isSideways, rotateImage, type Orientation, type Quad } from "./geometry";
 import type { CardOcrResult } from "./ocr";
 import type { RgbaImage } from "./preprocess";
+import { candidateSets, scoreSetSymbol, shapeToMask, type SetSymbolRead, type SymbolMask } from "./setSymbol";
 import { topSimilarity } from "./variants";
 
 export type { Orientation } from "./geometry";
@@ -175,6 +176,14 @@ export type OrientedRecognitionDeps = {
   ocr(card: RgbaImage, orientation: Orientation): Promise<CardOcrResult | null>;
   /** scan.match (the caller adds the model id and limit). */
   match(input: OrientedMatchInput): Promise<ScanMatchResult>;
+  /** Each set's symbol, to compare with the card's; left out, the symbol's shape isn't used. */
+  setSymbols?(codes: string[]): Promise<Record<string, SymbolMask | null>>;
+};
+
+/** The set symbol as read off the card and how well each candidate set's fits. */
+export type SetSymbolOutcome = SetSymbolRead & {
+  /** The outline read off the card, normalised (setSymbol.ts SYMBOL_SIZE square). */
+  mask: SymbolMask;
 };
 
 export type OrientedRecognition = {
@@ -187,6 +196,8 @@ export type OrientedRecognition = {
   ocr: CardOcrResult | null;
   server: ScanMatchResult;
   result: RecognitionResult;
+  /** Null when no symbol was read or there were no sets to compare it with. */
+  setSymbol?: SetSymbolOutcome | null;
 };
 
 /**
@@ -205,6 +216,7 @@ function rank(
   ocr: CardOcrResult | null,
   orientation: Orientation,
   card: RgbaImage,
+  setSymbol: SetSymbolRead | null = null,
 ): RecognitionResult {
   return rankRecognition({
     matches: server.matches,
@@ -214,6 +226,7 @@ function rank(
     collector: collectorRead(ocr),
     printedYear: ocr?.bottom?.year ?? null,
     ...readColourCues(card, orientation),
+    setSymbol,
   });
 }
 
@@ -299,6 +312,46 @@ async function readUpsideDown(
  * tried.
  */
 export async function recognizeOriented(
+  capture: { cards: RgbaImage[]; best: RgbaImage; quad: Quad },
+  deps: OrientedRecognitionDeps,
+): Promise<OrientedRecognition> {
+  return withSetSymbol(await recognizeTurned(capture, deps), deps);
+}
+
+/**
+ * Score the set symbol against the sets the ranking found, and rank again
+ * with it. Done once, at the end, for the orientation that won: the symbol
+ * only tells printings apart, so it can't change which way up the card is.
+ */
+async function withSetSymbol(found: OrientedRecognition, deps: OrientedRecognitionDeps): Promise<OrientedRecognition> {
+  if (!deps.setSymbols || found.orientation === 90 || found.orientation === 270) return found;
+  const shape = readSetSymbolShape(found.card);
+  const mask = shape && shapeToMask(shape);
+  if (!shape || !mask) return found;
+  const codes = candidateSets([
+    ...found.result.candidates.map((c) => c.card),
+    ...(found.server.printing ? [found.server.printing] : []),
+    ...(found.server.named ?? []),
+    ...found.server.matches.map((m) => m.card),
+  ]);
+  if (codes.length === 0) return found;
+  let references: Record<string, SymbolMask | null>;
+  try {
+    references = await deps.setSymbols(codes);
+  } catch (error) {
+    console.warn("Set symbols didn't load; ranking without them", error);
+    return found;
+  }
+  const read = scoreSetSymbol(shape, references);
+  if (!read) return found;
+  return {
+    ...found,
+    setSymbol: { ...read, mask },
+    result: rank(found.server, found.ocr, found.orientation, found.card, read),
+  };
+}
+
+async function recognizeTurned(
   capture: { cards: RgbaImage[]; best: RgbaImage; quad: Quad },
   deps: OrientedRecognitionDeps,
 ): Promise<OrientedRecognition> {

@@ -146,6 +146,8 @@ export type RecognitionInput = {
   collector: CollectorInfo | null;
   /** Tesseract's confidence in the name read, 0..1. Scales the name signal's quality. */
   ocrNameConfidence?: number | null;
+  /** The set symbol's shape, scored against each candidate set's (see ./setSymbol.ts). */
+  setSymbol?: { scores: Record<string, number>; quality: number } | null;
   /** Rarity from the set symbol's colour. */
   rarityColour?: { value: RarityValue; quality: number } | null;
   /** Border colour around the card. */
@@ -301,6 +303,48 @@ function rarityEvidence(card: ScanCard, input: RecognitionInput): SignalEvidence
     );
   }
   return out;
+}
+
+// ---- Set symbol ----
+
+/**
+ * The symbol's shape against this card's set. It agrees when the card's set
+ * fits and fits clearly better than every other candidate set, and
+ * contradicts when another set fits clearly better. With only one set to go
+ * on, a fit agrees but a poor fit says nothing (the read may be off).
+ */
+export function symbolEvidence(card: ScanCard, input: RecognitionInput): SignalEvidence[] {
+  const read = input.setSymbol;
+  if (!read) return [];
+  if (OLD_FRAMES.has((card as ScanCard & CueFields).frame ?? "")) return [];
+  const code = card.set?.trim().toLowerCase();
+  const own = code ? read.scores[code] : undefined;
+  if (own === undefined) return [];
+  let rival: string | null = null;
+  let rivalScore = -1;
+  for (const [other, score] of Object.entries(read.scores)) {
+    if (other !== code && score > rivalScore) {
+      rival = other;
+      rivalScore = score;
+    }
+  }
+  const fits = own >= knobs.SYMBOL_MATCH;
+  let agreement: number;
+  let detail: string;
+  if (!rival) {
+    agreement = fits ? 1 : 0;
+    detail = `symbol ${percent(own)} like ${code!.toUpperCase()}`;
+  } else {
+    const lead = own - rivalScore;
+    const margin = Math.max(knobs.SYMBOL_MARGIN, 1e-6);
+    if (lead >= 0) agreement = fits ? clamp(lead / margin, 0, 1) : 0;
+    else agreement = rivalScore >= knobs.SYMBOL_MATCH ? clamp(lead / margin, -1, 0) : 0;
+    detail =
+      lead >= 0
+        ? `symbol ${percent(own)} like ${code!.toUpperCase()}, next ${rival.toUpperCase()} ${percent(rivalScore)}`
+        : `symbol looks more like ${rival.toUpperCase()} (${percent(rivalScore)} vs ${percent(own)})`;
+  }
+  return [evidence("symbol", round(agreement), read.quality, detail)];
 }
 
 // ---- Border ----
@@ -612,6 +656,7 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
 
     let cueBonus = 0;
     const cues: [SignalEvidence[], number, number][] = [
+      [symbolEvidence(card, input), knobs.SYMBOL_BONUS, knobs.SYMBOL_PENALTY],
       [rarityEvidence(card, input), knobs.RARITY_BONUS, knobs.RARITY_PENALTY],
       [borderEvidence(card, input), knobs.BORDER_BONUS, knobs.BORDER_PENALTY],
       [foilEvidence(card, collector), knobs.FOIL_BONUS, knobs.FOIL_PENALTY],
