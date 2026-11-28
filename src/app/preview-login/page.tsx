@@ -1,8 +1,9 @@
 import { type Metadata } from "next";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 
 import { mutedText, panel, primaryAction } from "~/components/home/styles";
-import { isPreviewLoginEnabled } from "~/server/previewLogin/enabled";
+import { isPreviewLoginEnabled, isProductionHost } from "~/server/previewLogin/enabled";
 import { TEST_USERS } from "~/server/previewLogin/testUsers";
 
 // Reads VERCEL_ENV on every request, never at build time.
@@ -14,8 +15,8 @@ export const metadata: Metadata = {
 };
 
 /** Preview deploys only: sign in as one of four test users with one tap. */
-export default function PreviewLoginPage() {
-  if (!isPreviewLoginEnabled()) notFound();
+export default async function PreviewLoginPage() {
+  if (!isPreviewLoginEnabled() || isProductionHost((await headers()).get("host") ?? "")) notFound();
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 px-4 py-10">
