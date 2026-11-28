@@ -2,9 +2,9 @@
  * A burst of camera frames -> flattened card crops, ready to embed and OCR.
  */
 
-import { CARD_HEIGHT, CARD_WIDTH, TEXT_SCALE } from "../model";
+import { CARD_HEIGHT, CARD_WIDTH, textScaleFor } from "../model";
 import type { RgbaImage } from "../preprocess";
-import { isPlausibleCardQuad, quadStability, scaleQuad, sharpness, warpQuad } from "../geometry";
+import { isPlausibleCardQuad, quadSides, quadStability, scaleQuad, sharpness, warpQuad } from "../geometry";
 import { guideDetection, type CardDetector, type Detection } from "./detector";
 
 export type CardCapture = {
@@ -21,9 +21,10 @@ export type CardCapture = {
   /** The camera frame `best` came from. */
   frame: RgbaImage;
   /**
-   * The sharpest frame warped again at TEXT_SCALE times the size, for the
-   * text reader: the copyright line on an older card is about 1% of its
-   * height, a few pixels in `best`, so it's read from this instead.
+   * The sharpest frame warped again, bigger (up to TEXT_SCALE times, as far
+   * as the frame has the pixels; see textScaleFor), for the bottom line: the
+   * copyright line on an older card is about 1% of its height, a few pixels
+   * in `best`. `best` itself when the frame has no more detail to give.
    */
   text: RgbaImage;
 };
@@ -86,12 +87,17 @@ export async function captureCard(
     Math.round(CARD_WIDTH * LOOSE_SCALE),
     Math.round(CARD_HEIGHT * LOOSE_SCALE),
   );
-  const text = warpQuad(
-    best.frame,
-    best.detection.quad,
-    Math.round(CARD_WIDTH * TEXT_SCALE),
-    Math.round(CARD_HEIGHT * TEXT_SCALE),
-  );
+  const sides = quadSides(best.detection.quad);
+  const textScale = textScaleFor(Math.max(sides.horizontal, sides.vertical));
+  const text =
+    textScale === 1
+      ? best.card
+      : warpQuad(
+          best.frame,
+          best.detection.quad,
+          Math.round(CARD_WIDTH * textScale),
+          Math.round(CARD_HEIGHT * textScale),
+        );
   return {
     detection: best.detection,
     cards: consistent.map((w) => w.card),

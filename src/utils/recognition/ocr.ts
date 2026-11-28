@@ -103,9 +103,11 @@ export type CardOcr = {
    * Read the name and collector info off a flattened card. `loose` is the
    * same card warped with some margin (CardCapture.loose, turned the same
    * way); when the tight read misses the name or the collector info, the
-   * wider bands of `loose` are read for whatever's missing.
+   * wider bands of `loose` are read for whatever's missing. `text` is the
+   * same card warped bigger (CardCapture.text, turned the same way), for the
+   * tiny copyright line on older cards.
    */
-  read(card: RgbaImage, loose?: RgbaImage): Promise<CardOcrResult>;
+  read(card: RgbaImage, loose?: RgbaImage, text?: RgbaImage): Promise<CardOcrResult>;
   terminate(): Promise<void>;
 };
 
@@ -218,7 +220,7 @@ export async function createCardOcr(onProgress?: (progress: number) => void): Pr
   };
 
   return {
-    read: (card, loose) =>
+    read: (card, loose, text) =>
       enqueue(async () => {
         const source = rgbaToCanvas(card);
         const plan = (region: CardRegion) => planCrop(region, card.width, card.height);
@@ -276,11 +278,22 @@ export async function createCardOcr(onProgress?: (progress: number) => void): Pr
         // the copyright year and, from 8th Edition on, the number.
         let rawBottom: string | undefined;
         if (!interpretOcr(rawTitle, rawCollector).collector?.setCode) {
-          rawBottom = await recognize(cropForOcr(source, plan(CARD_REGIONS.bottomLine)), PSM.SINGLE_LINE, "");
-          // The copyright line is tiny: try it in black and white if nothing was read.
-          if (isEmptyBottomLine(parseBottomLine(rawBottom))) {
-            const bw = await recognize(cropForOcr(source, plan(CARD_REGIONS.bottomLine), true), PSM.SINGLE_LINE, "");
-            if (!isEmptyBottomLine(parseBottomLine(bw))) rawBottom = bw;
+          // The copyright line is tiny: read it from the biggest copy there
+          // is, in grey then black and white, and stop at the first read with
+          // a year or number in it. The normal card is the last resort.
+          const sources = text && text.width > card.width ? [text, card] : [card];
+          for (const image of sources) {
+            const canvas = image === card ? source : rgbaToCanvas(image);
+            const bottomPlan = planCrop(CARD_REGIONS.bottomLine, image.width, image.height);
+            for (const blackAndWhite of [false, true]) {
+              const read = await recognize(cropForOcr(canvas, bottomPlan, blackAndWhite), PSM.SINGLE_LINE, "");
+              rawBottom ??= read;
+              if (!isEmptyBottomLine(parseBottomLine(read))) {
+                rawBottom = read;
+                break;
+              }
+            }
+            if (rawBottom !== undefined && !isEmptyBottomLine(parseBottomLine(rawBottom))) break;
           }
         }
         return interpretOcr(rawTitle, rawCollector, rawBottom);

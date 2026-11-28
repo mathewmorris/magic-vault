@@ -30,12 +30,16 @@ focus on the card's middle. iPhones don't let a web page do that.
 
 Those numbers are `DEFAULT_FOCUS` in `src/utils/recognition/focus.ts`.
 
-The text is read from its own, bigger copy of the card (twice the size the
-picture model sees, `TEXT_SCALE` in `model.ts`), taken from the full 1080p
-frame, because the copyright line on an older card is only a few pixels tall
-otherwise. When the name read is unsure (Tesseract under 70% sure), or the
-bottom line reads as nothing, it tries again in pure black and white, which
-drops textured or coloured frames behind the letters.
+The name and the set and number are read off the same flat card the picture
+model sees. The copyright line on an older card is only a few pixels tall
+there, so it's read from a second, bigger copy taken from the full 1080p
+frame, as big as the camera really has pixels for, up to twice the size
+(`TEXT_SCALE` and `textScaleFor` in `model.ts`). Blowing up a card that's
+small in the frame only blurs it, so then it just uses the flat card. When
+the name read is unsure (Tesseract under 70% sure), or the bottom line reads
+as nothing, it tries again in pure black and white, which drops textured or
+coloured frames behind the letters. A year read with a gap in it right before
+"Wizards" ("201 1 Wizards") still counts as 2011.
 
 ## The cues
 

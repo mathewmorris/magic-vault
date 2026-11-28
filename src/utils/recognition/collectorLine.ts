@@ -380,8 +380,13 @@ const FIRST_YEAR = 1993;
 export function parseBottomLine(raw: string, now = new Date()): BottomLineInfo {
   const text = raw.replace(/[Oo](?=\d)|(?<=\d)[Oo]/g, "0").replace(/(?<=\d)[Il|](?=\d)/g, "1");
   const lastYear = now.getFullYear() + 1;
-  const years = [...text.matchAll(/(?<!\d)(19|20)\d\d(?!\d)/g)]
-    .map((m) => Number(m[0]))
+  const years = [
+    ...[...text.matchAll(/(?<!\d)(19|20)\d\d(?!\d)/g)].map((m) => m[0]),
+    // Small print often reads with a gap in the year ("201 1 Wizards"). Only
+    // trusted right before "Wizards", so two unrelated numbers can't join.
+    ...[...text.matchAll(/(?<!\d)((?:19|20)\d) ?(\d)(?!\d)(?=\s{0,2}W[il1]?[sz])/gi)].map((m) => m[1]! + m[2]!),
+  ]
+    .map(Number)
     .filter((y) => y >= FIRST_YEAR && y <= lastYear);
   const year = years.length > 0 ? Math.max(...years) : null;
 

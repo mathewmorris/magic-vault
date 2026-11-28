@@ -271,6 +271,11 @@ describe("parseBottomLine", () => {
     ["artist only, nothing else", { year: null, collectorNumber: null, total: null }],
     // Not years on a card, not a card number past the set size.
     ["1850 3021 999/100", { year: null, collectorNumber: null, total: null }],
+    // Small print read with a gap in the year, right before "Wizards".
+    ["L a & 1995 201 1 Wizards ofthe Coast", { year: 2011, collectorNumber: null, total: null }],
+    ["™&©1993-201 1Wizards", { year: 2011, collectorNumber: null, total: null }],
+    // A gap anywhere else stays two numbers, not a year.
+    ["Illus. 199 3 cards", { year: null, collectorNumber: null, total: null }],
   ])("%j", (raw, expected) => {
     expect(parseBottomLine(raw, now)).toEqual(expected);
   });
