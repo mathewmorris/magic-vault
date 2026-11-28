@@ -2,7 +2,8 @@ name: Scryfall card sync
 # Keeps the Card table in the production database current with Scryfall's
 # default_cards bulk file, and CardRuling with the rulings bulk file. Runs
 # daily; each part does nothing when its bulk file hasn't changed since its
-# last successful sync.
+# last successful sync. Last, it saves the day's price snapshot for the
+# value-over-time charts.
 on:
   schedule:
     # 09:17 UTC daily (early morning in the US, off the top of the hour).
@@ -115,6 +116,15 @@ jobs:
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
           if [ "$FULL" = "true" ]; then args+=(--full); fi
           python sync.py "${args[@]}"
+
+      # Today's value of every collection, and which collected cards' prices
+      # moved, for the history charts (price_history.py). Runs every day,
+      # even with no new bulk file, so each collection gets a point a day.
+      - name: Snapshot prices
+        if: inputs.dry_run != true
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python sync.py snapshot-prices
 
       # Only after a real, successful write, so a failed or dry run leaves
       # the next run to pick up the same changes.

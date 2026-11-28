@@ -17,9 +17,13 @@ import {
 } from "~/server/scryfall/client";
 import { rulingOracleIds, rulingsFromDb } from "~/server/rulings/cardRulings";
 import { buyLinks } from "~/utils/buyLinks";
+import { isoDay, type PriceHistoryRow } from "~/utils/price";
 
 /** How many other printings the card page lists. */
 export const PRINTINGS_LIMIT = 60;
+
+/** How far back the card page's price chart goes, in stored price changes. */
+export const PRICE_HISTORY_LIMIT = 400;
 
 /** The columns the card page's printings list reads. */
 export const printingSelect = {
@@ -32,6 +36,8 @@ export const printingSelect = {
     released_at: true,
     image_uris: true,
     card_faces: true,
+    finishes: true,
+    price: { select: { prices: true } },
 } as const;
 import { parseQuery } from "~/utils/search/parseQuery";
 import {
@@ -46,7 +52,10 @@ export const cardRouter = createTRPCRouter({
         .meta({ description: "One card with its other printings, for the card page." })
         .input(z.object({ id: z.string().min(1) }))
         .query(async ({ ctx, input }) => {
-            const card = await ctx.prisma.card.findUnique({ where: { id: input.id } });
+            const card = await ctx.prisma.card.findUnique({
+                where: { id: input.id },
+                include: { price: { select: { prices: true } } },
+            });
             if (!card) {
                 throw new TRPCError({ code: "NOT_FOUND", message: "Card not found" });
             }
@@ -62,8 +71,21 @@ export const cardRouter = createTRPCRouter({
                 })
                 : [];
 
+            // Newest first; only cards someone owns have any (see
+            // scryfall-data-broker/price_history.py).
+            const history = await ctx.prisma.cardPriceHistory.findMany({
+                where: { cardId: card.id },
+                select: { day: true, usd: true, usdFoil: true, usdEtched: true },
+                orderBy: { day: "desc" },
+                take: PRICE_HISTORY_LIMIT,
+            });
+            const priceHistory: PriceHistoryRow[] = history
+                .reverse()
+                .map((row) => ({ ...row, day: isoDay(row.day) }));
+
             return {
                 ...card,
+                priceHistory,
                 printings: found.slice(0, PRINTINGS_LIMIT),
                 hasMorePrintings: found.length > PRINTINGS_LIMIT,
                 buyLinks: buyLinks(card, affiliateConfig()),

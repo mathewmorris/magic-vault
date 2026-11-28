@@ -1,0 +1,499 @@
+[
+ {
+  "id": "bba5ea18-4e58-42a8-b613-2178706476a6",
+  "name": "Lightning Bolt",
+  "scryfall_uri": "https://scryfall.com/card/slc/83/lightning-bolt",
+  "image_status": "highres_scan",
+  "image_uris": {
+   "small": "https://cards.scryfall.io/small/front/b/b/bba5ea18-4e58-42a8-b613-2178706476a6.jpg",
+   "normal": "https://cards.scryfall.io/normal/front/b/b/bba5ea18-4e58-42a8-b613-2178706476a6.jpg",
+   "large": "https://cards.scryfall.io/large/front/b/b/bba5ea18-4e58-42a8-b613-2178706476a6.jpg",
+   "png": "https://cards.scryfall.io/png/front/b/b/bba5ea18-4e58-42a8-b613-2178706476a6.png",
+   "art_crop": "https://cards.scryfall.io/art_crop/front/b/b/bba5ea18-4e58-42a8-b613-2178706476a6.jpg"
+  },
+  "layout": "normal",
+  "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+  "mana_cost": "{R}",
+  "cmc": 1,
+  "type_line": "Instant",
+  "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+  "set": "slc",
+  "set_name": "Secret Lair Countdown",
+  "collector_number": "83",
+  "rarity": "rare",
+  "released_at": "2026-11-02",
+  "lang": "en",
+  "legalities": {
+   "legacy": "legal",
+   "modern": "legal",
+   "pauper": "legal",
+   "vintage": "legal",
+   "commander": "legal",
+   "standard": "not_legal"
+  },
+  "finishes": [
+   "nonfoil",
+   "foil"
+  ],
+  "prices": {
+   "usd": "3.23",
+   "usd_foil": "18.20",
+   "usd_etched": null
+  }
+ },
+ {
+  "id": "132dc07f-74e2-4bd7-bdb1-4f5d5253c7f2",
+  "name": "Lightning Bolt",
+  "scryfall_uri": "https://scryfall.com/card/plst/CLB-187/lightning-bolt",
+  "image_status": "highres_scan",
+  "image_uris": {
+   "small": "https://cards.scryfall.io/small/front/1/3/132dc07f-74e2-4bd7-bdb1-4f5d5253c7f2.jpg",
+   "normal": "https://cards.scryfall.io/normal/front/1/3/132dc07f-74e2-4bd7-bdb1-4f5d5253c7f2.jpg",
+   "large": "https://cards.scryfall.io/large/front/1/3/132dc07f-74e2-4bd7-bdb1-4f5d5253c7f2.jpg",
+   "png": "https://cards.scryfall.io/png/front/1/3/132dc07f-74e2-4bd7-bdb1-4f5d5253c7f2.png",
+   "art_crop": "https://cards.scryfall.io/art_crop/front/1/3/132dc07f-74e2-4bd7-bdb1-4f5d5253c7f2.jpg"
+  },
+  "layout": "normal",
+  "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+  "mana_cost": "{R}",
+  "cmc": 1,
+  "type_line": "Instant",
+  "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+  "set": "plst",
+  "set_name": "The List",
+  "collector_number": "CLB-187",
+  "rarity": "common",
+  "released_at": "2026-10-19",
+  "lang": "en",
+  "legalities": {
+   "legacy": "legal",
+   "modern": "legal",
+   "pauper": "legal",
+   "vintage": "legal",
+   "commander": "legal",
+   "standard": "not_legal"
+  },
+  "finishes": [
+   "nonfoil"
+  ],
+  "prices": {
+   "usd": "0.61",
+   "usd_foil": null,
+   "usd_etched": null
+  }
+ },
+ {
+  "id": "0852f9f3-d7ef-4d31-93e3-93bc7c5a4ec9",
+  "name": "Lightning Bolt",
+  "scryfall_uri": "https://scryfall.com/card/fdc/163/lightning-bolt",
+  "image_status": "highres_scan",
+  "image_uris": {
+   "small": "https://cards.scryfall.io/small/front/0/8/0852f9f3-d7ef-4d31-93e3-93bc7c5a4ec9.jpg",
+   "normal": "https://cards.scryfall.io/normal/front/0/8/0852f9f3-d7ef-4d31-93e3-93bc7c5a4ec9.jpg",
+   "large": "https://cards.scryfall.io/large/front/0/8/0852f9f3-d7ef-4d31-93e3-93bc7c5a4ec9.jpg",
+   "png": "https://cards.scryfall.io/png/front/0/8/0852f9f3-d7ef-4d31-93e3-93bc7c5a4ec9.png",
+   "art_crop": "https://cards.scryfall.io/art_crop/front/0/8/0852f9f3-d7ef-4d31-93e3-93bc7c5a4ec9.jpg"
+  },
+  "layout": "normal",
+  "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+  "mana_cost": "{R}",
+  "cmc": 1,
+  "type_line": "Instant",
+  "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+  "set": "fdc",
+  "set_name": "Foundations Commander",
+  "collector_number": "163",
+  "rarity": "uncommon",
+  "released_at": "2026-10-02",
+  "lang": "en",
+  "legalities": {
+   "legacy": "legal",
+   "modern": "legal",
+   "pauper": "legal",
+   "vintage": "legal",
+   "commander": "legal",
+   "standard": "not_legal"
+  },
+  "finishes": [
+   "nonfoil"
+  ],
+  "prices": {
+   "usd": "0.89",
+   "usd_foil": null,
+   "usd_etched": null
+  }
+ },
+ {
+  "id": "2c025b3b-a3b4-4399-9173-b855a9473b36",
+  "name": "Lightning Bolt",
+  "scryfall_uri": "https://scryfall.com/card/slz/63/lightning-bolt",
+  "image_status": "highres_scan",
+  "image_uris": {
+   "small": "https://cards.scryfall.io/small/front/2/c/2c025b3b-a3b4-4399-9173-b855a9473b36.jpg",
+   "normal": "https://cards.scryfall.io/normal/front/2/c/2c025b3b-a3b4-4399-9173-b855a9473b36.jpg",
+   "large": "https://cards.scryfall.io/large/front/2/c/2c025b3b-a3b4-4399-9173-b855a9473b36.jpg",
+   "png": "https://cards.scryfall.io/png/front/2/c/2c025b3b-a3b4-4399-9173-b855a9473b36.png",
+   "art_crop": "https://cards.scryfall.io/art_crop/front/2/c/2c025b3b-a3b4-4399-9173-b855a9473b36.jpg"
+  },
+  "layout": "normal",
+  "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+  "mana_cost": "{R}",
+  "cmc": 1,
+  "type_line": "Instant",
+  "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+  "set": "slz",
+  "set_name": "The Zeta Set",
+  "collector_number": "63",
+  "rarity": "common",
+  "released_at": "2026-09-02",
+  "lang": "en",
+  "legalities": {
+   "legacy": "legal",
+   "modern": "legal",
+   "pauper": "legal",
+   "vintage": "legal",
+   "commander": "legal",
+   "standard": "not_legal"
+  },
+  "finishes": [
+   "nonfoil"
+  ],
+  "prices": {
+   "usd": "2.60",
+   "usd_foil": null,
+   "usd_etched": null
+  }
+ },
+ {
+  "id": "0ef3c273-ec92-41d0-9abe-0f99e33db4f5",
+  "name": "Lightning Bolt",
+  "scryfall_uri": "https://scryfall.com/card/slz/305/lightning-bolt",
+  "image_status": "highres_scan",
+  "image_uris": {
+   "small": "https://cards.scryfall.io/small/front/0/e/0ef3c273-ec92-41d0-9abe-0f99e33db4f5.jpg",
+   "normal": "https://cards.scryfall.io/normal/front/0/e/0ef3c273-ec92-41d0-9abe-0f99e33db4f5.jpg",
+   "large": "https://cards.scryfall.io/large/front/0/e/0ef3c273-ec92-41d0-9abe-0f99e33db4f5.jpg",
+   "png": "https://cards.scryfall.io/png/front/0/e/0ef3c273-ec92-41d0-9abe-0f99e33db4f5.png",
+   "art_crop": "https://cards.scryfall.io/art_crop/front/0/e/0ef3c273-ec92-41d0-9abe-0f99e33db4f5.jpg"
+  },
+  "layout": "normal",
+  "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+  "mana_cost": "{R}",
+  "cmc": 1,
+  "type_line": "Instant",
+  "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+  "set": "slz",
+  "set_name": "The Zeta Set",
+  "collector_number": "305",
+  "rarity": "common",
+  "released_at": "2026-09-02",
+  "lang": "en",
+  "legalities": {
+   "legacy": "legal",
+   "modern": "legal",
+   "pauper": "legal",
+   "vintage": "legal",
+   "commander": "legal",
+   "standard": "not_legal"
+  },
+  "finishes": [
+   "nonfoil"
+  ],
+  "prices": {
+   "usd": "24.46",
+   "usd_foil": null,
+   "usd_etched": null
+  }
+ },
+ {
+  "id": "83390164-f00b-4be1-9cec-5de088c9debc",
+  "name": "Counterspell",
+  "scryfall_uri": "https://scryfall.com/card/fdc/61/counterspell",
+  "image_status": "highres_scan",
+  "image_uris": {
+   "small": "https://cards.scryfall.io/small/front/8/3/83390164-f00b-4be1-9cec-5de088c9debc.jpg",
+   "normal": "https://cards.scryfall.io/normal/front/8/3/83390164-f00b-4be1-9cec-5de088c9debc.jpg",
+   "large": "https://cards.scryfall.io/large/front/8/3/83390164-f00b-4be1-9cec-5de088c9debc.jpg",
+   "png": "https://cards.scryfall.io/png/front/8/3/83390164-f00b-4be1-9cec-5de088c9debc.png",
+   "art_crop": "https://cards.scryfall.io/art_crop/front/8/3/83390164-f00b-4be1-9cec-5de088c9debc.jpg"
+  },
+  "layout": "normal",
+  "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
+  "mana_cost": "{U}{U}",
+  "cmc": 1,
+  "type_line": "Instant",
+  "oracle_text": "Counter target spell.",
+  "set": "fdc",
+  "set_name": "Foundations Commander",
+  "collector_number": "61",
+  "rarity": "uncommon",
+  "released_at": "2026-10-02",
+  "lang": "en",
+  "legalities": {
+   "legacy": "legal",
+   "modern": "legal",
+   "pauper": "legal",
+   "vintage": "legal",
+   "commander": "legal",
+   "standard": "not_legal"
+  },
+  "finishes": [
+   "nonfoil"
+  ],
+  "prices": {
+   "usd": "2.81",
+   "usd_foil": null,
+   "usd_etched": null
+  }
+ },
+ {
+  "id": "fc817e07-c1f3-469f-9cf7-0945dea7400f",
+  "name": "Sol Ring",
+  "scryfall_uri": "https://scryfall.com/card/trc/499/sol-ring",
+  "image_status": "highres_scan",
+  "image_uris": {
+   "small": "https://cards.scryfall.io/small/front/f/c/fc817e07-c1f3-469f-9cf7-0945dea7400f.jpg",
+   "normal": "https://cards.scryfall.io/normal/front/f/c/fc817e07-c1f3-469f-9cf7-0945dea7400f.jpg",
+   "large": "https://cards.scryfall.io/large/front/f/c/fc817e07-c1f3-469f-9cf7-0945dea7400f.jpg",
+   "png": "https://cards.scryfall.io/png/front/f/c/fc817e07-c1f3-469f-9cf7-0945dea7400f.png",
+   "art_crop": "https://cards.scryfall.io/art_crop/front/f/c/fc817e07-c1f3-469f-9cf7-0945dea7400f.jpg"
+  },
+  "layout": "normal",
+  "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+  "mana_cost": "{1}",
+  "cmc": 1,
+  "type_line": "Artifact",
+  "oracle_text": "{T}: Add {C}{C}.",
+  "set": "trc",
+  "set_name": "Star Trek Commander",
+  "collector_number": "499",
+  "rarity": "uncommon",
+  "released_at": "2026-11-13",
+  "lang": "en",
+  "legalities": {
+   "legacy": "legal",
+   "modern": "legal",
+   "pauper": "legal",
+   "vintage": "legal",
+   "commander": "legal",
+   "standard": "not_legal"
+  },
+  "finishes": [
+   "nonfoil",
+   "foil"
+  ],
+  "prices": {
+   "usd": "1.41",
+   "usd_foil": null,
+   "usd_etched": null
+  }
+ },
+ {
+  "id": "5368ce20-0970-4630-8c46-439db2231a39",
+  "name": "Llanowar Elves",
+  "scryfall_uri": "https://scryfall.com/card/fdc/213/llanowar-elves",
+  "image_status": "highres_scan",
+  "image_uris": {
+   "small": "https://cards.scryfall.io/small/front/5/3/5368ce20-0970-4630-8c46-439db2231a39.jpg",
+   "normal": "https://cards.scryfall.io/normal/front/5/3/5368ce20-0970-4630-8c46-439db2231a39.jpg",
+   "large": "https://cards.scryfall.io/large/front/5/3/5368ce20-0970-4630-8c46-439db2231a39.jpg",
+   "png": "https://cards.scryfall.io/png/front/5/3/5368ce20-0970-4630-8c46-439db2231a39.png",
+   "art_crop": "https://cards.scryfall.io/art_crop/front/5/3/5368ce20-0970-4630-8c46-439db2231a39.jpg"
+  },
+  "layout": "normal",
+  "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+  "mana_cost": "{G}",
+  "cmc": 1,
+  "type_line": "Creature — Elf Druid",
+  "oracle_text": "{T}: Add {G}.",
+  "set": "fdc",
+  "set_name": "Foundations Commander",
+  "collector_number": "213",
+  "rarity": "common",
+  "released_at": "2026-10-02",
+  "lang": "en",
+  "legalities": {
+   "legacy": "legal",
+   "modern": "legal",
+   "pauper": "legal",
+   "vintage": "legal",
+   "commander": "legal",
+   "standard": "not_legal"
+  },
+  "finishes": [
+   "nonfoil"
+  ],
+  "prices": {
+   "usd": "0.31",
+   "usd_foil": null,
+   "usd_etched": null
+  }
+ },
+ {
+  "id": "4645eebf-c9fc-4ee7-b646-61dc1205b4b0",
+  "name": "Swords to Plowshares",
+  "scryfall_uri": "https://scryfall.com/card/trc/429/swords-to-plowshares",
+  "image_status": "highres_scan",
+  "image_uris": {
+   "small": "https://cards.scryfall.io/small/front/4/6/4645eebf-c9fc-4ee7-b646-61dc1205b4b0.jpg",
+   "normal": "https://cards.scryfall.io/normal/front/4/6/4645eebf-c9fc-4ee7-b646-61dc1205b4b0.jpg",
+   "large": "https://cards.scryfall.io/large/front/4/6/4645eebf-c9fc-4ee7-b646-61dc1205b4b0.jpg",
+   "png": "https://cards.scryfall.io/png/front/4/6/4645eebf-c9fc-4ee7-b646-61dc1205b4b0.png",
+   "art_crop": "https://cards.scryfall.io/art_crop/front/4/6/4645eebf-c9fc-4ee7-b646-61dc1205b4b0.jpg"
+  },
+  "layout": "normal",
+  "oracle_id": "b1544f21-7e98-461b-aed5-e748b0168c52",
+  "mana_cost": "{W}",
+  "cmc": 1,
+  "type_line": "Instant",
+  "oracle_text": "Exile target creature. Its controller gains life equal to its power.",
+  "set": "trc",
+  "set_name": "Star Trek Commander",
+  "collector_number": "429",
+  "rarity": "uncommon",
+  "released_at": "2026-11-13",
+  "lang": "en",
+  "legalities": {
+   "legacy": "legal",
+   "modern": "legal",
+   "pauper": "legal",
+   "vintage": "legal",
+   "commander": "legal",
+   "standard": "not_legal"
+  },
+  "finishes": [
+   "nonfoil",
+   "foil"
+  ],
+  "prices": {
+   "usd": "1.17",
+   "usd_foil": null,
+   "usd_etched": null
+  }
+ },
+ {
+  "id": "1ede3080-8c47-48a0-b757-92c3fa91fac0",
+  "name": "Brainstorm",
+  "scryfall_uri": "https://scryfall.com/card/trc/434/brainstorm",
+  "image_status": "highres_scan",
+  "image_uris": {
+   "small": "https://cards.scryfall.io/small/front/1/e/1ede3080-8c47-48a0-b757-92c3fa91fac0.jpg",
+   "normal": "https://cards.scryfall.io/normal/front/1/e/1ede3080-8c47-48a0-b757-92c3fa91fac0.jpg",
+   "large": "https://cards.scryfall.io/large/front/1/e/1ede3080-8c47-48a0-b757-92c3fa91fac0.jpg",
+   "png": "https://cards.scryfall.io/png/front/1/e/1ede3080-8c47-48a0-b757-92c3fa91fac0.png",
+   "art_crop": "https://cards.scryfall.io/art_crop/front/1/e/1ede3080-8c47-48a0-b757-92c3fa91fac0.jpg"
+  },
+  "layout": "normal",
+  "oracle_id": "36cd2364-d113-47d1-b2c4-b088d9eb88dd",
+  "mana_cost": "{U}",
+  "cmc": 1,
+  "type_line": "Instant",
+  "oracle_text": "Draw three cards, then put two cards from your hand on top of your library in any order.",
+  "set": "trc",
+  "set_name": "Star Trek Commander",
+  "collector_number": "434",
+  "rarity": "common",
+  "released_at": "2026-11-13",
+  "lang": "en",
+  "legalities": {
+   "legacy": "legal",
+   "modern": "legal",
+   "pauper": "legal",
+   "vintage": "legal",
+   "commander": "legal",
+   "standard": "not_legal"
+  },
+  "finishes": [
+   "nonfoil",
+   "foil"
+  ],
+  "prices": {
+   "usd": "0.41",
+   "usd_foil": null,
+   "usd_etched": null
+  }
+ },
+ {
+  "id": "cba7cf86-a9e7-4022-bb46-d9b0f136f3ca",
+  "name": "Path to Exile",
+  "scryfall_uri": "https://scryfall.com/card/trc/425/path-to-exile",
+  "image_status": "highres_scan",
+  "image_uris": {
+   "small": "https://cards.scryfall.io/small/front/c/b/cba7cf86-a9e7-4022-bb46-d9b0f136f3ca.jpg",
+   "normal": "https://cards.scryfall.io/normal/front/c/b/cba7cf86-a9e7-4022-bb46-d9b0f136f3ca.jpg",
+   "large": "https://cards.scryfall.io/large/front/c/b/cba7cf86-a9e7-4022-bb46-d9b0f136f3ca.jpg",
+   "png": "https://cards.scryfall.io/png/front/c/b/cba7cf86-a9e7-4022-bb46-d9b0f136f3ca.png",
+   "art_crop": "https://cards.scryfall.io/art_crop/front/c/b/cba7cf86-a9e7-4022-bb46-d9b0f136f3ca.jpg"
+  },
+  "layout": "normal",
+  "oracle_id": "d683d985-9888-4d21-8b5f-69e69ce4a03b",
+  "mana_cost": "{W}",
+  "cmc": 1,
+  "type_line": "Instant",
+  "oracle_text": "Exile target creature. Its controller may search their library for a basic land card, put that card onto the battlefield tapped, then shuffle.",
+  "set": "trc",
+  "set_name": "Star Trek Commander",
+  "collector_number": "425",
+  "rarity": "uncommon",
+  "released_at": "2026-11-13",
+  "lang": "en",
+  "legalities": {
+   "legacy": "legal",
+   "modern": "legal",
+   "pauper": "legal",
+   "vintage": "legal",
+   "commander": "legal",
+   "standard": "not_legal"
+  },
+  "finishes": [
+   "nonfoil",
+   "foil"
+  ],
+  "prices": {
+   "usd": "0.68",
+   "usd_foil": null,
+   "usd_etched": null
+  }
+ },
+ {
+  "id": "3ffe931c-9f19-4ea5-bc24-041eb00a5862",
+  "name": "Birds of Paradise",
+  "scryfall_uri": "https://scryfall.com/card/plst/GK2-82/birds-of-paradise",
+  "image_status": "highres_scan",
+  "image_uris": {
+   "small": "https://cards.scryfall.io/small/front/3/f/3ffe931c-9f19-4ea5-bc24-041eb00a5862.jpg",
+   "normal": "https://cards.scryfall.io/normal/front/3/f/3ffe931c-9f19-4ea5-bc24-041eb00a5862.jpg",
+   "large": "https://cards.scryfall.io/large/front/3/f/3ffe931c-9f19-4ea5-bc24-041eb00a5862.jpg",
+   "png": "https://cards.scryfall.io/png/front/3/f/3ffe931c-9f19-4ea5-bc24-041eb00a5862.png",
+   "art_crop": "https://cards.scryfall.io/art_crop/front/3/f/3ffe931c-9f19-4ea5-bc24-041eb00a5862.jpg"
+  },
+  "layout": "normal",
+  "oracle_id": "d3a0b660-358c-41bd-9cd2-41fbf3491b1a",
+  "mana_cost": "{G}",
+  "cmc": 1,
+  "type_line": "Creature — Bird",
+  "oracle_text": "Flying\n{T}: Add one mana of any color.",
+  "set": "plst",
+  "set_name": "The List",
+  "collector_number": "GK2-82",
+  "rarity": "rare",
+  "released_at": "2026-10-19",
+  "lang": "en",
+  "legalities": {
+   "legacy": "legal",
+   "modern": "legal",
+   "pauper": "legal",
+   "vintage": "legal",
+   "commander": "legal",
+   "standard": "not_legal"
+  },
+  "finishes": [
+   "nonfoil"
+  ],
+  "prices": {
+   "usd": "8.49",
+   "usd_foil": null,
+   "usd_etched": null
+  }
+ }
+]

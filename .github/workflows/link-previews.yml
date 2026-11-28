@@ -2,7 +2,8 @@ name: Link previews
 # What chat apps show for a shared Magic Vault link: reads card and site pages
 # the way a crawler does (no JS), checks the preview image, and loads the card
 # page in Chromium signed out and as each preview test user. Also drives the
-# card page's share buttons (e2e/share.spec.ts).
+# card page's share buttons (e2e/share.spec.ts), and its printing prices and
+# price charts (e2e/prices.spec.ts).
 on:
   pull_request:
   workflow_dispatch:
@@ -52,6 +53,8 @@ jobs:
         run: |
           npx prisma migrate deploy
           node e2e/link-preview/seed-cards.mjs
+          # Printings with prices and made-up price history (e2e/prices.spec.ts).
+          node e2e/prices/seed.mjs
 
       - name: Build
         run: npm run build
@@ -65,6 +68,8 @@ jobs:
           npx playwright test e2e/link-preview.spec.ts --reporter=list --retries=0
           # Share buttons on the card page, desktop, phone and each test user.
           E2E_SHOTS=e2e-out npx playwright test e2e/share.spec.ts --reporter=list --retries=1
+          # Printing prices and value charts, signed out and as each test user.
+          E2E_SHOTS=e2e-out npx playwright test e2e/prices.spec.ts --reporter=list --retries=1
           # Keep the card preview so it can be looked at.
           curl -sf -o e2e-out/goblin-grenade-preview.png \
             http://localhost:3000/card/c5dacb5a-68d7-4eb0-b3ba-b1b96a100d3c/opengraph-image

@@ -99,3 +99,80 @@ export function collectionValue(entries: Iterable<ValuedEntry>): CollectionValue
 export function unpricedLabel(unpriced: number): string {
   return `${unpriced} ${unpriced === 1 ? "card" : "cards"} without a price`;
 }
+
+export interface FinishPrice {
+  finish: Finish;
+  /** Price of one copy in cents, or null when Scryfall has none. */
+  cents: number | null;
+}
+
+/**
+ * One printing's price for each finish it comes in, in Scryfall's order.
+ * When the card has no finishes list (rows from before it was stored), it's
+ * the finishes that have a price, or just non-foil when none do.
+ */
+export function printingPrices(prices: unknown, finishes: unknown): FinishPrice[] {
+  const known = cardFinishes(finishes);
+  const list =
+    known.length > 0 ? known : FINISHES.filter((finish) => priceFor(prices, finish) !== null);
+  return (list.length > 0 ? list : (["nonfoil"] as Finish[])).map((finish) => ({
+    finish,
+    cents: priceFor(prices, finish),
+  }));
+}
+
+/** One stored price change (a CardPriceHistory row), with its day as YYYY-MM-DD. */
+export interface PriceHistoryRow {
+  day: string;
+  usd: number | null;
+  usdFoil: number | null;
+  usdEtched: number | null;
+}
+
+const HISTORY_KEYS: Record<Finish, "usd" | "usdFoil" | "usdEtched"> = {
+  nonfoil: "usd",
+  foil: "usdFoil",
+  etched: "usdEtched",
+};
+
+export interface HistoryPoint {
+  /** YYYY-MM-DD. */
+  day: string;
+  cents: number;
+}
+
+/**
+ * The points to chart for one finish, oldest first. History rows are only
+ * stored on days a price moved, so each row is a point; a day with no price
+ * for this finish is left out.
+ */
+export function finishHistory(rows: readonly PriceHistoryRow[], finish: Finish): HistoryPoint[] {
+  const key = HISTORY_KEYS[finish];
+  const points: HistoryPoint[] = [];
+  for (const row of rows) {
+    const cents = row[key];
+    if (cents !== null) points.push({ day: row.day, cents });
+  }
+  return points;
+}
+
+/** A Date from a Postgres DATE column as YYYY-MM-DD (Prisma reads it as UTC midnight). */
+export function isoDay(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+/** Today in UTC as YYYY-MM-DD, the day the nightly snapshot files things under. */
+export function todayUtc(now: Date = new Date()): string {
+  return isoDay(now);
+}
+
+/**
+ * Adds a live point for today (from current prices) to a history that
+ * doesn't have one yet, so a chart has something to show from day one.
+ */
+export function withToday(points: readonly HistoryPoint[], todayCents: number | null, today: string): HistoryPoint[] {
+  if (todayCents === null) return [...points];
+  const last = points[points.length - 1];
+  if (last && last.day >= today) return [...points];
+  return [...points, { day: today, cents: todayCents }];
+}

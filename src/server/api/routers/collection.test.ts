@@ -4,6 +4,7 @@ import { appRouter } from "../root";
 import { TRPCError } from "@trpc/server";
 import { type Collection } from "@prisma/client";
 import { sub } from "date-fns/sub";
+import { VALUE_HISTORY_DAYS } from "./collection";
 
 describe("collection procedures", () => {
     const userId = "user123";
@@ -390,6 +391,42 @@ describe("collection procedures", () => {
                     code: "UNAUTHORIZED"
                 })
             );
+        });
+    });
+
+    describe("valueHistory", function() {
+        test("returns the owner's snapshots oldest first, with days as YYYY-MM-DD", async () => {
+            prismaMock.collection.findUnique.mockResolvedValue(activeCollection);
+            prismaMock.collectionValueSnapshot.findMany.mockResolvedValue([
+                { collectionId, day: new Date("2026-12-02T00:00:00Z"), totalCents: 1510, unpriced: 1, cardCount: 9 },
+                { collectionId, day: new Date("2026-12-01T00:00:00Z"), totalCents: 1310, unpriced: 2, cardCount: 9 },
+            ]);
+
+            await expect(authedCaller().collection.valueHistory({ collectionId })).resolves.toStrictEqual([
+                { day: "2026-12-01", totalCents: 1310, unpriced: 2, cardCount: 9 },
+                { day: "2026-12-02", totalCents: 1510, unpriced: 1, cardCount: 9 },
+            ]);
+            expect(prismaMock.collectionValueSnapshot.findMany).toHaveBeenCalledWith({
+                where: { collectionId },
+                select: { day: true, totalCents: true, unpriced: true, cardCount: true },
+                orderBy: { day: "desc" },
+                take: VALUE_HISTORY_DAYS,
+            });
+        });
+
+        test("throws FORBIDDEN for someone else's collection without reading history", async () => {
+            prismaMock.collection.findUnique.mockResolvedValue(activeCollection);
+
+            await expect(
+                authedCaller("notowner").collection.valueHistory({ collectionId })
+            ).rejects.toStrictEqual(
+                new TRPCError({ code: "FORBIDDEN", message: "You are not authorized to access this collection" })
+            );
+            expect(prismaMock.collectionValueSnapshot.findMany).not.toHaveBeenCalled();
+        });
+
+        test("needs a session", async () => {
+            await expect(unauthedCaller().collection.valueHistory({ collectionId })).rejects.toBeInstanceOf(TRPCError);
         });
     });
 });
