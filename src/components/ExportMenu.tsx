@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { api } from "~/utils/api";
 import { type ExportFormat } from "~/utils/import/export";
-import Button from "./Button";
+import { secondaryAction } from "./home/styles";
 
 const OPTIONS: { format: ExportFormat; label: string; type: string }[] = [
   { format: "csv", label: "CSV (Moxfield)", type: "text/csv;charset=utf-8" },
@@ -45,26 +45,27 @@ export default function ExportMenu({ collectionId }: { collectionId: string }) {
 
   return (
     <div className="relative">
-      <Button
+      <button
         type="button"
+        className={secondaryAction}
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={pending}
         onClick={() => setOpen((current) => !current)}
       >
         {pending ? "Exporting..." : "Export"}
-      </Button>
+      </button>
       {open && (
         <ul
           role="menu"
-          className="absolute right-0 z-10 mt-2 flex min-w-max flex-col rounded-lg bg-gray-800 py-1 shadow-lg"
+          className="absolute right-0 z-40 mt-2 flex min-w-max flex-col rounded-xl border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-800 dark:bg-gray-950"
         >
           {OPTIONS.map((option) => (
             <li key={option.format} role="none">
               <button
                 type="button"
                 role="menuitem"
-                className="w-full px-4 py-2 text-left hover:bg-gray-700 focus:bg-gray-700"
+                className="w-full px-4 py-2 text-left hover:bg-gray-100 focus:bg-gray-100 dark:hover:bg-gray-900 dark:focus:bg-gray-900"
                 disabled={pending}
                 onClick={() => void download(option)}
               >
