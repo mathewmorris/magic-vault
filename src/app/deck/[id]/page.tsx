@@ -1,14 +1,18 @@
 "use client";
 
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
-import Button from "~/components/Button";
-import SearchBar from "~/components/SearchBar";
+import { useEffect, useMemo, useState } from "react";
 import Spinner from "~/components/Spinner";
+import { COLOR_SWATCH } from "~/components/collection/ui";
+import DeckAddPanel from "~/components/deck/DeckAddPanel";
 import DeckCardList from "~/components/deck/DeckCardList";
 import DeckName, { DeckFormatSelect } from "~/components/deck/DeckName";
+import DeckNotes from "~/components/deck/DeckNotes";
 import DeckProblems from "~/components/deck/DeckProblems";
 import MissingCards from "~/components/deck/MissingCards";
+import { mutedText, panel, primaryAction, secondaryAction } from "~/components/home/styles";
+import { useToast } from "~/components/toast";
 import { api } from "~/utils/api";
 import {
   checkDeck,
@@ -16,7 +20,10 @@ import {
   type DeckBoard,
   type DeckFormat,
 } from "~/utils/deck/checkDeck";
+import { boardsFor, deckCardView, deckSummary } from "~/utils/deck/deckCardView";
 import { type OwnershipEntry } from "~/utils/deck/ownership";
+import { formatUsd } from "~/utils/price";
+import { mutationErrorMessage } from "~/utils/toastMessages";
 
 const NO_RETRY_CODES = ["NOT_FOUND", "FORBIDDEN", "UNAUTHORIZED", "BAD_REQUEST"];
 
@@ -26,18 +33,33 @@ function shouldRetry(failureCount: number, error: { data?: { code?: string } | n
   return !NO_RETRY_CODES.includes(error.data?.code ?? "") && failureCount < 3;
 }
 
-const ADD_TO_OPTIONS: { board: DeckBoard; label: string }[] = [
-  { board: "main", label: "Main deck" },
-  { board: "side", label: "Sideboard" },
-  { board: "commander", label: "Commander" },
-];
+/** How a deck is named in a toast. */
+function deckLabel(name: string | null | undefined) {
+  const trimmed = name?.trim();
+  return trimmed ? `"${trimmed}"` : "your deck";
+}
+
+const PROBLEMS_ID = "deck-problems";
 
 export default function DeckPage() {
   const router = useRouter();
   const params = useParams<{ id: string }>();
   const id = params?.id ?? "";
   const utils = api.useUtils();
-  const [addTo, setAddTo] = useState<DeckBoard>("main");
+  const toast = useToast();
+  const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  // "?import=1" (from New deck's "Create and import") opens the import
+  // panel straight away, then comes off the address so a reload doesn't.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("import") !== "1") return;
+    setImporting(true);
+    url.searchParams.delete("import");
+    window.history.replaceState(window.history.state, "", url.toString());
+  }, []);
 
   // Both queries are keyed on the id from the URL, so they start together.
   const deckQuery = api.deck.getById.useQuery({ id }, { enabled: id !== "", retry: shouldRetry });
@@ -54,44 +76,56 @@ export default function DeckPage() {
     ]);
   }
 
-  // Shows a count change straight away, then lets the refetch confirm it.
-  async function changeCachedCount(cardId: string, board: DeckBoard, change: number) {
+  type CachedDeck = ReturnType<typeof utils.deck.getById.getData>;
+
+  // Shows a change straight away, then lets the refetch confirm it.
+  async function changeCache(change: (deck: NonNullable<CachedDeck>) => NonNullable<CachedDeck>) {
     await utils.deck.getById.cancel({ id });
     const previous = utils.deck.getById.getData({ id });
-
-    utils.deck.getById.setData({ id }, (deck) =>
-      deck && {
-        ...deck,
-        cards: deck.cards.flatMap((entry) => {
-          if (entry.card.id !== cardId || entry.board !== board) return [entry];
-          const count = entry.count + change;
-          return count > 0 ? [{ ...entry, count }] : [];
-        }),
-      },
-    );
-
+    utils.deck.getById.setData({ id }, (deck) => deck && change(deck));
     return { previous };
   }
 
-  function rollback(context: { previous?: ReturnType<typeof utils.deck.getById.getData> } | undefined) {
+  function changeCachedCount(cardId: string, board: DeckBoard, by: number) {
+    return changeCache((deck) => ({
+      ...deck,
+      cards: deck.cards.flatMap((entry) => {
+        if (entry.card.id !== cardId || entry.board !== board) return [entry];
+        const count = entry.count + by;
+        return count > 0 ? [{ ...entry, count }] : [];
+      }),
+    }));
+  }
+
+  function moveCached(cardId: string, from: DeckBoard, to: DeckBoard) {
+    return changeCache((deck) => {
+      const source = deck.cards.find((entry) => entry.card.id === cardId && entry.board === from);
+      if (!source || from === to) return deck;
+      const target = deck.cards.find((entry) => entry.card.id === cardId && entry.board === to);
+      const rest = deck.cards.filter((entry) => entry !== source);
+      return {
+        ...deck,
+        cards: target
+          ? rest.map((entry) => (entry === target ? { ...entry, count: entry.count + source.count } : entry))
+          : [...rest, { ...source, board: to }],
+      };
+    });
+  }
+
+  function rollback(context: { previous?: CachedDeck } | undefined) {
     if (context?.previous) {
       utils.deck.getById.setData({ id }, context.previous);
     }
   }
 
-  const rename = api.deck.rename.useMutation({
-    onSuccess: (updated) => {
-      utils.deck.getById.setData({ id }, (deck) => deck && { ...deck, ...updated });
-      void utils.deck.getAll.invalidate();
-    },
-  });
+  function keepDeckFields(updated: { id: string }) {
+    utils.deck.getById.setData({ id }, (deck) => deck && { ...deck, ...updated });
+    void utils.deck.getAll.invalidate();
+  }
 
-  const setFormat = api.deck.setFormat.useMutation({
-    onSuccess: (updated) => {
-      utils.deck.getById.setData({ id }, (deck) => deck && { ...deck, ...updated });
-      void utils.deck.getAll.invalidate();
-    },
-  });
+  const rename = api.deck.rename.useMutation({ onSuccess: keepDeckFields });
+  const setFormat = api.deck.setFormat.useMutation({ onSuccess: keepDeckFields });
+  const setDescription = api.deck.setDescription.useMutation({ onSuccess: keepDeckFields });
 
   const addCard = api.deck.addCard.useMutation({
     onMutate: ({ cardId, board }) => changeCachedCount(cardId, board ?? "main", 1),
@@ -105,11 +139,44 @@ export default function DeckPage() {
     onSettled: () => refreshDeck(),
   });
 
+  const moveCard = api.deck.moveCard.useMutation({
+    onMutate: ({ cardId, from, to }) => moveCached(cardId, from, to),
+    onError: (_error, _input, context) => rollback(context),
+    onSettled: () => refreshDeck(),
+  });
+
+  // Marks every deck query stale without refetching, so this page doesn't
+  // reload itself on the way out (a destroyed deck would 404), while the
+  // decks page and its deleted list load fresh when they mount.
+  async function leaveForDecks() {
+    await utils.deck.invalidate(undefined, { refetchType: "none" });
+    router.push("/decks");
+  }
+
+  // Callbacks live on useMutation (not on mutate) so they still run after
+  // the page moves on, and the toast shows on the page we land on.
   const softDelete = api.deck.softDelete.useMutation({
-    onSuccess: async () => {
-      await utils.deck.getAll.invalidate();
-      router.push("/decks");
+    onSuccess: async (deleted) => {
+      toast.success(`Deleted ${deckLabel(deleted.name)}. You can recover it from Deleted decks.`);
+      await leaveForDecks();
     },
+    onError: (error) => toast.error(mutationErrorMessage("delete this deck", error)),
+  });
+
+  const recover = api.deck.recover.useMutation({
+    onSuccess: async (recovered) => {
+      toast.success(`Recovered ${deckLabel(recovered.name)}.`);
+      await utils.deck.invalidate();
+    },
+    onError: (error) => toast.error(mutationErrorMessage("recover this deck", error)),
+  });
+
+  const destroy = api.deck.destroy.useMutation({
+    onSuccess: async (destroyed) => {
+      toast.success(`Permanently deleted ${deckLabel(destroyed.name)}.`);
+      await leaveForDecks();
+    },
+    onError: (error) => toast.error(mutationErrorMessage("permanently delete this deck", error)),
   });
 
   const deck = deckQuery.data;
@@ -125,6 +192,11 @@ export default function DeckPage() {
     [deck],
   );
 
+  const summary = useMemo(
+    () => deckSummary((deck?.cards ?? []).map(({ card, count, board }) => ({ view: deckCardView(card), count, board }))),
+    [deck],
+  );
+
   const ownershipByCardId = useMemo(() => {
     const byCardId = new Map<string, OwnershipEntry>();
     for (const entry of ownershipQuery.data?.cards ?? []) {
@@ -133,16 +205,27 @@ export default function DeckPage() {
     return byCardId;
   }, [ownershipQuery.data]);
 
+  // Copies of each printing on any board, for the add panel's "In deck N".
+  const inDeck = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { card, count } of deck?.cards ?? []) counts.set(card.id, (counts.get(card.id) ?? 0) + count);
+    return counts;
+  }, [deck]);
+
   if (deckQuery.isError) {
     const notFound = deckQuery.error?.data?.code === "NOT_FOUND";
 
     return (
       <div className="flex flex-col items-start gap-4 p-4">
         <p>{notFound ? "Deck not found." : "Couldn't load this deck."}</p>
-        {!notFound && (
-          <Button type="button" onClick={() => void deckQuery.refetch()}>
+        {notFound ? (
+          <Link href="/decks" className={secondaryAction}>
+            Back to your decks
+          </Link>
+        ) : (
+          <button type="button" className={secondaryAction} onClick={() => void deckQuery.refetch()}>
             Try again
-          </Button>
+          </button>
         )}
       </div>
     );
@@ -153,100 +236,276 @@ export default function DeckPage() {
   }
 
   const isDeleted = deck.deletedAt != null;
-  // Rename errors show next to the name field, so they aren't repeated here.
-  const actionError = addCard.error ?? removeCard.error ?? setFormat.error ?? softDelete.error;
+  const editable = !isDeleted;
+  const empty = deck.cards.length === 0;
+  const lifecyclePending = softDelete.isLoading || recover.isLoading || destroy.isLoading;
+  const boards = boardsFor(
+    deck.format,
+    deck.cards.map(({ board }) => board),
+  );
+  const owned = ownershipQuery.data?.totals;
+  // Name and notes errors show next to their fields, and delete, recover and
+  // permanent delete errors show as toasts, so they aren't repeated here.
+  const actionError = addCard.error ?? removeCard.error ?? moveCard.error ?? setFormat.error;
+
+  function openImport() {
+    setImporting(true);
+    setAdding(false);
+  }
+
+  function openAdd() {
+    setAdding(true);
+    setImporting(false);
+  }
 
   return (
-    <div className="flex flex-col gap-8 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <DeckName
-          name={deck.name}
-          editable={!isDeleted}
-          onSave={(name) => rename.mutateAsync({ id: deck.id, name })}
-        />
-        <div className="flex flex-wrap items-center gap-4">
-          <DeckFormatSelect
-            value={deck.format}
-            disabled={isDeleted || setFormat.isLoading}
-            onChange={(format: DeckFormat) => setFormat.mutate({ id: deck.id, format })}
-          />
-          {!isDeleted && (
-            <Button
-              type="button"
-              disabled={softDelete.isLoading}
-              onClick={() => softDelete.mutate({ deckId: deck.id })}
-            >
-              Delete
-            </Button>
+    <div className={`flex flex-col gap-6 ${adding ? "pb-[70vh] lg:pb-0" : ""}`}>
+      <header className="sticky top-0 z-30 -mx-4 flex flex-col gap-3 border-b border-gray-200 bg-white/95 px-4 py-3 backdrop-blur lg:flex-row lg:items-center lg:justify-between lg:gap-6 dark:border-gray-800 dark:bg-gray-900/95">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <Link href="/decks" className={`text-xs font-semibold ${mutedText} hover:text-pink-600`}>
+            &larr; Your decks
+          </Link>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <DeckName
+              name={deck.name}
+              editable={editable}
+              onSave={(name) => rename.mutateAsync({ id: deck.id, name })}
+            />
+            <DeckFormatSelect
+              value={deck.format}
+              disabled={!editable || setFormat.isLoading}
+              onChange={(format: DeckFormat) => setFormat.mutate({ id: deck.id, format })}
+            />
+          </div>
+          {!empty && (
+            <p className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-sm ${mutedText}`}>
+              <span>
+                {summary.cards.toLocaleString("en-US")} {summary.cards === 1 ? "card" : "cards"}
+                {summary.sideboard > 0 && ` + ${summary.sideboard} on the side`}
+              </span>
+              <span aria-hidden>·</span>
+              <span
+                className="font-semibold text-gray-900 dark:text-white"
+                title={summary.unpriced > 0 ? `${summary.unpriced} without a price` : undefined}
+              >
+                {formatUsd(summary.totalCents)}
+              </span>
+              {summary.colors.length > 0 && (
+                <span className="inline-flex gap-1" aria-label={`Colors: ${summary.colors.join(", ")}`}>
+                  {summary.colors.map((color) => (
+                    <span key={color} className={`h-3 w-3 rounded-full ring-1 ring-black/10 ${COLOR_SWATCH[color]}`} />
+                  ))}
+                </span>
+              )}
+              <button
+                type="button"
+                className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                  problems.length === 0
+                    ? "bg-green-50 text-green-700 dark:bg-green-950/50 dark:text-green-400"
+                    : "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400"
+                }`}
+                onClick={() => document.getElementById(PROBLEMS_ID)?.scrollIntoView({ behavior: "smooth" })}
+              >
+                {problems.length === 0
+                  ? "Legal"
+                  : `${problems.length} ${problems.length === 1 ? "problem" : "problems"}`}
+              </button>
+              {owned && owned.needed > 0 && (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                    owned.missing === 0
+                      ? "bg-green-50 text-green-700 dark:bg-green-950/50 dark:text-green-400"
+                      : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                  }`}
+                >
+                  Own {owned.owned} of {owned.needed}
+                </span>
+              )}
+            </p>
           )}
         </div>
-      </div>
 
-      {isDeleted && <p>This deck has been deleted.</p>}
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {editable && (
+            <>
+              <button
+                type="button"
+                className={secondaryAction}
+                aria-expanded={adding}
+                onClick={() => (adding ? setAdding(false) : openAdd())}
+              >
+                Add cards
+              </button>
+              <button
+                type="button"
+                className={primaryAction}
+                aria-label="Import a deck list"
+                aria-expanded={importing}
+                onClick={() => (importing ? setImporting(false) : openImport())}
+              >
+                Import
+              </button>
+            </>
+          )}
+          {/* Export menu goes here, next to Import. */}
+          {editable && (
+            <div className="relative">
+              <button
+                type="button"
+                className={`${secondaryAction} px-3`}
+                aria-haspopup="menu"
+                aria-expanded={moreOpen}
+                aria-label="More actions"
+                onClick={() => setMoreOpen((current) => !current)}
+              >
+                &middot;&middot;&middot;
+              </button>
+              {moreOpen && (
+                <ul
+                  role="menu"
+                  className="absolute right-0 z-40 mt-2 flex min-w-max flex-col rounded-xl border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-800 dark:bg-gray-950"
+                >
+                  <li role="none">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="w-full px-4 py-2 text-left text-red-600 hover:bg-gray-100 disabled:opacity-50 dark:text-red-400 dark:hover:bg-gray-900"
+                      disabled={lifecyclePending}
+                      onClick={() => {
+                        setMoreOpen(false);
+                        softDelete.mutate({ deckId: deck.id });
+                      }}
+                    >
+                      Delete deck
+                    </button>
+                  </li>
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+      </header>
+
+      {isDeleted && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-700 dark:bg-amber-950/40">
+          <p>This deck is deleted. Recover it to make changes.</p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={primaryAction}
+              disabled={lifecyclePending}
+              onClick={() => recover.mutate({ deckId: deck.id })}
+            >
+              Recover
+            </button>
+            <button
+              type="button"
+              className={secondaryAction}
+              disabled={lifecyclePending}
+              onClick={() => destroy.mutate({ deckId: deck.id })}
+            >
+              Delete permanently
+            </button>
+          </div>
+        </div>
+      )}
+
+      <DeckNotes
+        notes={deck.description}
+        editable={editable}
+        onSave={(description) => setDescription.mutateAsync({ id: deck.id, description })}
+      />
+
+      {importing && /* DeckImportPanel goes here */ null}
 
       {actionError && (
-        <p role="alert" className="text-red-500">
+        <p role="alert" className="text-red-600 dark:text-red-500">
           Something went wrong: {actionError.message}
         </p>
       )}
 
-      <div className="grid gap-8 md:grid-cols-2">
-        <section className="flex flex-col gap-2">
-          <h2 className="text-xl">Problems</h2>
-          <DeckProblems problems={problems} />
-        </section>
-
-        <section className="flex flex-col gap-2">
-          <h2 className="text-xl">Your collection</h2>
-          {ownershipQuery.isError ? (
-            <div className="flex items-center gap-4">
-              <p>Couldn&apos;t check which cards you own.</p>
-              <Button type="button" onClick={() => void ownershipQuery.refetch()}>
-                Try again
-              </Button>
-            </div>
-          ) : ownershipQuery.data ? (
-            <MissingCards ownership={ownershipQuery.data} />
+      <div className={adding && editable ? "grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start" : ""}>
+        <div className="flex min-w-0 flex-col gap-8">
+          {empty ? (
+            editable ? (
+              <section
+                aria-label="Fill this deck"
+                className={`${panel} flex flex-col items-center gap-5 py-10 text-center`}
+              >
+                <div className="flex flex-col gap-2">
+                  <h2 className="text-2xl font-bold">No cards yet</h2>
+                  <p className={`max-w-md ${mutedText}`}>
+                    Paste a list from Moxfield, Archidekt or wherever you brew, or look cards up one at a time.
+                  </p>
+                </div>
+                <div className="flex flex-wrap justify-center gap-3">
+                  <button type="button" className={primaryAction} onClick={openImport}>
+                    Import a deck list
+                  </button>
+                  <button type="button" className={secondaryAction} onClick={openAdd}>
+                    Add cards
+                  </button>
+                </div>
+              </section>
+            ) : (
+              <p className={mutedText}>No cards in this deck.</p>
+            )
           ) : (
-            <Spinner label="Checking which cards you own" />
+            <>
+              <div id={PROBLEMS_ID} className="scroll-mt-40">
+                {/* deck stats slot: lead swaps in DeckStats */}
+                <div className="grid gap-8 md:grid-cols-2">
+                  <section className="flex flex-col gap-2">
+                    <h2 className="text-xl">Problems</h2>
+                    <DeckProblems problems={problems} />
+                  </section>
+
+                  <section className="flex flex-col gap-2">
+                    <h2 className="text-xl">Your collection</h2>
+                    {ownershipQuery.isError ? (
+                      <div className="flex items-center gap-4">
+                        <p>Couldn&apos;t check which cards you own.</p>
+                        <button type="button" className={secondaryAction} onClick={() => void ownershipQuery.refetch()}>
+                          Try again
+                        </button>
+                      </div>
+                    ) : ownershipQuery.data ? (
+                      <MissingCards ownership={ownershipQuery.data} />
+                    ) : (
+                      <Spinner label="Checking which cards you own" />
+                    )}
+                  </section>
+                </div>
+                {/* end deck stats slot */}
+              </div>
+
+              <section aria-label="Cards" className="flex flex-col gap-4">
+                <h2 className="sr-only">Cards</h2>
+                <DeckCardList
+                  cards={deck.cards}
+                  format={deck.format}
+                  ownership={ownershipByCardId}
+                  editable={editable}
+                  disabled={moveCard.isLoading}
+                  onIncrement={(cardId, board) => addCard.mutate({ deckId: deck.id, cardId, board })}
+                  onDecrement={(cardId, board) => removeCard.mutate({ deckId: deck.id, cardId, board })}
+                  onMove={(cardId, from, to) => moveCard.mutate({ deckId: deck.id, cardId, from, to })}
+                />
+              </section>
+            </>
           )}
-        </section>
+        </div>
+        {adding && editable && (
+          <DeckAddPanel
+            format={deck.format}
+            boards={boards}
+            inDeck={inDeck}
+            onAdd={(cardId, board) => addCard.mutate({ deckId: deck.id, cardId, board })}
+            onUndo={(cardId, board) => removeCard.mutate({ deckId: deck.id, cardId, board })}
+            onClose={() => setAdding(false)}
+          />
+        )}
       </div>
-
-      <section className="flex flex-col gap-4">
-        <h2 className="text-xl">Cards</h2>
-        <DeckCardList
-          cards={deck.cards}
-          ownership={ownershipByCardId}
-          editable={!isDeleted}
-          onIncrement={(cardId, board) => addCard.mutate({ deckId: deck.id, cardId, board })}
-          onDecrement={(cardId, board) => removeCard.mutate({ deckId: deck.id, cardId, board })}
-        />
-      </section>
-
-      {!isDeleted && (
-        <section className="flex flex-col gap-4">
-          <h2 className="text-xl">Add cards</h2>
-          <label className="flex items-center gap-2">
-            Add to
-            <select
-              className="rounded px-2 py-1 text-black"
-              value={addTo}
-              onChange={(e) => {
-                const option = ADD_TO_OPTIONS.find(({ board }) => board === e.target.value);
-                if (option) setAddTo(option.board);
-              }}
-            >
-              {ADD_TO_OPTIONS.map(({ board, label }) => (
-                <option key={board} value={board}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <SearchBar onAddCard={(cardId) => addCard.mutate({ deckId: deck.id, cardId, board: addTo })} />
-        </section>
-      )}
     </div>
   );
 }
