@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
 import { verifyDeckOwnership } from "~/server/api/util";
+import { deckImportExportProcedures } from "./deck/importExport";
 import { DECK_BOARDS, DECK_FORMATS, parseBoard } from "~/utils/deck/checkDeck";
 import { computeOwnership } from "~/utils/deck/ownership";
 
@@ -20,6 +21,8 @@ const deckBoard = z.enum(DECK_BOARDS);
 const MAX_COPIES = 250;
 
 export const deckRouter = createTRPCRouter({
+  ...deckImportExportProcedures,
+
   // The user's decks, most recently changed first, each with how many cards
   // are in the deck itself (main plus commander, not the sideboard).
   getAll: protectedProcedure.query(async ({ ctx }) => {
