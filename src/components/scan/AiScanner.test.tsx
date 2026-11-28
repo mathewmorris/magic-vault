@@ -12,7 +12,7 @@ import { MAX_SCAN_ATTEMPTS } from "~/utils/recognition/scanLoop";
 import { LOCK_VIBRATION_MS } from "~/utils/scan/lockSignal";
 import type { CardOcrResult } from "~/utils/recognition/ocr";
 import type { ScanCollection } from "~/utils/scan/useScanCollection";
-import AiScanner, { type ScannerTiming } from "./AiScanner";
+import AiScanner, { MAX_SOFT_LOOKS, type ScannerTiming } from "./AiScanner";
 import { KNOBS_KEY } from "./ScoringTuner";
 import { readScanLog } from "~/utils/recognition/scanLog";
 import { DEFAULT_KNOBS, knobs, setKnobs } from "~/utils/recognition/scoringConfig";
@@ -108,6 +108,21 @@ jest.mock("~/utils/recognition/ocr", () => ({
       read: (...args: unknown[]) => mockOcrRead(...args) as Promise<unknown>,
       terminate: () => Promise.resolve(),
     }),
+}));
+
+// Text sharpness and the card signature, set per test. The real ones need real pixels.
+const mockLook = { sharpness: 1500, card: "first" as "first" | "second" };
+jest.mock("~/utils/recognition/geometry", () => ({
+  ...jest.requireActual<object>("~/utils/recognition/geometry"),
+  warpQuad: () => ({ data: new Uint8ClampedArray(4), width: 488, height: 680 }),
+}));
+jest.mock("~/utils/recognition/focus", () => ({
+  ...jest.requireActual<object>("~/utils/recognition/focus"),
+  textSharpness: () => mockLook.sharpness,
+}));
+jest.mock("~/utils/recognition/cardSignature", () => ({
+  ...jest.requireActual<object>("~/utils/recognition/cardSignature"),
+  cardSignature: () => (mockLook.card === "first" ? new Float32Array([1, -1, 1, -1]) : new Float32Array([-1, 1, -1, 1])),
 }));
 
 // ---- Test data ----
@@ -302,6 +317,8 @@ beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
   setKnobs({});
+  mockLook.sharpness = 1500;
+  mockLook.card = "first";
   (navigator as unknown as { vibrate?: unknown }).vibrate = mockVibrate;
   (window as unknown as { AudioContext?: unknown }).AudioContext = FakeAudioContext;
   mockState.status = readyStatus;
@@ -509,6 +526,55 @@ describe("AiScanner", () => {
     fireEvent.click(screen.getByRole("button", { name: /Lightning Bolt M11 #149/ }));
     fireEvent.click(screen.getByRole("button", { name: "Add Lightning Bolt to Burn" }));
     expect(mockAdd).toHaveBeenCalledWith(expect.objectContaining({ id: "bolt-m11" }));
+  });
+
+  test("blurry text is never trusted: it refocuses and looks again, and adds once the text is sharp", async () => {
+    mockLook.sharpness = 120;
+    cardInView();
+    render(<Harness />);
+
+    await screen.findByTestId("scan-soft");
+    await waitFor(() => expect(mockCaptureCard.mock.calls.length).toBeGreaterThanOrEqual(2));
+    // Every read said Lightning Bolt M11, but the text was blurry.
+    expect(mockAdd).not.toHaveBeenCalled();
+    expect(lockedName()).toBeNull();
+
+    mockLook.sharpness = 1500;
+    await waitFor(() => expect(lockedName()).toBe("Lightning Bolt"));
+    expect(mockAdd).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("scan-soft")).toBeNull();
+  });
+
+  test("blurry the whole time: shows the matches to pick from and never adds on its own", async () => {
+    mockLook.sharpness = 120;
+    cardInView();
+    render(<Harness />);
+
+    await screen.findByText(/Not sure about this one/, undefined, { timeout: 3000 });
+    expect(mockCaptureCard).toHaveBeenCalledTimes(MAX_SOFT_LOOKS + MAX_SCAN_ATTEMPTS);
+    expect(mockAdd).not.toHaveBeenCalled();
+  });
+
+  test("the sharpness bar is a knob: lowered for this tab, the same blurry card is added", async () => {
+    mockLook.sharpness = 120;
+    setKnobs({ TEXT_SHARPNESS_MIN: 100 });
+    cardInView();
+    render(<Harness />);
+    await waitFor(() => expect(lockedName()).toBe("Lightning Bolt"));
+    expect(mockCaptureCard).toHaveBeenCalledTimes(1);
+  });
+
+  test("a different card swapped into the same spot, without leaving the frame, is scanned and added", async () => {
+    cardInView();
+    render(<Harness />);
+    await waitFor(() => expect(mockAdd).toHaveBeenCalledTimes(1));
+
+    // Same outline, never gone: only what's on it changed.
+    makeShock();
+    mockLook.card = "second";
+    await waitFor(() => expect(lockedName()).toBe("Shock"));
+    expect(mockAdd).toHaveBeenCalledTimes(2);
+    expect(mockAdd).toHaveBeenLastCalledWith(expect.objectContaining({ id: "shock-m21" }));
   });
 
   test("unsure at first, sure on a second look: locks and adds once", async () => {

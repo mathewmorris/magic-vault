@@ -123,3 +123,35 @@ export class FocusSampler<T> {
     return [...this.kept].sort((a, b) => a.index - b.index).map((k) => k.item);
   }
 }
+
+/**
+ * The text bands of a flat card (CARD_WIDTH x CARD_HEIGHT): the title bar
+ * and the bottom line. Both ends, so an upside-down card gets the same two.
+ */
+export const TEXT_BANDS = [
+  { left: 0.05, top: 0.03, width: 0.9, height: 0.08 },
+  { left: 0.05, top: 0.89, width: 0.9, height: 0.08 },
+] as const;
+
+/**
+ * How sharp a flat card's text is: the Laplacian variance of the blurrier of
+ * its two text bands. Art is busy enough to look sharp when the letters
+ * aren't, so only the text counts. On a 488x680 card, about 1,500 is crisp
+ * and under 400 the collector line stops reading (see TEXT_SHARPNESS_MIN).
+ */
+export function textSharpness(card: RgbaImage): number {
+  return Math.min(
+    ...TEXT_BANDS.map((band) =>
+      regionSharpness(
+        card,
+        {
+          x: Math.round(band.left * card.width),
+          y: Math.round(band.top * card.height),
+          width: Math.round(band.width * card.width),
+          height: Math.round(band.height * card.height),
+        },
+        1,
+      ),
+    ),
+  );
+}

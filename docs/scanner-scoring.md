@@ -30,6 +30,40 @@ focus on the card's middle. iPhones don't let a web page do that.
 
 Those numbers are `DEFAULT_FOCUS` in `src/utils/recognition/focus.ts`.
 
+### Never trusting blurry text
+
+Art can be sharp while the name and bottom line are soft, so frame sharpness
+alone isn't enough. Once the card is found, each sampled frame is also scored
+on just its two text lines: the strip with the name (3% to 11% down the card)
+and the strip with the set, number and copyright (89% to 97% down), each 90%
+of the card's width. The score is the softer of the two (`textSharpness` in
+`focus.ts`). A crisp card scores about 1500; around 450 the collector number
+already stops reading.
+
+Under `TEXT_SHARPNESS_MIN` (400, in the tuner under "Sharp enough to read")
+the scanner won't add anything, however sure the match looks. It says the text
+is too blurry, asks the camera to refocus, and looks again, up to
+`MAX_SOFT_LOOKS` (4) times. Those looks don't use up the normal three tries.
+If it's still blurry after that, it shows the pick list instead of guessing.
+
+Refocusing (`refocus` in `src/utils/scan/cameraFocus.ts`) uses whatever the
+camera offers, in this order: a one-shot focus on the card, then back to
+continuous; setting the focus point on the card again; or nudging the zoom 2%
+and back, which makes most cameras hunt again. iPhone Safari offers none of
+these to a web page. There, moving the card a little closer or further away is
+what makes it refocus, and the notice says so.
+
+### A different card in the same spot
+
+After a scan the tracker waits for the card to leave before it scans again.
+Slide one card off and the next one on fast, in the same place, and it never
+saw the first one leave. So at each capture it keeps a 12x16 grey thumbnail of
+the card (`cardSignature.ts`), evened out so a change of light barely moves
+it. While it waits, it compares the card in view with that thumbnail. Past
+`SWAP_SIGNATURE_DISTANCE` (0.45) it counts as a different card and scans
+again. That's what lets a second printing of the same name, put down where the
+first one was, get its own scan.
+
 The name and the set and number are read off the same flat card the picture
 model sees. The copyright line on an older card is only a few pixels tall
 there, so it's read from a second, bigger copy taken from the full 1080p

@@ -44,10 +44,13 @@ import type { RecognitionCandidate } from "~/utils/recognition/fuse";
 import { logScan, markLastUndone } from "~/utils/recognition/scanLog";
 import ScoringTuner from "./ScoringTuner";
 import type { Quad } from "~/utils/recognition/geometry";
-import { FocusSampler, quadBounds, regionSharpness } from "~/utils/recognition/focus";
-import { focusAt } from "~/utils/scan/cameraFocus";
+import { FocusSampler, quadBounds, regionSharpness, textSharpness } from "~/utils/recognition/focus";
+import { cardSignature, signatureDistance, SWAP_SIGNATURE_DISTANCE } from "~/utils/recognition/cardSignature";
+import { warpQuad } from "~/utils/recognition/geometry";
+import { knobs } from "~/utils/recognition/scoringConfig";
+import { focusAt, refocus } from "~/utils/scan/cameraFocus";
 import { AutoCaptureTracker, scaleQuad, type RearmReason } from "~/utils/recognition/liveTracking";
-import { EMBED_MODEL } from "~/utils/recognition/model";
+import { CARD_HEIGHT, CARD_WIDTH, EMBED_MODEL } from "~/utils/recognition/model";
 import {
   MAX_SCAN_ATTEMPTS,
   bestOf,
@@ -111,6 +114,28 @@ export const DEFAULT_TIMING: ScannerTiming = {
 /** Longest side of frames for live detection (small is fast). Captures size themselves, see captureMaxSide. */
 const LIVE_MAX_SIDE = 640;
 
+/** Blurry looks at one card (refocusing between each) before showing the pick list anyway. */
+export const MAX_SOFT_LOOKS = 4;
+
+/** The card's text sharpness in this frame, or null if it couldn't be measured. */
+function measureText(frame: RgbaImage, quad: Quad): number | null {
+  try {
+    const score = textSharpness(warpQuad(frame, quad, CARD_WIDTH, CARD_HEIGHT));
+    return Number.isFinite(score) ? score : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The card's signature in this frame, or null if it couldn't be taken. */
+function signatureOf(frame: RgbaImage, quad: Quad): Float32Array | null {
+  try {
+    return cardSignature(frame, quad);
+  } catch {
+    return null;
+  }
+}
+
 type Props = {
   scan: ScanCollection;
   /** Called with a short notice when AI scanning can't run here. */
@@ -132,6 +157,11 @@ type KeptScan = Omit<RecognitionOutcome, "capture" | "orientedCard"> & {
   /** A card was found in the burst. */
   found: boolean;
   detection: Detection | null;
+  /**
+   * How sharp the text was in the sharpest frame (textSharpness, on the flat
+   * card), or null when there was no outline to measure it on.
+   */
+  textSharpness: number | null;
   /** Debug only: the flat card, the loose crop OCR falls back to, the camera frame. */
   flatCard: string | null;
   looseCard: string | null;
@@ -168,9 +198,15 @@ const NO_CARD_NOTICE =
   "Couldn't find a card in the picture. Hold it flat inside the frame with some background around it, and try again.";
 const NO_LOOK_NOTICE = "Couldn't get a good look at that card. Move it a little, or press Rescan.";
 
-function keepScan(outcome: RecognitionOutcome, id: number, debug: boolean): KeptScan {
+function keepScan(
+  outcome: RecognitionOutcome,
+  id: number,
+  debug: boolean,
+  sharpness: number | null = null,
+): KeptScan {
   const { capture } = outcome;
   return {
+    textSharpness: sharpness,
     ocr: outcome.ocr,
     server: outcome.server,
     result: outcome.result,
@@ -465,6 +501,12 @@ export default function AiScanner({
   const [notice, setNotice] = useState<string | null>(null);
   /** Unsure looks so far at the card in view (0 when not retrying). */
   const [attempt, setAttempt] = useState(0);
+  /** The last look was too blurry to trust: refocusing and looking again. */
+  const [soft, setSoft] = useState(false);
+  /** Blurry looks in a row at this card (they don't count as attempts, up to MAX_SOFT_LOOKS). */
+  const softLooksRef = useRef(0);
+  /** What the card looked like when it was last captured, to spot another card put down in its place. */
+  const capturedSignatureRef = useRef<Float32Array | null>(null);
   const [noCardLong, setNoCardLong] = useState(false);
   /** The scan on screen: a lock, or the matches of an unsure one. */
   const [view, setView] = useState<KeptScan | null>(null);
@@ -633,7 +675,9 @@ export default function AiScanner({
         attemptsRef.current = 0;
         bestRef.current = null;
         seriesReasonRef.current = reason;
+        softLooksRef.current = 0;
         setAttempt(0);
+        setSoft(false);
       }
       capturingRef.current = true;
       tracker.disarm();
@@ -652,23 +696,51 @@ export default function AiScanner({
           maxSamples: Math.max(timing.burstSize, timing.focusMaxSamples),
         });
         const quad = lastQuadRef.current;
+        let measuredText = true;
         while (!sampler.done()) {
           if (sampler.count > 0) await sleep(timing.burstGapMs);
           const canvas = grab(maxSide);
           if (!canvas) break;
           const frame = canvasToRgba(canvas, maxSide);
           const toFrame = video ? frame.width / video.width : 1;
-          const region = quad ? quadBounds(scaleQuad(quad, toFrame), frame.width, frame.height) : undefined;
-          sampler.add(frame, regionSharpness(frame, region && region.width > 2 && region.height > 2 ? region : undefined));
+          // With an outline, score how sharp the card's text is (the art
+          // looks sharp long before the letters do). Without, the whole picture.
+          const inFrame = quad ? scaleQuad(quad, toFrame) : null;
+          const region = inFrame ? quadBounds(inFrame, frame.width, frame.height) : undefined;
+          const text = inFrame && region && region.width > 2 && region.height > 2 ? measureText(frame, inFrame) : null;
+          if (text === null) measuredText = false;
+          sampler.add(frame, text ?? regionSharpness(frame));
         }
         const frames = sampler.frames();
+        const sharpness = quad && measuredText && Number.isFinite(sampler.bestScore) ? sampler.bestScore : null;
         const outcome = await recognize(frames, { allowGuideFallback: mode === "manual" });
-        const kept = keepScan(outcome, ++scanIdRef.current, debug);
+        const kept = keepScan(outcome, ++scanIdRef.current, debug, sharpness);
         setLastScan(kept);
-        const sure = sureMatch(outcome.result);
+        // Blurry text is never trusted, however sure the reads look: refocus
+        // and look again (a few times, then fall through to the pick list).
+        const blurry = sharpness !== null && sharpness < knobs.TEXT_SHARPNESS_MIN && outcome.capture !== null;
+        if (blurry && softLooksRef.current < MAX_SOFT_LOOKS) {
+          softLooksRef.current += 1;
+          setSoft(true);
+          const track = trackRef.current;
+          const video = frameSizeRef.current;
+          if (track && quad && video) {
+            const cx = quad.reduce((sum, p) => sum + p.x, 0) / quad.length / video.width;
+            const cy = quad.reduce((sum, p) => sum + p.y, 0) / quad.length / video.height;
+            await refocus(track, cx, cy);
+          }
+          // Give the lens a moment before the next look starts sampling.
+          await sleep(timing.burstGapMs * 3);
+          if (mode === "auto") trackerRef.current?.arm("retry");
+          else notSure(kept, mode);
+          return;
+        }
+        setSoft(false);
+        const sure = blurry ? null : sureMatch(outcome.result);
         if (sure) {
           attemptsRef.current = 0;
           bestRef.current = null;
+          softLooksRef.current = 0;
           setAttempt(0);
           lockOnto(kept, sure, seriesReasonRef.current);
         } else {
@@ -745,7 +817,21 @@ export default function AiScanner({
           longGone = gone;
           setNoCardLong(gone);
         }
-        if (update.fire) void startCaptureRef.current("auto");
+        // A different card put down in the same spot never leaves the frame
+        // or jumps, so the tracker wouldn't re-arm: compare how it looks.
+        const tracker = trackerRef.current!;
+        const liveQuad = detection && detection.source !== "guide" ? detection.quad : null;
+        if (update.fire) {
+          capturedSignatureRef.current = liveQuad ? signatureOf(frame, liveQuad) : null;
+          void startCaptureRef.current("auto");
+        } else if (!tracker.isArmed && update.locked && liveQuad && capturedSignatureRef.current) {
+          const now = signatureOf(frame, liveQuad);
+          const distance = now ? signatureDistance(capturedSignatureRef.current, now) : 0;
+          if (distance >= SWAP_SIGNATURE_DISTANCE) {
+            capturedSignatureRef.current = null;
+            tracker.arm("swap");
+          }
+        }
       } catch (error) {
         console.error("Live card detection failed", error);
       } finally {
@@ -925,7 +1011,13 @@ export default function AiScanner({
       )}
 
       {reading && <p>Reading the card...</p>}
-      {!reading && attempt > 0 && (
+      {!reading && soft && (
+        <p className="text-sm text-gray-400" data-testid="scan-soft">
+          The text is too blurry to trust, refocusing. If it stays blurry, move the card a little closer or
+          further away.
+        </p>
+      )}
+      {!reading && !soft && attempt > 0 && (
         <p className="text-sm text-gray-400">
           Not sure yet, taking another look ({attempt + 1} of {MAX_SCAN_ATTEMPTS}). Hold it still.
         </p>
@@ -1044,6 +1136,12 @@ export default function AiScanner({
                 <code>
                   {lastScan.detection.quad.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join(" ")}
                 </code>
+              </p>
+            )}
+            {lastScan.textSharpness !== null && (
+              <p data-testid="scan-text-sharpness">
+                Text sharpness: <code>{Math.round(lastScan.textSharpness)}</code> (needs{" "}
+                {knobs.TEXT_SHARPNESS_MIN}; about 1500 is crisp)
               </p>
             )}
             <p>

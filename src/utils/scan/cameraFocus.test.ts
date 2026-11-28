@@ -1,4 +1,4 @@
-import { focusAt, preferContinuousFocus } from "./cameraFocus";
+import { focusAt, preferContinuousFocus, refocus } from "./cameraFocus";
 
 function fakeTrack(caps: Record<string, unknown> | null, apply = jest.fn(() => Promise.resolve())) {
   const track = {
@@ -38,6 +38,40 @@ describe("focusAt", () => {
   test("does nothing without points of interest", async () => {
     const { track, apply } = fakeTrack({});
     await expect(focusAt(track, 0.5, 0.5)).resolves.toBe(false);
+    expect(apply).not.toHaveBeenCalled();
+  });
+});
+
+describe("refocus", () => {
+  test("a one-shot focus on the card, then back to continuous", async () => {
+    jest.useFakeTimers();
+    const { track, apply } = fakeTrack({ focusMode: ["single-shot", "continuous"], pointsOfInterest: true });
+    await expect(refocus(track, 0.4, 0.6)).resolves.toBe(true);
+    expect(apply).toHaveBeenCalledWith({
+      advanced: [{ focusMode: "single-shot", pointsOfInterest: [{ x: 0.4, y: 0.6 }] }],
+    });
+    await jest.advanceTimersByTimeAsync(1500);
+    expect(apply).toHaveBeenLastCalledWith({ advanced: [{ focusMode: "continuous" }] });
+    jest.useRealTimers();
+  });
+
+  test("no one-shot focus: sets the focus point again", async () => {
+    const { track, apply } = fakeTrack({ pointsOfInterest: true });
+    await expect(refocus(track, 0.5, 0.5)).resolves.toBe(true);
+    expect(apply).toHaveBeenCalledWith({ advanced: [{ pointsOfInterest: [{ x: 0.5, y: 0.5 }] }] });
+  });
+
+  test("only zoom: nudges it in and puts it back", async () => {
+    const { track, apply } = fakeTrack({ zoom: { min: 1, max: 6 } });
+    (track as unknown as { getSettings: () => unknown }).getSettings = () => ({ zoom: 2 });
+    await expect(refocus(track, 0.5, 0.5)).resolves.toBe(true);
+    expect(apply).toHaveBeenNthCalledWith(1, { advanced: [{ zoom: 2.1 }] });
+    expect(apply).toHaveBeenNthCalledWith(2, { advanced: [{ zoom: 2 }] });
+  });
+
+  test("nothing offered (iPhone): false, and nothing asked of the camera", async () => {
+    const { track, apply } = fakeTrack({});
+    await expect(refocus(track, 0.5, 0.5)).resolves.toBe(false);
     expect(apply).not.toHaveBeenCalled();
   });
 });

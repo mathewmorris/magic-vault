@@ -112,4 +112,13 @@ describe("AutoCaptureTracker", () => {
     tracker.arm();
     expect(tracker.rearmedBy).toBe("manual");
   });
+
+  it("arm(\"swap\") re-arms and says why", () => {
+    const tracker = new AutoCaptureTracker({ stableMs: 0 });
+    tracker.disarm();
+    expect(tracker.isArmed).toBe(false);
+    tracker.arm("swap");
+    expect(tracker.isArmed).toBe(true);
+    expect(tracker.rearmedBy).toBe("swap");
+  });
 });

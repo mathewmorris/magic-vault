@@ -146,6 +146,16 @@ export const IMAGE_ALONE_MARGIN = 2 * CONFIDENT_MARGIN;
 /** d: how close the name read must be. */
 export const NAME_ALONE_SCORE = 0.95;
 
+// ===== Sharp enough to read =====
+
+/**
+ * Never add a card on its own while its text is blurrier than this
+ * (textSharpness in focus.ts: the Laplacian variance of the blurrier text
+ * band on the flat card). About 1,500 is crisp; the collector line stops
+ * reading near 300. Below it the scanner refocuses and looks again.
+ */
+export const TEXT_SHARPNESS_MIN = 400;
+
 /** How many candidates to keep for the pick list. */
 export const MAX_CANDIDATES = 10;
 
@@ -168,6 +178,7 @@ export const FINISH_DEFAULT_CONFIDENCE = 0.2;
  * again whenever these change.
  */
 export const DEFAULT_KNOBS = {
+  TEXT_SHARPNESS_MIN,
   IMAGE_ZERO,
   CONFIDENT_SIMILARITY,
   IMAGE_BORROWED_QUALITY,

@@ -10,10 +10,11 @@
  * moving, and tell it to focus where the card is.
  */
 
-type FocusCapabilities = { focusMode?: string[]; pointsOfInterest?: unknown };
+type FocusCapabilities = { focusMode?: string[]; pointsOfInterest?: unknown; zoom?: { min: number; max: number } };
 type FocusConstraints = MediaTrackConstraintSet & {
   focusMode?: string;
   pointsOfInterest?: { x: number; y: number }[];
+  zoom?: number;
 };
 
 function capabilities(track: MediaStreamTrack): FocusCapabilities {
@@ -44,4 +45,42 @@ export async function focusAt(track: MediaStreamTrack, x: number, y: number): Pr
   if (!("pointsOfInterest" in capabilities(track))) return false;
   const point = { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
   return apply(track, { pointsOfInterest: [point] });
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Make the camera focus again on a card that's held still but blurred: a
+ * one-shot focus on the card where the browser offers it, else a fresh focus
+ * point, else a tiny zoom in and back, which makes many cameras refocus.
+ * True when any of these was taken. iPhones offer none of them to a web
+ * page; there, moving the card a little is what makes the camera refocus.
+ */
+export async function refocus(track: MediaStreamTrack, x: number, y: number): Promise<boolean> {
+  const caps = capabilities(track);
+  const point = { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
+  const hasPoint = "pointsOfInterest" in caps;
+  if (caps.focusMode?.includes("single-shot")) {
+    const took = await apply(track, { focusMode: "single-shot", ...(hasPoint ? { pointsOfInterest: [point] } : {}) });
+    if (took) {
+      // Back to continuous once it has had a moment to focus, so a card held
+      // closer or further later still gets focused.
+      if (caps.focusMode.includes("continuous")) {
+        void sleep(1500).then(() => apply(track, { focusMode: "continuous" }));
+      }
+      return true;
+    }
+  }
+  if (hasPoint && (await apply(track, { pointsOfInterest: [point] }))) return true;
+  const zoom = caps.zoom;
+  if (zoom && zoom.max > zoom.min) {
+    const current = (track.getSettings?.() as { zoom?: number } | undefined)?.zoom ?? zoom.min;
+    const nudged = Math.min(zoom.max, current + (zoom.max - zoom.min) * 0.02);
+    if (nudged !== current && (await apply(track, { zoom: nudged }))) {
+      await sleep(150);
+      await apply(track, { zoom: current });
+      return true;
+    }
+  }
+  return false;
 }

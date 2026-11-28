@@ -19,6 +19,10 @@ const GROUPS: { title: string; knobs: [KnobName, string][] }[] = [
     ],
   },
   {
+    title: "Sharp enough to read",
+    knobs: [["TEXT_SHARPNESS_MIN", "Text sharpness it needs (about 1500 is crisp)"]],
+  },
+  {
     title: "When a cue counts",
     knobs: [
       ["SIGNAL_AGREES", "Agrees at or above"],
@@ -176,7 +180,7 @@ export default function ScoringTuner() {
                 <label key={name} className="flex flex-wrap items-center gap-2">
                   <input
                     type="number"
-                    step={name === "CONFIDENT_SIGNALS" ? 1 : 0.01}
+                    step={name === "CONFIDENT_SIGNALS" ? 1 : name === "TEXT_SHARPNESS_MIN" ? 50 : 0.01}
                     value={drafts[name] ?? String(knobs[name])}
                     onChange={(event) => change(name, event.target.value)}
                     onBlur={() => setDrafts((d) => ({ ...d, [name]: undefined }))}

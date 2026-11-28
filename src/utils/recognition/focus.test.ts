@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@jest/globals";
 
-import { FocusSampler, quadBounds, regionSharpness } from "./focus";
+import { FocusSampler, quadBounds, regionSharpness, textSharpness } from "./focus";
 import type { RgbaImage } from "./preprocess";
 
 /** w x h grey image; `sharp` draws a 1px checkerboard (lots of edges), else flat. */
@@ -65,5 +65,27 @@ describe("FocusSampler", () => {
     while (!sampler.done()) sampler.add(i, 10 * 2 ** i++);
     expect(sampler.count).toBe(6);
     expect(sampler.frames()).toEqual([3, 4, 5]);
+  });
+});
+
+describe("textSharpness", () => {
+  const W = 120;
+  const H = 168;
+  const inTop = (y: number) => y >= H * 0.03 && y < H * 0.11;
+  const inBottom = (y: number) => y >= H * 0.89 && y < H * 0.97;
+
+  it("is high when both text lines are crisp", () => {
+    const card = image(W, H, (_x, y) => inTop(y) || inBottom(y));
+    expect(textSharpness(card)).toBeGreaterThan(1000);
+  });
+
+  it("is the softer of the two lines, so a blurry bottom line counts", () => {
+    const card = image(W, H, (_x, y) => inTop(y));
+    expect(textSharpness(card)).toBeLessThan(1);
+  });
+
+  it("ignores sharp art in the middle of the card", () => {
+    const card = image(W, H, (_x, y) => !inTop(y) && !inBottom(y) && y > H * 0.15 && y < H * 0.85);
+    expect(textSharpness(card)).toBeLessThan(1);
   });
 });
