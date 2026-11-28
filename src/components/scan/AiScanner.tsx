@@ -1027,9 +1027,9 @@ export default function AiScanner({
     <div className="flex flex-col gap-4" onPointerDown={() => soundOn && signalRef.current?.unlock()}>
       {textOnly && (
         <p className="text-sm text-gray-400">
-          No card pictures are indexed yet, so this matches by what it reads: the name, the set and number at
-          the bottom, and on older cards the number and copyright year. When more than one printing fits, it
-          asks you which.
+          No card pictures are indexed yet, so this reads the name, the set and number at the bottom (on
+          older cards the number and copyright year) and the type line, then compares the card's art with each
+          likely printing's picture. When more than one printing fits, it asks you which.
         </p>
       )}
       {(loadState.status === "idle" || loadingProgress !== null) && (
