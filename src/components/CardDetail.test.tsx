@@ -95,3 +95,19 @@ test("a failed fetch says so and can be retried", () => {
   fireEvent.click(within(section).getByRole("button", { name: "Try again" }));
   expect(refetch).toHaveBeenCalled();
 });
+
+test("shows the share buttons with the card's address when given one", () => {
+  const shareUrl = `https://magic-vault.example/card/${card.id}`;
+  render(<CardDetail card={card} rulings={[]} shareUrl={shareUrl} />);
+
+  const share = screen.getByRole("region", { name: "Share this card" });
+  expect(within(share).getByRole("button", { name: /Copy link/ })).toBeTruthy();
+  const x = within(share).getByRole("link", { name: /^X/ });
+  expect(x.getAttribute("href")).toContain(encodeURIComponent(shareUrl));
+  expect(x.getAttribute("href")).toContain(encodeURIComponent("Hive Mind on Magic Vault"));
+});
+
+test("no share buttons without an address", () => {
+  render(<CardDetail card={card} rulings={[]} />);
+  expect(screen.queryByRole("region", { name: "Share this card" })).toBeNull();
+});
