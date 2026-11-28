@@ -11,7 +11,8 @@ import {
 } from "~/server/api/trpc";
 import { affiliateConfig } from "~/server/affiliate";
 import { verifyCollectionOwnership } from "~/server/api/util";
-import { importUpsertSql, matchImportRows, smallImage } from "~/server/collectionImport";
+import { importUpsertSql, matchImportRows } from "~/server/collectionImport";
+import { artCrop, collectionCardSelect, collectionCardView, colorIdentity } from "~/server/collectionCardView";
 import {
   CONDITIONS,
   IMPORT_FORMAT_CHOICES,
@@ -34,6 +35,7 @@ import {
   cardFinishes,
   collectionValue,
   defaultFinish,
+  priceFor,
   type CollectionValue,
   type ValuedEntry,
 } from "~/utils/price";
@@ -55,16 +57,14 @@ const entryOrder = [
   { finish: "asc" },
 ] satisfies Prisma.CardsOnCollectionsOrderByWithRelationInput[];
 
-// The Card columns the collection page needs.
-const collectionCardSelect = {
-  id: true,
-  name: true,
-  finishes: true,
-  image_uris: true,
-  card_faces: true,
-  purchase_uris: true,
-  price: { select: { prices: true } },
-} satisfies Prisma.CardSelect;
+/** One tile on the collections list (see the summaries procedure). */
+export type CollectionSummary = CollectionValue & {
+  count: number;
+  distinct: number;
+  foils: number;
+  colors: string[];
+  cover: { art: string; name: string } | null;
+};
 
 function assertCardHasFinish(finishes: unknown, finish: string) {
   const known = cardFinishes(finishes);
@@ -153,6 +153,89 @@ export const collectionRouter = createTRPCRouter({
     }
 
     return values;
+  }),
+
+  // What the collections list shows on each tile, keyed by collection id:
+  // card count, distinct cards, foils, value, colors and a cover image (the
+  // art of the priciest card). Collections with no cards are left out.
+  summaries: protectedProcedure.query(async ({ ctx }) => {
+    const entries = await ctx.prisma.cardsOnCollections.findMany({
+      where: {
+        collection: {
+          userId: ctx.session.user.id,
+          deletedAt: null,
+        },
+      },
+      select: {
+        collectionId: true,
+        cardId: true,
+        finish: true,
+        count: true,
+      },
+    })
+
+    const summaries: Record<string, CollectionSummary> = {};
+    if (entries.length === 0) {
+      return summaries;
+    }
+
+    const cards = await ctx.prisma.card.findMany({
+      where: {
+        id: { in: Array.from(new Set(entries.map(entry => entry.cardId))) },
+      },
+      select: {
+        id: true,
+        name: true,
+        image_uris: true,
+        card_faces: true,
+        color_identity: true,
+        price: { select: { prices: true } },
+      },
+    })
+    const cardsById = new Map(cards.map(card => [card.id, card]));
+
+    const byCollection = new Map<string, typeof entries>();
+    for (const entry of entries) {
+      // Same as the cards query: ids that don't match a card are skipped.
+      if (!cardsById.has(entry.cardId)) continue;
+      const list = byCollection.get(entry.collectionId) ?? [];
+      list.push(entry);
+      byCollection.set(entry.collectionId, list);
+    }
+
+    for (const [collectionId, list] of byCollection) {
+      const colors = new Set<string>();
+      const distinct = new Set<string>();
+      let count = 0;
+      let foils = 0;
+      let cover: { cents: number; art: string; name: string } | null = null;
+      for (const { cardId, finish, count: copies } of list) {
+        const card = cardsById.get(cardId)!;
+        count += copies;
+        if (finish !== "nonfoil") foils += copies;
+        distinct.add(cardId);
+        colorIdentity(card.color_identity).forEach((color) => colors.add(color));
+        const art = artCrop(card);
+        const cents = priceFor(card.price?.prices ?? null, finish) ?? -1;
+        if (art && (!cover || cents > cover.cents)) {
+          cover = { cents, art, name: card.name };
+        }
+      }
+      summaries[collectionId] = {
+        ...collectionValue(list.map(({ cardId, finish, count: copies }) => ({
+          prices: cardsById.get(cardId)!.price?.prices ?? null,
+          finish,
+          count: copies,
+        }))),
+        count,
+        distinct: distinct.size,
+        foils,
+        colors: ["W", "U", "B", "R", "G"].filter((color) => colors.has(color)),
+        cover: cover ? { art: cover.art, name: cover.name } : null,
+      };
+    }
+
+    return summaries;
   }),
 
   getDeletedCollections: protectedProcedure.query(async ({ ctx }) => {
@@ -265,25 +348,19 @@ export const collectionRouter = createTRPCRouter({
         select: collectionCardSelect,
       })
       const affiliate = affiliateConfig();
-      // Only what the collection page shows goes back: a full Card row is
-      // ~3.6 KB (legalities, oracle text, every image size), this is ~250 B.
-      // The image URL and buy links are worked out here so the page doesn't
-      // need image_uris, card_faces or purchase_uris.
+      // Only what the collection page shows goes back (see
+      // collectionCardView): the image URLs and buy links are worked out
+      // here so the page doesn't need image_uris, card_faces or purchase_uris.
       const cardsById = new Map(cards.map((card) => [card.id, {
-        card: {
-          id: card.id,
-          name: card.name,
-          finishes: card.finishes,
-          image: smallImage(card),
-          // Prices live in CardPrice.
-          prices: card.price?.prices ?? null,
-        },
+        card: collectionCardView(card),
         buyLinks: buyLinks(card, affiliate),
       }]));
 
-      return entries.flatMap(({ cardId, finish, condition, language, count }) => {
+      return entries.flatMap(({ cardId, finish, condition, language, count, createdAt }) => {
         const found = cardsById.get(cardId);
-        return found ? [{ card: found.card, finish, condition, language, count, buyLinks: found.buyLinks }] : [];
+        return found
+          ? [{ card: found.card, finish, condition, language, count, addedAt: createdAt, buyLinks: found.buyLinks }]
+          : [];
       });
     }),
 

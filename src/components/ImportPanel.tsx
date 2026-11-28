@@ -11,6 +11,8 @@ import {
 import { conditionLabel, languageLabel } from "~/utils/import/values";
 import { finishLabel } from "~/utils/price";
 import Button from "./Button";
+import ImportHelp, { IMPORT_SITES_LABEL } from "./collection/ImportHelp";
+import { mutedText, panel, primaryAction } from "./home/styles";
 
 type Preview = RouterOutputs["collection"]["previewImport"];
 type MatchedLine = Preview["matched"][number];
@@ -105,10 +107,10 @@ export default function ImportPanel({ collectionId, onClose, onImported }: Impor
     const total = included.reduce((sum, line) => sum + line.quantity, 0);
 
     return (
-      <section className="flex flex-col gap-4 rounded-lg border border-gray-700 p-4" aria-label="Import cards">
+      <section className={`${panel} flex flex-col gap-4`} aria-label="Import cards">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-xl">Check the import</h2>
-          <p className="text-sm text-gray-400">
+          <p className="text-sm text-gray-600 dark:text-gray-400">
             {result.matched.length} {result.matched.length === 1 ? "line" : "lines"} matched,{" "}
             {result.unmatched.length} didn&apos;t
           </p>
@@ -138,7 +140,7 @@ export default function ImportPanel({ collectionId, onClose, onImported }: Impor
                       className="rounded"
                     />
                   ) : (
-                    <div className="h-[68px] w-[49px] rounded bg-gray-800" />
+                    <div className="h-[68px] w-[49px] rounded bg-gray-200 dark:bg-gray-800" />
                   )}
                   <div className="flex flex-col">
                     <p>
@@ -146,12 +148,12 @@ export default function ImportPanel({ collectionId, onClose, onImported }: Impor
                       <a href={line.card.scryfallUri} target="_blank" rel="noreferrer" className="underline">
                         {line.card.name}
                       </a>{" "}
-                      <span className="text-sm text-gray-400">{printingLabel(line.card)}</span>
+                      <span className="text-sm text-gray-600 dark:text-gray-400">{printingLabel(line.card)}</span>
                     </p>
-                    <p className="text-sm text-gray-400">
+                    <p className="text-sm text-gray-600 dark:text-gray-400">
                       {finishLabel(line.finish)} · {conditionLabel(line.condition)} · {languageLabel(line.language)}
                     </p>
-                    {line.note && <p className="text-sm text-amber-400">{line.note}</p>}
+                    {line.note && <p className="text-sm text-amber-600 dark:text-amber-400">{line.note}</p>}
                   </div>
                 </li>
               );
@@ -169,7 +171,7 @@ export default function ImportPanel({ collectionId, onClose, onImported }: Impor
                     <code className="text-sm">
                       Line {line.lineNumber}: {line.raw}
                     </code>
-                    <span className="text-sm text-gray-400">{line.reason}</span>
+                    <span className="text-sm text-gray-600 dark:text-gray-400">{line.reason}</span>
                   </div>
                   <Button
                     type="button"
@@ -189,7 +191,7 @@ export default function ImportPanel({ collectionId, onClose, onImported }: Impor
           <span>Replace everything in this collection with these cards</span>
         </label>
         {replace && (
-          <p className="text-sm text-amber-400">
+          <p className="text-sm text-amber-600 dark:text-amber-400">
             Every card already in this collection will be removed first.
           </p>
         )}
@@ -201,8 +203,9 @@ export default function ImportPanel({ collectionId, onClose, onImported }: Impor
         )}
 
         <div className="flex flex-wrap gap-2">
-          <Button
+          <button
             type="button"
+            className={`${primaryAction} disabled:opacity-50`}
             disabled={total === 0 || apply.isLoading}
             onClick={() =>
               apply.mutate({
@@ -219,7 +222,7 @@ export default function ImportPanel({ collectionId, onClose, onImported }: Impor
             }
           >
             {apply.isLoading ? "Adding..." : `Add ${cardsLabel(total)}`}
-          </Button>
+          </button>
           <Button type="button" disabled={apply.isLoading} onClick={() => setReviewing(false)}>
             Back
           </Button>
@@ -232,14 +235,15 @@ export default function ImportPanel({ collectionId, onClose, onImported }: Impor
   }
 
   return (
-    <section className="flex flex-col gap-4 rounded-lg border border-gray-700 p-4" aria-label="Import cards">
-      <h2 className="text-xl">Import cards</h2>
-      <p className="text-sm text-gray-400">
-        Paste a card list, or pick a .csv or .txt file exported from Moxfield, Archidekt, ManaBox or Deckbox.
+    <section className={`${panel} flex flex-col gap-4`} aria-label="Import cards">
+      <h2 className="text-xl font-semibold">{IMPORT_SITES_LABEL}</h2>
+      <p className={`text-sm ${mutedText}`}>
+        Pick the .csv or .txt file you exported, or paste a card list. You get to check every match before anything is added.
       </p>
+      <ImportHelp />
 
       <textarea
-        className="min-h-[12rem] rounded bg-gray-800 p-2 font-mono text-sm"
+        className="min-h-[12rem] rounded-xl border border-gray-300 bg-white p-3 font-mono text-sm text-gray-900 focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-300 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
         aria-label="Card list"
         placeholder={PLACEHOLDER}
         value={text}
@@ -258,11 +262,11 @@ export default function ImportPanel({ collectionId, onClose, onImported }: Impor
             onChange={(e) => void readFile(e)}
           />
         </label>
-        {fileName && <span className="text-sm text-gray-400">Read {fileName}</span>}
+        {fileName && <span className="text-sm text-gray-600 dark:text-gray-400">Read {fileName}</span>}
         <label className="flex items-center gap-2 text-sm">
           <span>Format</span>
           <select
-            className="rounded bg-gray-800 px-1 py-0.5"
+            className="rounded-full border border-gray-300 bg-white px-2 py-1 text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
             value={format}
             onChange={(e) => {
               const choice = IMPORT_FORMAT_CHOICES.find((option) => option === e.target.value);
@@ -295,13 +299,14 @@ export default function ImportPanel({ collectionId, onClose, onImported }: Impor
       )}
 
       <div className="flex flex-wrap gap-2">
-        <Button
+        <button
           type="button"
+          className={`${primaryAction} disabled:opacity-50`}
           disabled={text.trim() === "" || tooLong || preview.isLoading}
           onClick={() => preview.mutate({ collectionId, text, format })}
         >
           {preview.isLoading ? "Matching cards..." : "Preview"}
-        </Button>
+        </button>
         <Button type="button" disabled={preview.isLoading} onClick={onClose}>
           Cancel
         </Button>

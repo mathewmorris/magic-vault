@@ -1,0 +1,94 @@
+// Seeds the e2e database with the cards the preview test users' collections
+// name, with colors, artist and prices, so e2e/collections.spec.ts sees full
+// collections (stats, color and rarity breakdowns, art tiles, values). Run
+// before the first preview login, which builds those collections from
+// whatever cards are in the database. Used by the "Collections" CI job.
+//
+//   node e2e/collections/seed-cards.mjs
+
+import { PrismaClient } from "@prisma/client";
+
+const headers = { "User-Agent": "magic-vault-ci/1.0", Accept: "application/json" };
+
+// A set code picks a printing that comes in both non-foil and foil, which
+// e2e/collections.spec.ts counts on. Without one, Scryfall picks.
+const NAMES = [
+  // Casey's Trade binder and Bulk commons.
+  "Lightning Bolt|2xm",
+  "Counterspell",
+  "Sol Ring|cmm",
+  "Llanowar Elves|dom",
+  "Swords to Plowshares",
+  "Brainstorm",
+  "Path to Exile",
+  "Birds of Paradise",
+  "Shock",
+  "Opt|dom",
+  "Giant Growth",
+  "Grizzly Bears",
+  // Casey's Foils.
+  "Serra Angel",
+  "Shivan Dragon",
+  "Thoughtseize",
+  "Teferi, Hero of Dominaria",
+  // Dana's Deck staples.
+  "Command Tower",
+  "Arcane Signet",
+  // Vic's Power.
+  "Black Lotus",
+  "Ancestral Recall",
+  "Force of Will",
+  "Ragavan, Nimble Pilferer",
+  "The One Ring",
+];
+
+async function scryfall(url) {
+  const response = await fetch(url, { headers });
+  if (!response.ok) throw new Error(`Scryfall ${response.status} for ${url}`);
+  return response.json();
+}
+
+const toRow = (card) => ({
+  id: card.id,
+  name: card.name,
+  scryfall_uri: card.scryfall_uri,
+  image_status: card.image_status,
+  image_uris: card.image_uris ?? undefined,
+  card_faces: card.card_faces ?? undefined,
+  layout: card.layout,
+  oracle_id: card.oracle_id ?? null,
+  mana_cost: card.mana_cost ?? null,
+  cmc: card.cmc ?? null,
+  type_line: card.type_line ?? null,
+  oracle_text: card.oracle_text ?? null,
+  colors: card.colors ?? undefined,
+  color_identity: card.color_identity ?? undefined,
+  artist: card.artist ?? null,
+  set: card.set,
+  set_name: card.set_name,
+  collector_number: card.collector_number,
+  rarity: card.rarity,
+  released_at: card.released_at,
+  lang: card.lang,
+  legalities: card.legalities ?? undefined,
+  finishes: card.finishes ?? undefined,
+  purchase_uris: card.purchase_uris ?? undefined,
+});
+
+const cards = [];
+for (const line of NAMES) {
+  const [name, set] = line.split("|");
+  const query = new URLSearchParams({ exact: name });
+  if (set) query.set("set", set);
+  cards.push(await scryfall(`https://api.scryfall.com/cards/named?${query}`));
+  await new Promise((r) => setTimeout(r, 120));
+}
+
+const prisma = new PrismaClient();
+const { count } = await prisma.card.createMany({ data: cards.map(toRow), skipDuplicates: true });
+const priced = await prisma.cardPrice.createMany({
+  data: cards.filter((card) => card.prices).map((card) => ({ cardId: card.id, prices: card.prices })),
+  skipDuplicates: true,
+});
+await prisma.$disconnect();
+console.log(`Seeded ${count} cards (${priced.count} with prices): ${cards.map((c) => c.name).join(", ")}`);
