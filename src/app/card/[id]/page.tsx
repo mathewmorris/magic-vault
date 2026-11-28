@@ -7,6 +7,7 @@ import { appRouter } from "~/server/api/root";
 import { createInnerTRPCContext } from "~/server/api/trpc";
 import { prisma } from "~/server/db";
 import { cardDescription } from "~/server/linkPreview/cardDescription";
+import { siteUrl } from "~/server/linkPreview/siteUrl";
 import { rulingOracleIds, rulingsFromDb } from "~/server/rulings/cardRulings";
 
 type CardPageProps = { params: Promise<{ id: string }> };
@@ -63,5 +64,7 @@ export default async function CardPage({ params }: CardPageProps) {
   });
 
   // Keyed so moving to another printing starts fresh (front face, rulings list).
-  return <CardDetail key={card.id} card={card} rulings={rulings} />;
+  // The share buttons use the same address the link preview names (og:url).
+  const shareUrl = new URL(`/card/${card.id}`, siteUrl()).toString();
+  return <CardDetail key={card.id} card={card} rulings={rulings} shareUrl={shareUrl} />;
 }
