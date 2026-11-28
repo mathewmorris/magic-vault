@@ -1,0 +1,79 @@
+name: Decks and cards
+# Decks list, deck page (stats, import, export, adding, moving), deleted
+# decks and collections, search and card pages in Chromium, desktop and
+# phone sizes, as each preview test user (e2e/decks-*.spec.ts,
+# e2e/deck-*.spec.ts, e2e/cards-search.spec.ts).
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  decks:
+    name: Decks, search and card pages in a browser
+    # Playwright 1.59 has no Chromium build for ubuntu-latest (26.04) yet.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: magicvault_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SKIP_ENV_VALIDATION: "true"
+      DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/magicvault_e2e"
+      NEXTAUTH_SECRET: "ci"
+      NEXTAUTH_URL: "http://localhost:3000"
+      # Turns on the test-user sign-in (src/server/previewLogin/enabled.ts).
+      VERCEL_ENV: "preview"
+      E2E_PREVIEW_LOGIN: "on"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Database and cards
+        run: |
+          npx prisma migrate deploy
+          node e2e/collections/seed-cards.mjs
+
+      - name: Build
+        run: npm run build
+
+      - name: Check decks, search and card pages
+        run: |
+          mkdir -p e2e-out
+          npm run start > e2e-out/server.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:3000 && break; sleep 1; done
+          curl -sf -o /dev/null http://localhost:3000 || { cat e2e-out/server.log; exit 1; }
+          E2E_SHOTS=e2e-out npx playwright test e2e/decks-list.spec.ts e2e/deck-page.spec.ts e2e/deck-stats.spec.ts e2e/deck-import.spec.ts e2e/cards-search.spec.ts --reporter=list --retries=1 --workers=1
+
+      - name: Server log
+        if: failure()
+        run: tail -n 200 e2e-out/server.log
+
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: decks
+          path: |
+            e2e-out/*.png
+            test-results/
+          retention-days: 7
