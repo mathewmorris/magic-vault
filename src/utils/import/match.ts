@@ -1,4 +1,4 @@
-import { cardFinishes, defaultFinish, finishLabel, type Finish } from "~/utils/price";
+import { cardFinishes, defaultFinish, finishLabel, priceFor, type Finish } from "~/utils/price";
 import { type ImportRow } from "./types";
 
 /**
@@ -12,7 +12,9 @@ import { type ImportRow } from "./types";
  * 3. its name, without case mattering. "Front // Back" names match a
  *    double-faced, split or adventure card, and so does the front face's
  *    name alone. Among printings, the row's own set wins, then the row's
- *    language, then English, then the newest.
+ *    language, then English, then the cheapest in the row's finish (so a
+ *    plain "Sol Ring" is a regular printing, not a pricey promo), then the
+ *    newest. Printings with no price come after priced ones.
  */
 
 /** The card columns matching reads. */
@@ -25,6 +27,8 @@ export interface MatchCard {
   lang: string | null;
   released_at: string | null;
   finishes: unknown;
+  /** Scryfall's prices, when the lookup read them; used to pick the cheapest printing by name. */
+  price?: { prices: unknown } | null;
 }
 
 export type MatchedBy = "scryfallId" | "printing" | "name";
@@ -134,11 +138,26 @@ function push<C>(map: Map<string, C[]>, key: string, card: C) {
 }
 
 // Sorts better picks first, with the card id last so ties never shuffle.
-function rank<C extends MatchCard>(cards: C[], scores: ((card: C) => boolean)[]): C[] {
+// `cost`, when given, breaks ties after the scores: priced cards first,
+// cheapest first.
+function rank<C extends MatchCard>(
+  cards: C[],
+  scores: ((card: C) => boolean)[],
+  cost?: (card: C) => number | null,
+): C[] {
   return [...cards].sort((a, b) => {
     for (const score of scores) {
       const diff = Number(score(b)) - Number(score(a));
       if (diff !== 0) return diff;
+    }
+    if (cost) {
+      const costA = cost(a);
+      const costB = cost(b);
+      if (costA !== null || costB !== null) {
+        if (costA === null) return 1;
+        if (costB === null) return -1;
+        if (costA !== costB) return costA - costB;
+      }
     }
     const released = (b.released_at ?? "").localeCompare(a.released_at ?? "");
     if (released !== 0) return released;
@@ -193,7 +212,8 @@ export function resolveRows<C extends MatchCard>(
       const sameNumber = (candidate: C) =>
         row.collectorNumber !== undefined && candidate.collector_number === row.collectorNumber;
       const byName = index.byName.get(key) ?? [];
-      card = rank(byName, [exact, sameSet, sameNumber, sameLanguage, english])[0];
+      const cost = (candidate: C) => priceFor(candidate.price?.prices, row.finish);
+      card = rank(byName, [exact, sameSet, sameNumber, sameLanguage, english], cost)[0];
       if (card) {
         matchedBy = "name";
         const asked = setCode ? describePrinting(setCode, row.collectorNumber) : row.setName;
