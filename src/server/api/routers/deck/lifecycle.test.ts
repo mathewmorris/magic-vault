@@ -68,12 +68,21 @@ describe("deck page procedures", () => {
     });
 
     describe("destroy", () => {
-        test("deletes the deck for good and returns it", async () => {
+        test("deletes a deleted deck for good and returns it", async () => {
+            deck = buildDeck({ deletedAt: dateNow });
+            prismaMock.deck.findUnique.mockResolvedValue(deck);
             prismaMock.deck.delete.mockResolvedValue(deck);
 
             await expect(authedCaller().deck.destroy({ deckId })).resolves.toStrictEqual(deck);
 
             expect(prismaMock.deck.delete).toHaveBeenCalledWith({ where: { id: deckId } });
+        });
+
+        test("won't destroy a deck that isn't deleted yet", async () => {
+            await expect(authedCaller().deck.destroy({ deckId })).rejects.toStrictEqual(
+                new TRPCError({ code: "BAD_REQUEST", message: "Delete the deck before removing it for good" })
+            );
+            expect(prismaMock.deck.delete).not.toHaveBeenCalled();
         });
 
         test("doesn't touch someone else's deck", async () => {
