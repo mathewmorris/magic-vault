@@ -125,8 +125,12 @@ test.describe("desktop", () => {
   });
 });
 
+// Pixel 7 sizes and touch, minus its browser pick, which can't change inside a describe.
+const pixel7 = { ...devices["Pixel 7"] } as Partial<(typeof devices)[string]>;
+delete pixel7.defaultBrowserType;
+
 test.describe("phone", () => {
-  test.use({ ...devices["Pixel 7"] });
+  test.use(pixel7);
 
   test("Share opens the phone's share sheet with the card's address", async ({ page }) => {
     // Headless Chromium has no share sheet, so stand one in that records calls.
