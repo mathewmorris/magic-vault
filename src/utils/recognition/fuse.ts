@@ -379,7 +379,7 @@ const GOLD_BORDER_SETS = /^(wc\d{2}|ptc)$/;
 function borderEvidence(card: ScanCard, input: RecognitionInput): SignalEvidence[] {
   const stored = (card as ScanCard & CueFields).border_color?.trim().toLowerCase();
   const fromSet = !stored && GOLD_BORDER_SETS.test(card.set?.toLowerCase() ?? "");
-  const actual = stored || (fromSet ? "gold" : undefined);
+  const actual = stored ? stored : fromSet ? "gold" : undefined;
   const read = input.border;
   if (!actual || !read) return [];
   const agrees = read.value === actual;
