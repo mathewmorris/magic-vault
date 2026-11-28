@@ -1,0 +1,177 @@
+import {
+  boardLabel,
+  boardsFor,
+  deckArtCrop,
+  deckCardPrice,
+  deckCardView,
+  deckSummary,
+  groupByType,
+  matchesQuery,
+  sortDeckEntries,
+  type DeckEntryView,
+  type DeckViewSource,
+} from "./deckCardView";
+
+const buildSource = (overrides: Partial<DeckViewSource> = {}): DeckViewSource => ({
+  id: "bolt",
+  name: "Lightning Bolt",
+  image_uris: { small: "https://cards.scryfall.io/small/bolt.jpg", art_crop: "https://cards.scryfall.io/art_crop/bolt.jpg" },
+  card_faces: null,
+  mana_cost: "{R}",
+  cmc: 1,
+  type_line: "Instant",
+  oracle_text: "Lightning Bolt deals 3 damage to any target.",
+  color_identity: ["R"],
+  finishes: ["nonfoil", "foil"],
+  artist: "Christopher Moeller",
+  rarity: "uncommon",
+  set: "a25",
+  price: { prices: { usd: "1.50", usd_foil: "4.00" } },
+  ...overrides,
+});
+
+const entry = (overrides: Partial<DeckViewSource>, count = 1, board: DeckEntryView["board"] = "main"): DeckEntryView => ({
+  view: deckCardView(buildSource(overrides)),
+  count,
+  board,
+});
+
+describe("deckArtCrop", () => {
+  test("uses the card's own art crop", () => {
+    expect(deckArtCrop(buildSource())).toBe("https://cards.scryfall.io/art_crop/bolt.jpg");
+  });
+
+  test("falls back to the front face for a double-faced card", () => {
+    const card = buildSource({
+      image_uris: null,
+      card_faces: [{ image_uris: { art_crop: "front.jpg" } }, { image_uris: { art_crop: "back.jpg" } }],
+    });
+    expect(deckArtCrop(card)).toBe("front.jpg");
+  });
+
+  test("is null when there's no art", () => {
+    expect(deckArtCrop(buildSource({ image_uris: null }))).toBeNull();
+  });
+});
+
+describe("deckCardPrice", () => {
+  test("prices the usual finish", () => {
+    expect(deckCardPrice(buildSource())).toBe(150);
+  });
+
+  test("uses another finish when the usual one has no price", () => {
+    expect(deckCardPrice(buildSource({ price: { prices: { usd: null, usd_foil: "4.00" } } }))).toBe(400);
+  });
+
+  test("a foil-only card is priced as foil", () => {
+    expect(deckCardPrice(buildSource({ finishes: ["foil"] }))).toBe(400);
+  });
+
+  test("is null without any price", () => {
+    expect(deckCardPrice(buildSource({ price: null }))).toBeNull();
+  });
+});
+
+describe("deckCardView", () => {
+  test("takes cost, type, text and artist from the front face when the top level has none", () => {
+    const view = deckCardView(
+      buildSource({
+        mana_cost: null,
+        type_line: null,
+        oracle_text: null,
+        artist: null,
+        card_faces: [
+          { mana_cost: "{1}{G}", type_line: "Creature — Human Werewolf", oracle_text: "Front text", artist: "Jane" },
+          { mana_cost: "", type_line: "Creature — Werewolf", oracle_text: "Back text", artist: "Jane" },
+        ],
+      })
+    );
+
+    expect(view).toMatchObject({
+      manaCost: "{1}{G}",
+      typeLine: "Creature — Human Werewolf",
+      oracleText: "Front text\nBack text",
+      artist: "Jane",
+      group: "creatures",
+    });
+  });
+
+  test("a missing mana value counts as 0", () => {
+    expect(deckCardView(buildSource({ cmc: null })).manaValue).toBe(0);
+  });
+});
+
+describe("matchesQuery", () => {
+  const view = deckCardView(buildSource());
+
+  test.each(["bolt", "INSTANT", "3 damage", "  "])("%p matches", (query) => {
+    expect(matchesQuery(view, query)).toBe(true);
+  });
+
+  test("something else doesn't", () => {
+    expect(matchesQuery(view, "counterspell")).toBe(false);
+  });
+});
+
+describe("sortDeckEntries", () => {
+  const ring = entry({ id: "ring", name: "Sol Ring", cmc: 1, price: { prices: { usd: "2.00" } } });
+  const bolt = entry({ id: "bolt", name: "Lightning Bolt", cmc: 1 });
+  const dragon = entry({ id: "dragon", name: "Shivan Dragon", cmc: 6, price: null });
+
+  test("by name", () => {
+    expect(sortDeckEntries([ring, dragon, bolt], "name").map((e) => e.view.id)).toEqual(["bolt", "dragon", "ring"]);
+  });
+
+  test("by mana value, then name", () => {
+    expect(sortDeckEntries([dragon, ring, bolt], "manaValue").map((e) => e.view.id)).toEqual(["bolt", "ring", "dragon"]);
+  });
+
+  test("by price, priciest first and unpriced last", () => {
+    expect(sortDeckEntries([dragon, bolt, ring], "price").map((e) => e.view.id)).toEqual(["ring", "bolt", "dragon"]);
+  });
+});
+
+describe("groupByType", () => {
+  test("groups in deck order and skips empty groups", () => {
+    const land = entry({ id: "tower", name: "Command Tower", type_line: "Land" });
+    const elf = entry({ id: "elf", name: "Llanowar Elves", type_line: "Creature — Elf Druid" });
+    const bolt = entry({});
+
+    expect(groupByType([land, bolt, elf]).map(({ group, entries }) => [group, entries.map((e) => e.view.id)])).toEqual([
+      ["creatures", ["elf"]],
+      ["instants", ["bolt"]],
+      ["lands", ["tower"]],
+    ]);
+  });
+});
+
+describe("boards", () => {
+  test("commander decks call the sideboard a maybe board", () => {
+    expect(boardLabel("side", "commander")).toBe("Sideboard / maybe");
+    expect(boardLabel("side", "modern")).toBe("Sideboard");
+  });
+
+  test("only formats with a commander get the commander board", () => {
+    expect(boardsFor("commander")).toEqual(["commander", "main", "side"]);
+    expect(boardsFor("modern")).toEqual(["main", "side"]);
+    expect(boardsFor("modern", ["commander"])).toEqual(["commander", "main", "side"]);
+  });
+});
+
+describe("deckSummary", () => {
+  test("counts main plus commander, totals every board, and skips the sideboard's colors", () => {
+    const summary = deckSummary([
+      entry({}, 4),
+      entry({ id: "atraxa", name: "Atraxa", color_identity: ["W", "U", "B", "G"], price: null }, 1, "commander"),
+      entry({ id: "swords", name: "Swords to Plowshares", color_identity: ["W"], price: { prices: { usd: "3.00" } } }, 2, "side"),
+    ]);
+
+    expect(summary).toEqual({
+      cards: 5,
+      sideboard: 2,
+      totalCents: 4 * 150 + 2 * 300,
+      unpriced: 1,
+      colors: ["W", "U", "B", "R", "G"],
+    });
+  });
+});

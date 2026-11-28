@@ -1,4 +1,4 @@
-import { type Card, type CardsOnDecks } from "@prisma/client";
+import { type CardsOnDecks, type Prisma } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
@@ -6,6 +6,7 @@ import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
 import { verifyDeckOwnership } from "~/server/api/util";
 import { DECK_BOARDS, DECK_FORMATS, parseBoard } from "~/utils/deck/checkDeck";
 import { computeOwnership } from "~/utils/deck/ownership";
+import { deckPageProcedures } from "./deck/lifecycle";
 
 const deckName = z
   .string()
@@ -16,10 +17,14 @@ const deckName = z
 const deckFormat = z.enum(DECK_FORMATS);
 const deckBoard = z.enum(DECK_BOARDS);
 
+type CardWithPrice = Prisma.CardGetPayload<{ include: { price: { select: { prices: true } } } }>;
+
 // Stops a typo like 4000 from making a deck nobody can scroll through.
 const MAX_COPIES = 250;
 
 export const deckRouter = createTRPCRouter({
+  ...deckPageProcedures,
+
   // The user's decks, most recently changed first, each with how many cards
   // are in the deck itself (main plus commander, not the sideboard).
   getAll: protectedProcedure.query(async ({ ctx }) => {
@@ -74,12 +79,14 @@ export const deckRouter = createTRPCRouter({
         ],
       });
 
-      const cards: Card[] = entries.length === 0
+      const cards: CardWithPrice[] = entries.length === 0
         ? []
         : await ctx.prisma.card.findMany({
             where: {
               id: { in: Array.from(new Set(entries.map((entry) => entry.cardId))) },
             },
+            // Prices live in CardPrice; the deck page and stats show values.
+            include: { price: { select: { prices: true } } },
           });
       const cardsById = new Map(cards.map((card) => [card.id, card]));
 
