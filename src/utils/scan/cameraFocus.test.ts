@@ -135,12 +135,15 @@ describe("manual focus", () => {
   test("reads the lens position and the camera's id from its settings", () => {
     const track = {
       getSettings: () => ({ focusDistance: 120, deviceId: "abc" }),
-      label: "Logitech",
+      label: "",
     } as unknown as MediaStreamTrack;
     expect(currentFocusDistance(track)).toBe(120);
     expect(cameraId(track)).toBe("abc");
     const bare = { getSettings: () => ({}), label: "Logitech" } as unknown as MediaStreamTrack;
     expect(currentFocusDistance(bare)).toBeNull();
     expect(cameraId(bare)).toBe("Logitech");
+    // The label wins: a browser can give the same camera a new deviceId next visit.
+    const both = { getSettings: () => ({ deviceId: "changes" }), label: "Logitech C920" } as unknown as MediaStreamTrack;
+    expect(cameraId(both)).toBe("Logitech C920");
   });
 });

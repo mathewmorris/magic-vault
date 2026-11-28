@@ -93,7 +93,7 @@ by hand shows up, the scanner opens a Focus panel before it scans
 - **Back to autofocus** forgets it.
 
 The best lens position is saved in the browser, per camera, under
-`magic-vault:scan:focus:<camera>`. Next time it's set before the first scan,
+`magic-vault:scan:focus:<camera name>` (the name, since a browser can hand out a new device id on another visit). Next time it's set before the first scan,
 without the panel. While focus is held the scanner never asks the camera to
 refocus; a blurry read tells you to put the card where you calibrated or
 calibrate again.

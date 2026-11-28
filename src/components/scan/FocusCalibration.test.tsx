@@ -6,6 +6,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import FocusCalibration, { type FocusReading, type FocusTiming } from "./FocusCalibration";
 import { FOCUS_KEY_PREFIX, loadFocus, saveFocus } from "~/utils/scan/focusCalibration";
 
+/** The fake webcam's label, which its saved focus is kept under. */
+const CAMERA = "Logitech Webcam";
+
 const FAST: FocusTiming = { meterMs: 5, settleMs: 1, looks: 2, lookGapMs: 0 };
 
 type Advanced = { advanced: Record<string, unknown>[] };
@@ -18,7 +21,7 @@ function fakeWebcam({ manual = true, range = true, peak = 63 } = {}) {
     return Promise.resolve();
   });
   const track = {
-    label: "Logitech Webcam",
+    label: CAMERA,
     getCapabilities: () => ({
       focusMode: manual ? ["manual", "continuous"] : ["continuous"],
       ...(range ? { focusDistance: { min: 0, max: 100, step: 1 } } : {}),
@@ -73,7 +76,7 @@ describe("FocusCalibration", () => {
     });
     expect(state.focusMode).toBe("manual");
     expect(Math.abs(state.focusDistance - 63)).toBeLessThanOrEqual(1);
-    expect(loadFocus("cam-1")?.distance).toBe(state.focusDistance);
+    expect(loadFocus(CAMERA)?.distance).toBe(state.focusDistance);
     expect(onLockChange).toHaveBeenLastCalledWith(true);
     // It swept the lens across the range before settling.
     const distances = applyConstraints.mock.calls.map(([c]) => c.advanced[0]?.focusDistance);
@@ -84,7 +87,7 @@ describe("FocusCalibration", () => {
   });
 
   test("a saved focus is set before scanning, without opening the panel", async () => {
-    saveFocus("cam-1", 42, 1800);
+    saveFocus(CAMERA, 42, 1800);
     const { applyConstraints, onLockChange, onOpenChange } = setup();
     await waitFor(() => expect(onLockChange).toHaveBeenLastCalledWith(true));
     expect(applyConstraints).toHaveBeenCalledWith({ advanced: [{ focusMode: "manual", focusDistance: 42 }] });
@@ -93,14 +96,14 @@ describe("FocusCalibration", () => {
   });
 
   test("back to autofocus forgets the saved focus", async () => {
-    saveFocus("cam-1", 42, 1800);
+    saveFocus(CAMERA, 42, 1800);
     const { applyConstraints, onLockChange } = setup();
     await waitFor(() => expect(onLockChange).toHaveBeenLastCalledWith(true));
     fireEvent.click(screen.getByText(/^Focus:/));
     fireEvent.click(screen.getByRole("button", { name: "Back to autofocus" }));
     await waitFor(() => expect(onLockChange).toHaveBeenLastCalledWith(false));
     expect(applyConstraints).toHaveBeenLastCalledWith({ advanced: [{ focusMode: "continuous" }] });
-    expect(window.localStorage.getItem(`${FOCUS_KEY_PREFIX}cam-1`)).toBeNull();
+    expect(window.localStorage.getItem(FOCUS_KEY_PREFIX + CAMERA)).toBeNull();
     expect(onLockChange).toHaveBeenLastCalledWith(false);
   });
 
@@ -112,7 +115,7 @@ describe("FocusCalibration", () => {
     expect(onLockChange).toHaveBeenLastCalledWith(true);
     expect(screen.getByTestId("focus-status").textContent).toBe("held");
     fireEvent.click(screen.getByRole("button", { name: "Save this focus for this camera" }));
-    expect(loadFocus("cam-1")?.distance).toBe(30);
+    expect(loadFocus(CAMERA)?.distance).toBe(30);
     expect(screen.getByTestId("focus-status").textContent).toBe("held, saved for this camera");
   });
 

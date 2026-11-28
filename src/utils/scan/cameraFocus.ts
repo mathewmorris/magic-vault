@@ -142,13 +142,19 @@ export async function holdFocus(track: MediaStreamTrack): Promise<boolean> {
   return apply(track, { focusMode: "manual" });
 }
 
-/** Which camera this is, to remember its calibration (stable per site in Chrome). */
+/**
+ * Which camera this is, to remember its calibration. The label ("Logitech
+ * Webcam C920 (046d:082d)") comes first: browsers can hand a page a new
+ * deviceId on another visit, which lost the saved focus. The deviceId is the
+ * fallback for a camera with no label.
+ */
 export function cameraId(track: MediaStreamTrack): string {
+  if (track.label) return track.label;
   try {
     const id = (track.getSettings?.() as { deviceId?: string } | undefined)?.deviceId;
     if (id) return id;
   } catch {
-    // Fall through to the label.
+    // Nothing else to go on.
   }
-  return track.label || "camera";
+  return "camera";
 }

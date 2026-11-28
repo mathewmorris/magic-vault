@@ -417,13 +417,20 @@ function defineScanTest(user: ScanCase) {
           const video = document.querySelector("video");
           return !!video && video.videoWidth > 0;
         });
+        const afterReload = await page.evaluate(() => ({
+          keys: Object.keys(localStorage).filter((key) => key.startsWith("magic-vault:scan:focus:")),
+          camera: document.querySelector("video")?.srcObject instanceof MediaStream
+            ? (document.querySelector("video")!.srcObject as MediaStream).getVideoTracks()[0]?.label ?? ""
+            : "",
+        }));
+        mark(`after a reload: saved ${afterReload.keys.join(", ")}; camera ${afterReload.camera}`);
         await expect(focusStatus, "the saved focus comes back").toHaveText("held, saved for this camera", {
           timeout: 10_000,
         });
         await expect(focusPanel, "no focus step once it's saved").not.toHaveAttribute("open", "");
         const restored = await page.evaluate(() => (window as unknown as { __focusCalls: string[] }).__focusCalls);
         expect(restored.some((call) => call.includes('"focusMode":"manual"') && call.includes("focusDistance"))).toBe(true);
-        mark(`after a reload: ${restored.join(" ")}`);
+        mark(`focus calls after a reload: ${restored.join(" ")}`);
       }
       if (user.staysQuiet) {
         // The same card, still wobbling in view, is done: reading it again
