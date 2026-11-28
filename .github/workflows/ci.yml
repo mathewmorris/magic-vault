@@ -178,6 +178,7 @@ jobs:
       E2E_FAKE_CAMERA: ${{ github.workspace }}/e2e-out/card.y4m
       E2E_FAKE_CAMERA_FLIPPED: ${{ github.workspace }}/e2e-out/card-flipped.y4m
       E2E_FAKE_CAMERA_REFOCUS: ${{ github.workspace }}/e2e-out/card-refocus.y4m
+      E2E_FAKE_CAMERA_HELD: ${{ github.workspace }}/e2e-out/card-held.y4m
       E2E_FAKE_CAMERA_OLD: ${{ github.workspace }}/e2e-out/old-card.y4m
       E2E_OLD_TARGET: ${{ github.workspace }}/e2e-out/old-target.json
       E2E_SCAN_TARGET: ${{ github.workspace }}/e2e-out/target.json
@@ -212,6 +213,10 @@ jobs:
           ffmpeg -loglevel error -loop 1 -i e2e-out/card.png \
             -vf "scale=-2:600,boxblur=4:1:enable='lt(mod(t\,1.2)\,0.6)',pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=0x2a2a2a,format=yuv420p" \
             -t 4.8 -r 15 e2e-out/card-refocus.y4m
+          # Held in a hand: the card drifts a few pixels each way, all the time.
+          ffmpeg -loglevel error -loop 1 -i e2e-out/card.png -filter_complex \
+            "color=c=0x2a2a2a:s=1280x720:r=15[bg];[0:v]scale=-2:600[c];[bg][c]overlay=x='(W-w)/2+12*sin(2*PI*t/1.2)':y='(H-h)/2+9*sin(2*PI*t/0.8)':shortest=1,format=yuv420p" \
+            -t 4.8 -r 15 e2e-out/card-held.y4m
           # An older card (no set code on it), from a 1080p camera held close
           # like a phone, so its tiny copyright line has real pixels to read.
           ffmpeg -loglevel error -loop 1 -i e2e-out/old-card.png \

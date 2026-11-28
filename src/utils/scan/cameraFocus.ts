@@ -52,8 +52,9 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /**
  * Make the camera focus again on a card that's held still but blurred: a
  * one-shot focus on the card where the browser offers it, else a fresh focus
- * point. True when either was taken. iPhones offer neither to a web page;
- * there, moving the card a little is what makes the camera refocus.
+ * point, else (a desktop webcam) manual focus for a moment and back to
+ * continuous. True when any of these was taken. iPhones offer none of them to
+ * a web page; there, moving the card a little is what makes the camera refocus.
  *
  * No zoom nudge: changing the zoom moves the whole picture (the card's
  * outline no longer fits it) and on iPhones the preview visibly jumps and
@@ -75,5 +76,15 @@ export async function refocus(track: MediaStreamTrack, x: number, y: number): Pr
     }
   }
   if (hasPoint && (await apply(track, { pointsOfInterest: [point] }))) return true;
+  // Desktop webcams (a Logitech in Chrome, say) offer only manual and
+  // continuous. Holding the lens for a moment and letting go starts a fresh
+  // autofocus hunt. It's a focus setting, not a new picture size, so the
+  // stream itself doesn't restart.
+  if (caps.focusMode?.includes("manual") && caps.focusMode.includes("continuous")) {
+    if (await apply(track, { focusMode: "manual" })) {
+      await sleep(100);
+      return apply(track, { focusMode: "continuous" });
+    }
+  }
   return false;
 }

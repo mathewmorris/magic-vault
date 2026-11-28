@@ -47,9 +47,11 @@ is too blurry, asks the camera to refocus, and looks again, up to
 If it's still blurry after that, it shows the pick list instead of guessing.
 
 Refocusing (`refocus` in `src/utils/scan/cameraFocus.ts`) uses whatever the
-camera offers: a one-shot focus on the card, then back to continuous, or
-setting the focus point on the card again. iPhone Safari offers neither to a
-web page. There, moving the card a little closer or further away is what makes
+camera offers: a one-shot focus on the card, then back to continuous;
+setting the focus point on the card again; or, on a desktop webcam that only
+has manual and continuous (a Logitech in Chrome), manual for a moment and back
+to continuous, which starts a fresh autofocus hunt. iPhone Safari offers none
+of these to a web page. There, moving the card a little closer or further away is what makes
 it refocus, and the notice says so. It never touches the zoom: that moves the
 whole picture out from under the card's outline, and on an iPhone the preview
 visibly jumps and tears while the camera reconfigures.

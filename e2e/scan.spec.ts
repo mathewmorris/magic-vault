@@ -8,8 +8,9 @@
  * e2e/scan/seed-cards.mjs and makes the fake camera video. Skipped without
  * E2E_FAKE_CAMERA and E2E_SCAN_TARGET.
  *
- * Six runs: the card upright, the card going in and out of focus like a
- * phone refocusing (E2E_FAKE_CAMERA_REFOCUS), held upside down
+ * Seven runs: the card upright, the card going in and out of focus like a
+ * phone refocusing (E2E_FAKE_CAMERA_REFOCUS), wobbling in a hand
+ * (E2E_FAKE_CAMERA_HELD; once added it must not be read again), held upside down
  * (E2E_FAKE_CAMERA_FLIPPED), with WebGPU switched on (SwiftShader, a software
  * GPU, since phones run the models on WebGPU and headless Chromium otherwise
  * has none), and an older card with no set code on it (E2E_FAKE_CAMERA_OLD,
@@ -25,6 +26,7 @@ import { readFileSync } from "node:fs";
 const videoFile = process.env.E2E_FAKE_CAMERA;
 const flippedVideoFile = process.env.E2E_FAKE_CAMERA_FLIPPED ?? videoFile;
 const refocusVideoFile = process.env.E2E_FAKE_CAMERA_REFOCUS;
+const heldVideoFile = process.env.E2E_FAKE_CAMERA_HELD;
 const oldVideoFile = process.env.E2E_FAKE_CAMERA_OLD;
 
 type Target = { name: string; set: string; collectorNumber: string };
@@ -38,6 +40,8 @@ const oldTarget = readTarget(process.env.E2E_OLD_TARGET);
 const LOAD_TIMEOUT_MS = 150_000;
 /** How long, once loaded, the scanner gets to find and add the card. */
 const ADD_TIMEOUT_MS = 90_000;
+/** How long a card left in view must go without being read again. */
+const QUIET_MS = 8_000;
 
 test.skip(!videoFile || !target, "Needs E2E_FAKE_CAMERA and E2E_SCAN_TARGET (see the CI job)");
 
@@ -179,12 +183,15 @@ type ScanCase = {
   card?: Target | null;
   /** The scanner may ask which printing instead of adding on its own; pick it. */
   mayAsk?: boolean;
+  /** Once added, the card stays in view: it must not be read again. */
+  staysQuiet?: boolean;
 };
 
 const CASES: ScanCase[] = [
   { id: "preview-user-newcomer", label: "Nova, no collections yet", video: videoFile },
   { id: "preview-user-collector", label: "Casey, has collections", video: videoFile },
   { id: "preview-user-collector", label: "Casey, camera refocusing", video: refocusVideoFile },
+  { id: "preview-user-newcomer", label: "Nova, card held in a hand", video: heldVideoFile, staysQuiet: true },
   { id: "preview-user-deckbuilder", label: "Dana, card held upside down", video: flippedVideoFile },
   { id: "preview-user-vintage", label: "Vic, on WebGPU", video: videoFile, webGpu: true },
   { id: "preview-user-vintage", label: "Vic, older card", video: oldVideoFile, card: oldTarget, mayAsk: true },
@@ -308,6 +315,17 @@ function defineScanTest(user: ScanCase) {
         .catch(() => []);
       if (corners.length) mark(`debug corner labels: ${corners.join(" ")}`);
       await expect(page.getByText(/Added this session: 1 card/)).toBeVisible();
+      if (user.staysQuiet) {
+        // The same card, still wobbling in view, is done: reading it again
+        // (and again) is what made the preview tear on a real webcam.
+        const reading = page.getByText("Reading the card...");
+        const quietUntil = Date.now() + QUIET_MS;
+        while (Date.now() < quietUntil) {
+          expect(await reading.isVisible(), "the card in hand isn't read again after it's added").toBe(false);
+          await page.waitForTimeout(100);
+        }
+        mark(`stayed quiet for ${QUIET_MS / 1000}s after the add`);
+      }
     } finally {
       // textContent reads the debug panel even while it's folded shut.
       const debugTexts = await withTimeout(

@@ -67,6 +67,15 @@ describe("refocus", () => {
     expect(apply).not.toHaveBeenCalled();
   });
 
+  test("a desktop webcam (manual and continuous only): holds focus a moment, then back to continuous", async () => {
+    const { track, apply } = fakeTrack({ focusMode: ["manual", "continuous"] });
+    await expect(refocus(track, 0.5, 0.5)).resolves.toBe(true);
+    expect(apply.mock.calls).toEqual([
+      [{ advanced: [{ focusMode: "manual" }] }],
+      [{ advanced: [{ focusMode: "continuous" }] }],
+    ]);
+  });
+
   test("nothing offered (iPhone): false, and nothing asked of the camera", async () => {
     const { track, apply } = fakeTrack({});
     await expect(refocus(track, 0.5, 0.5)).resolves.toBe(false);
