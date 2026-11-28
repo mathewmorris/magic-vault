@@ -1,7 +1,8 @@
 name: Scryfall card sync
 # Keeps the Card table in the production database current with Scryfall's
-# default_cards bulk file. Runs daily and does nothing when the bulk file
-# hasn't changed since the last successful sync.
+# default_cards bulk file, and CardRuling with the rulings bulk file. Runs
+# daily; each part does nothing when its bulk file hasn't changed since its
+# last successful sync.
 on:
   schedule:
     # 09:17 UTC daily (early morning in the US, off the top of the hour).
@@ -87,10 +88,38 @@ jobs:
           if [ "$FULL" = "true" ]; then args+=(--full); fi
           python sync.py "${args[@]}"
 
+      # Official rulings, one CardRuling row per oracle card
+      # (rulings_sync.py). Its state lives in state/rulings.
+      - name: Check for a new rulings file
+        id: check_rulings
+        run: |
+          if [ "$FULL" = "true" ]; then
+            python sync.py check --bulk-type rulings --state-dir state/rulings --force
+          else
+            python sync.py check --bulk-type rulings --state-dir state/rulings
+          fi
+
+      - name: Download rulings file
+        if: steps.check_rulings.outputs.changed == 'true'
+        env:
+          DOWNLOAD_URI: ${{ steps.check_rulings.outputs.download_uri }}
+        run: python sync.py download "$DOWNLOAD_URI" --out rulings.json
+
+      - name: Apply rulings
+        if: steps.check_rulings.outputs.changed == 'true'
+        env:
+          UPDATED_AT: ${{ steps.check_rulings.outputs.updated_at }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          args=(apply-rulings rulings.json --state-dir state/rulings --updated-at "$UPDATED_AT")
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          if [ "$FULL" = "true" ]; then args+=(--full); fi
+          python sync.py "${args[@]}"
+
       # Only after a real, successful write, so a failed or dry run leaves
       # the next run to pick up the same changes.
       - name: Save sync state
-        if: success() && steps.check.outputs.changed == 'true' && inputs.dry_run != true
+        if: success() && (steps.check.outputs.changed == 'true' || steps.check_rulings.outputs.changed == 'true') && inputs.dry_run != true
         uses: actions/cache/save@v5
         with:
           path: scryfall-data-broker/state
