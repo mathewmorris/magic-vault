@@ -1,4 +1,4 @@
-import { test, expect, type APIRequestContext } from "@playwright/test";
+import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 
 // Link previews (what a chat app shows for a shared link). Crawlers don't run
 // JS, so these read the server's HTML the way a crawler would, then check the
@@ -125,14 +125,14 @@ test.describe("link previews", () => {
       await page.goto(`/card/${GOBLIN_GRENADE}`);
       await expect(page.getByRole("heading", { name: "Goblin Grenade" })).toBeVisible();
       await page.goto(`/card/${DELVER}`);
-      await expect(page.getByRole("heading", { name: /Delver of Secrets/ })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: /Delver of Secrets/ })).toBeVisible();
       expect(problems).toEqual([]);
     });
   }
 });
 
 /** Collects page errors and failed same-origin requests (Scryfall images may be unreachable). */
-function watchPage(page: import("@playwright/test").Page): string[] {
+function watchPage(page: Page): string[] {
   const problems: string[] = [];
   page.on("pageerror", (err) => problems.push(`page error: ${err.message}`));
   page.on("response", (response) => {

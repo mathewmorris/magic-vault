@@ -22,6 +22,11 @@ const CACHE_HEADERS = {
 
 const BACKGROUND = "linear-gradient(135deg, #111827 0%, #1f1033 55%, #4b0540 100%)";
 const IMAGE_TIMEOUT_MS = 5000;
+// Scryfall answers 400 to requests without a real User-Agent and Accept.
+const IMAGE_HEADERS = {
+  "User-Agent": "MagicVault/1.0 (link previews)",
+  Accept: "image/jpeg,image/png;q=0.9,*/*;q=0.5",
+};
 
 // Card images are 672 x 936 (5:7). This fills the height with a small margin.
 const CARD_HEIGHT = 570;
@@ -50,13 +55,23 @@ async function logoDataUrl(): Promise<string | null> {
 async function imageDataUrl(url: string | null): Promise<string | null> {
   if (!url) return null;
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS) });
-    if (!response.ok) return null;
+    const response = await fetch(url, {
+      headers: IMAGE_HEADERS,
+      signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      console.warn(`link preview: card image ${response.status} for ${url}`);
+      return null;
+    }
     const type = response.headers.get("content-type") ?? "image/jpeg";
-    if (!type.startsWith("image/jpeg") && !type.startsWith("image/png")) return null;
+    if (!type.startsWith("image/jpeg") && !type.startsWith("image/png")) {
+      console.warn(`link preview: card image is ${type}, not jpeg or png, for ${url}`);
+      return null;
+    }
     const bytes = Buffer.from(await response.arrayBuffer());
     return `data:${type.split(";")[0]};base64,${bytes.toString("base64")}`;
-  } catch {
+  } catch (error) {
+    console.warn(`link preview: card image fetch failed for ${url}`, error);
     return null;
   }
 }
