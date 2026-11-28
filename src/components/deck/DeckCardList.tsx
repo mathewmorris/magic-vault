@@ -68,19 +68,20 @@ function total(rows: Row[]) {
   return rows.reduce((sum, row) => sum + row.count, 0);
 }
 
-function OwnedBadge({ entry }: { entry: OwnershipEntry | undefined }) {
+/** Owned copies against this row's count, so sideboard rows read the same way. */
+function OwnedBadge({ entry, count }: { entry: OwnershipEntry | undefined; count: number }) {
   if (!entry) return null;
-  const covered = Math.min(entry.owned, entry.needed);
+  const covered = Math.min(entry.owned, count);
   return (
     <span
       className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${
-        entry.missing === 0
+        covered === count
           ? "bg-green-50 text-green-700 dark:bg-green-950/50 dark:text-green-400"
           : "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400"
       }`}
       title={`You own ${entry.owned} in your collections, in any printing`}
     >
-      own {covered} of {entry.needed}
+      own {covered} of {count}
     </span>
   );
 }
@@ -201,7 +202,7 @@ function ArtTile({ row, label, owned, editable, moveTargets, format, handlers }:
         </div>
         {view.typeLine && <p className={`truncate text-xs ${mutedText}`}>{view.typeLine}</p>}
         <div className="flex items-center justify-between gap-2">
-          <OwnedBadge entry={owned} />
+          <OwnedBadge entry={owned} count={row.count} />
           <span className="ml-auto">
             <Price row={row} label={label} />
           </span>
@@ -248,7 +249,7 @@ function ListRow({ row, label, owned, editable, moveTargets, format, handlers }:
         )}
         <span className="ml-auto flex shrink-0 items-center gap-2">
           <Price row={row} label={label} />
-          <OwnedBadge entry={owned} />
+          <OwnedBadge entry={owned} count={row.count} />
         </span>
       </div>
       {editable && (

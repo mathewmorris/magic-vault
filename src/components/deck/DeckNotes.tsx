@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { textInput } from "~/components/collection/ui";
 import { mutedText, primaryAction, secondaryAction } from "~/components/home/styles";
 
@@ -22,10 +22,13 @@ export default function DeckNotes({ notes, editable = true, onSave }: DeckNotesP
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // On a phone a tap blurs the textarea and clicks Save in the same moment,
+  // before `saving` re-renders, so this ref stops a second save going out.
+  const inFlight = useRef(false);
   const saved = notes ?? "";
 
   async function save() {
-    if (draft === null || saving) return;
+    if (draft === null || inFlight.current) return;
     if (draft.trim() === saved.trim()) {
       setDraft(null);
       setError(null);
@@ -35,6 +38,7 @@ export default function DeckNotes({ notes, editable = true, onSave }: DeckNotesP
       setError(`Notes can be at most ${MAX_DECK_NOTES_LENGTH} characters`);
       return;
     }
+    inFlight.current = true;
     setSaving(true);
     try {
       await onSave(draft);
@@ -43,6 +47,7 @@ export default function DeckNotes({ notes, editable = true, onSave }: DeckNotesP
     } catch {
       setError("Couldn't save your notes. Try again.");
     } finally {
+      inFlight.current = false;
       setSaving(false);
     }
   }

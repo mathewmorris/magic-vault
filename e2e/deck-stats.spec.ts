@@ -64,7 +64,7 @@ test("the deck page shows deck stats", async ({ page }) => {
     const stats = page.getByRole("region", { name: "Deck stats" });
     await expect(stats).toBeVisible();
     await expect(stats.getByText("Value", { exact: true })).toBeVisible();
-    await expect(stats.getByText("Cards", { exact: true }).locator("..")).toContainText("9");
+    await expect(stats.getByText("Cards", { exact: true }).locator("..").filter({ hasText: "sideboard" })).toContainText("9");
     // Four Bolts and a Sol Ring at 1, two Counterspells at 2; Command Tower is a land.
     await expect(stats.getByRole("img", { name: /^Mana curve\. .*1 mana: 5/ })).toBeVisible();
     // Nine cards is far from a legal Modern deck, so the problems show.

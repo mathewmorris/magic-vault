@@ -40,6 +40,25 @@ describe("computeOwnership", () => {
     ]);
   });
 
+  test("sideboard copies get an entry but don't add to what the deck needs", () => {
+    const result = computeOwnership(
+      [
+        { cardId: "bolt", count: 4, board: "main" },
+        { cardId: "bolt", count: 2, board: "side" },
+        { cardId: "smash", count: 3, board: "side" },
+      ],
+      [deckCard("bolt", "Lightning Bolt", "bolt-o"), deckCard("smash", "Smash to Smithereens", "smash-o")],
+      [{ cardId: "smash", count: 1 }],
+      [{ id: "smash", oracle_id: "smash-o" }],
+    );
+
+    expect(result.cards).toStrictEqual([
+      { key: "oracle:bolt-o", name: "Lightning Bolt", cardIds: ["bolt"], needed: 4, owned: 0, missing: 4 },
+      { key: "oracle:smash-o", name: "Smash to Smithereens", cardIds: ["smash"], needed: 0, owned: 1, missing: 0 },
+    ]);
+    expect(result.totals).toStrictEqual({ needed: 4, owned: 0, missing: 4 });
+  });
+
   test("owning more than needed covers the card but doesn't inflate the total", () => {
     const result = computeOwnership(
       [
