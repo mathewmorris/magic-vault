@@ -8,7 +8,9 @@ import {
   LEGALITY_LABELS,
   cardImages,
   formatRarity,
+  formatRulingDate,
   legalityRows,
+  rulingSourceLabel,
   readCardFaces,
   smallImage,
   type Legality,
@@ -94,45 +96,84 @@ function LegalityGrid({ legalities }: { legalities: unknown }) {
   );
 }
 
-/** Rulings are fetched from Scryfall only once someone opens this section. */
-function Rulings({ id }: { id: string }) {
-  const [opened, setOpened] = useState(false);
-  const rulings = api.card.rulings.useQuery(
-    { id },
-    { enabled: opened, staleTime: Infinity, retry: false },
-  );
+export type CardRuling = RouterOutputs["card"]["rulings"][number];
+
+/** How many rulings show before "Show all". */
+export const RULINGS_SHOWN = 5;
+
+function RulingList({ rulings }: { rulings: CardRuling[] }) {
+  const [showAll, setShowAll] = useState(false);
+  const shown = showAll ? rulings : rulings.slice(0, RULINGS_SHOWN);
 
   return (
-    <details
-      className="rounded-lg border border-gray-700 p-4"
-      onToggle={(event) => {
-        if (event.currentTarget.open) setOpened(true);
-      }}
-    >
-      <summary className="cursor-pointer text-lg font-semibold">Rulings</summary>
-      <div className="mt-3">
-        {rulings.isError ? (
-          <p className="text-gray-400">Couldn&apos;t load rulings right now.</p>
-        ) : !rulings.data ? (
-          <p className="text-gray-400">Loading rulings...</p>
-        ) : rulings.data.length === 0 ? (
-          <p className="text-gray-400">No rulings to show for this card.</p>
-        ) : (
-          <ul className="flex flex-col gap-3">
-            {rulings.data.map((ruling, index) => (
-              <li key={index} className="flex flex-col gap-1">
-                <p>
-                  <SymbolText segments={splitSymbols(ruling.comment)} />
-                </p>
-                <p className="text-xs text-gray-400">
-                  {ruling.published_at} ({ruling.source === "wotc" ? "Wizards of the Coast" : "Scryfall"})
-                </p>
-              </li>
-            ))}
-          </ul>
+    <>
+      <ul className="flex flex-col divide-y divide-gray-800">
+        {shown.map((ruling, index) => (
+          <li key={index} className="flex flex-col gap-1 py-3 first:pt-0">
+            <p>
+              <SymbolText segments={splitSymbols(ruling.comment)} />
+            </p>
+            <p className="text-xs text-gray-400">
+              {formatRulingDate(ruling.published_at)} · {rulingSourceLabel(ruling.source)}
+            </p>
+          </li>
+        ))}
+      </ul>
+      {rulings.length > RULINGS_SHOWN && (
+        <button
+          type="button"
+          className="self-start text-sm font-semibold text-pink-300 underline"
+          aria-expanded={showAll}
+          onClick={() => setShowAll((current) => !current)}
+        >
+          {showAll ? "Show fewer rulings" : `Show all ${rulings.length} rulings`}
+        </button>
+      )}
+    </>
+  );
+}
+
+/**
+ * The card's rulings. The server passes them in when the synced CardRuling
+ * table has the answer (initial is then an array, maybe empty); otherwise
+ * (initial null) they're fetched here, which asks Scryfall.
+ */
+function Rulings({ id, initial }: { id: string; initial: CardRuling[] | null }) {
+  const query = api.card.rulings.useQuery(
+    { id },
+    { enabled: initial === null, staleTime: Infinity, retry: false },
+  );
+  const rulings = initial ?? query.data;
+
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="rulings-heading" aria-busy={!rulings && !query.isError}>
+      <h2 id="rulings-heading" className="text-lg font-semibold">
+        Rulings
+        {rulings && rulings.length > 0 && (
+          <span className="ml-2 text-sm font-normal text-gray-400">{rulings.length}</span>
         )}
-      </div>
-    </details>
+      </h2>
+      {rulings ? (
+        rulings.length === 0 ? (
+          <p className="text-gray-400">No rulings for this card.</p>
+        ) : (
+          <RulingList rulings={rulings} />
+        )
+      ) : query.isError ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-gray-400">Couldn&apos;t load rulings right now.</p>
+          <button
+            type="button"
+            className="text-sm font-semibold text-pink-300 underline"
+            onClick={() => void query.refetch()}
+          >
+            Try again
+          </button>
+        </div>
+      ) : (
+        <p className="text-gray-400">Loading rulings...</p>
+      )}
+    </section>
   );
 }
 
@@ -196,7 +237,14 @@ function Printings({ card }: { card: CardDetailData }) {
   );
 }
 
-export default function CardDetail({ card }: { card: CardDetailData }) {
+export default function CardDetail({
+  card,
+  rulings = null,
+}: {
+  card: CardDetailData;
+  /** From the server when the synced table has them; null to fetch them here. */
+  rulings?: CardRuling[] | null;
+}) {
   const images = cardImages(card);
   const faces = readCardFaces(card.card_faces);
   const [side, setSide] = useState(0);
@@ -266,7 +314,7 @@ export default function CardDetail({ card }: { card: CardDetailData }) {
 
         <BuyLinks links={card.buyLinks} cardName={card.name} />
         <LegalityGrid legalities={card.legalities} />
-        <Rulings id={card.id} />
+        <Rulings id={card.id} initial={rulings} />
         <Printings card={card} />
       </div>
     </div>

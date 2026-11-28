@@ -1,15 +1,16 @@
 // Seeds the e2e database with a few cards for e2e/link-preview.spec.ts:
 // a normal card and a double-faced card (no top-level image, long name).
-// Used by the "Link previews" CI job.
+// Used by the "Link previews" CI job. Pass card ids to seed those instead
+// (the "Rulings" CI job does).
 //
-//   node e2e/link-preview/seed-cards.mjs
+//   node e2e/link-preview/seed-cards.mjs [card id ...]
 
 import { PrismaClient } from "@prisma/client";
 
 const headers = { "User-Agent": "magic-vault-ci/1.0", Accept: "application/json" };
 
 // Exact printings; e2e/link-preview.spec.ts links to the same ids.
-const IDS = [
+const DEFAULT_IDS = [
   // Goblin Grenade, Jumpstart 2022 (the card that started this).
   "c5dacb5a-68d7-4eb0-b3ba-b1b96a100d3c",
   // Delver of Secrets // Insectile Aberration, Innistrad Remastered.
@@ -44,6 +45,8 @@ const toRow = (card) => ({
   legalities: card.legalities ?? undefined,
   finishes: card.finishes ?? undefined,
 });
+
+const IDS = process.argv.length > 2 ? process.argv.slice(2) : DEFAULT_IDS;
 
 const cards = [];
 for (const id of IDS) {

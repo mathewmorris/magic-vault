@@ -7,6 +7,7 @@ import { appRouter } from "~/server/api/root";
 import { createInnerTRPCContext } from "~/server/api/trpc";
 import { prisma } from "~/server/db";
 import { cardDescription } from "~/server/linkPreview/cardDescription";
+import { rulingOracleIds, rulingsFromDb } from "~/server/rulings/cardRulings";
 
 type CardPageProps = { params: Promise<{ id: string }> };
 
@@ -54,6 +55,13 @@ export default async function CardPage({ params }: CardPageProps) {
   const card = await getCard(id);
   if (!card) notFound();
 
-  // Keyed so moving to another printing starts fresh (front face, rulings closed).
-  return <CardDetail key={card.id} card={card} />;
+  // Rulings render with the page when the synced table has them. Before the
+  // first sync (or if this read fails) the page fetches them from Scryfall.
+  const rulings = await rulingsFromDb(prisma, rulingOracleIds(card)).catch((err: unknown) => {
+    console.error("Reading rulings failed", err);
+    return null;
+  });
+
+  // Keyed so moving to another printing starts fresh (front face, rulings list).
+  return <CardDetail key={card.id} card={card} rulings={rulings} />;
 }

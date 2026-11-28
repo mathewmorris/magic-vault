@@ -150,20 +150,47 @@ describe("card procedures", () => {
 
   describe("rulings", () => {
     const id = "bd8fa327-dd41-4737-8f19-2cf5eb1f7cdd";
+    const oracleId = "f97e405d-4c24-4d4d-9e19-e349c073113c";
     const rulings = [{ source: "wotc", published_at: "2004-10-04", comment: "A ruling." }];
 
     beforeEach(() => {
       fallbackEnabled.mockReturnValue(true);
+      // By default the card is known but rulings were never synced.
+      prismaMock.card.findUnique.mockResolvedValue({ oracle_id: oracleId, card_faces: null } as never);
+      prismaMock.cardRuling.findMany.mockResolvedValue([]);
+      prismaMock.syncState.findUnique.mockResolvedValue(null);
     });
 
-    test("returns Scryfall's rulings for a valid id", async () => {
+    test("returns the synced rulings without calling Scryfall", async () => {
+      prismaMock.cardRuling.findMany.mockResolvedValue([{ oracle_id: oracleId, rulings }] as never);
+
+      await expect(callerWithoutSession().card.rulings({ id })).resolves.toStrictEqual(rulings);
+      expect(getRulings).not.toHaveBeenCalled();
+    });
+
+    test("returns [] without calling Scryfall once synced and the card has none", async () => {
+      prismaMock.syncState.findUnique.mockResolvedValue({ name: "rulings" } as never);
+
+      await expect(callerWithoutSession().card.rulings({ id })).resolves.toStrictEqual([]);
+      expect(getRulings).not.toHaveBeenCalled();
+    });
+
+    test("asks Scryfall before the first sync", async () => {
       getRulings.mockResolvedValue({ status: "ok", rulings });
 
       await expect(callerWithoutSession().card.rulings({ id })).resolves.toStrictEqual(rulings);
       expect(getRulings).toHaveBeenCalledWith(id);
     });
 
+    test("asks Scryfall for a card that isn't in the table", async () => {
+      prismaMock.card.findUnique.mockResolvedValue(null);
+      getRulings.mockResolvedValue({ status: "ok", rulings });
+
+      await expect(callerWithoutSession().card.rulings({ id })).resolves.toStrictEqual(rulings);
+    });
+
     test("returns [] without calling Scryfall for an id that isn't a UUID", async () => {
+      prismaMock.card.findUnique.mockResolvedValue(null);
       await expect(callerWithoutSession().card.rulings({ id: "../search" })).resolves.toStrictEqual([]);
       expect(getRulings).not.toHaveBeenCalled();
     });
@@ -175,22 +202,29 @@ describe("card procedures", () => {
       expect(getRulings).not.toHaveBeenCalled();
     });
 
-    test.each([
-      [{ status: "rate_limited" as const }],
-      [{ status: "skipped" as const, reason: "not a Scryfall card id" }],
-      [{ status: "error" as const, message: "Scryfall returned 503" }],
-    ])("returns [] when Scryfall answers %j", async (outcome) => {
-      jest.spyOn(console, "warn").mockImplementation(() => undefined);
-      getRulings.mockResolvedValue(outcome);
+    test("returns [] when Scryfall skips the id", async () => {
+      getRulings.mockResolvedValue({ status: "skipped", reason: "not a Scryfall card id" });
 
       await expect(callerWithoutSession().card.rulings({ id })).resolves.toStrictEqual([]);
     });
 
-    test("returns [] when the client throws", async () => {
+    test.each([
+      [{ status: "rate_limited" as const }, "TOO_MANY_REQUESTS"],
+      [{ status: "error" as const, message: "Scryfall returned 503" }, "INTERNAL_SERVER_ERROR"],
+    ])("fails rather than saying there are none when Scryfall answers %j", async (outcome, code) => {
+      jest.spyOn(console, "warn").mockImplementation(() => undefined);
+      getRulings.mockResolvedValue(outcome);
+
+      await expect(callerWithoutSession().card.rulings({ id })).rejects.toMatchObject({ code });
+    });
+
+    test("fails when the client throws", async () => {
       jest.spyOn(console, "error").mockImplementation(() => undefined);
       getRulings.mockRejectedValue(new Error("boom"));
 
-      await expect(callerWithoutSession().card.rulings({ id })).resolves.toStrictEqual([]);
+      await expect(callerWithoutSession().card.rulings({ id })).rejects.toMatchObject({
+        code: "INTERNAL_SERVER_ERROR",
+      });
     });
   });
 
