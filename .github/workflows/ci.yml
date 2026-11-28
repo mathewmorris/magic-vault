@@ -212,10 +212,10 @@ jobs:
           ffmpeg -loglevel error -loop 1 -i e2e-out/card.png \
             -vf "scale=-2:600,boxblur=4:1:enable='lt(mod(t\,1.2)\,0.6)',pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=0x2a2a2a,format=yuv420p" \
             -t 4.8 -r 15 e2e-out/card-refocus.y4m
-          # An older card (no set code on it), filling more of the frame like a
-          # phone held close, so its bottom line is readable.
+          # An older card (no set code on it), from a 1080p camera held close
+          # like a phone, so its tiny copyright line has real pixels to read.
           ffmpeg -loglevel error -loop 1 -i e2e-out/old-card.png \
-            -vf "scale=-2:700,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=0x2a2a2a,format=yuv420p" \
+            -vf "scale=-2:1040,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=0x2a2a2a,format=yuv420p" \
             -t 4 -r 15 e2e-out/old-card.y4m
 
       - name: Build

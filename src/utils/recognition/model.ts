@@ -85,3 +85,10 @@ export const POSE_MODEL: PoseModelSpec | null = (() => {
  */
 export const CARD_WIDTH = 488;
 export const CARD_HEIGHT = 680;
+
+/**
+ * The text reader gets the card warped TEXT_SCALE times bigger than this
+ * (CardCapture.text), since the copyright line on an older card is only a
+ * few pixels tall at 680.
+ */
+export const TEXT_SCALE = 2;

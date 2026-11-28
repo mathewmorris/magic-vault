@@ -109,7 +109,60 @@ export type CardOcr = {
   terminate(): Promise<void>;
 };
 
-function cropForOcr(source: HTMLCanvasElement, plan: CropPlan): HTMLCanvasElement {
+/**
+ * Otsu's threshold for 0-255 grey levels: the cut that best splits them into
+ * two groups (text and background).
+ */
+export function otsuThreshold(grey: ArrayLike<number>): number {
+  const histogram = new Array<number>(256).fill(0);
+  for (const value of Array.from(grey)) histogram[Math.max(0, Math.min(255, Math.round(value)))]!++;
+  const total = grey.length;
+  let sumAll = 0;
+  for (let v = 0; v < 256; v++) sumAll += v * histogram[v]!;
+  let below = 0;
+  let sumBelow = 0;
+  let best = 0;
+  let threshold = 127;
+  for (let v = 0; v < 256; v++) {
+    below += histogram[v]!;
+    if (below === 0) continue;
+    const above = total - below;
+    if (above === 0) break;
+    sumBelow += v * histogram[v]!;
+    const meanBelow = sumBelow / below;
+    const meanAbove = (sumAll - sumBelow) / above;
+    const between = below * above * (meanBelow - meanAbove) ** 2;
+    if (between > best) {
+      best = between;
+      threshold = v;
+    }
+  }
+  return threshold;
+}
+
+/**
+ * Black where the RGBA pixel is darker than the Otsu cut, white elsewhere.
+ * Card text is near black; a textured or coloured frame behind it (the red
+ * stone of an older card) lands on the white side, so the reader sees only
+ * the letters.
+ */
+export function binarizeRgba(pixels: Uint8ClampedArray): void {
+  const grey = new Uint8Array(pixels.length / 4);
+  for (let i = 0; i < grey.length; i++) {
+    grey[i] = Math.round(0.299 * pixels[i * 4]! + 0.587 * pixels[i * 4 + 1]! + 0.114 * pixels[i * 4 + 2]!);
+  }
+  const cut = otsuThreshold(grey);
+  for (let i = 0; i < grey.length; i++) {
+    const value = grey[i]! <= cut ? 0 : 255;
+    pixels[i * 4] = pixels[i * 4 + 1] = pixels[i * 4 + 2] = value;
+    pixels[i * 4 + 3] = 255;
+  }
+}
+
+/** Below this Tesseract confidence (0-100) a name read is tried again on black-and-white text. */
+export const TITLE_RETRY_CONFIDENCE = 70;
+
+function cropForOcr(source: HTMLCanvasElement, plan: CropPlan, blackAndWhite = false): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = plan.width;
   canvas.height = plan.height;
@@ -119,6 +172,12 @@ function cropForOcr(source: HTMLCanvasElement, plan: CropPlan): HTMLCanvasElemen
   ctx.filter = "grayscale(1) contrast(1.4)";
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(source, plan.sx, plan.sy, plan.sw, plan.sh, 0, 0, plan.width, plan.height);
+  if (blackAndWhite) {
+    ctx.filter = "none";
+    const image = ctx.getImageData(0, 0, plan.width, plan.height);
+    binarizeRgba(image.data);
+    ctx.putImageData(image, 0, 0);
+  }
   return canvas;
 }
 
@@ -152,6 +211,11 @@ export async function createCardOcr(onProgress?: (progress: number) => void): Pr
     const { data } = await worker.recognize(canvas);
     return data.text;
   };
+  const recognizeScored = async (canvas: HTMLCanvasElement, mode: (typeof PSM)[keyof typeof PSM]) => {
+    await worker.setParameters({ tessedit_pageseg_mode: mode, tessedit_char_whitelist: "" });
+    const { data } = await worker.recognize(canvas);
+    return { text: data.text, confidence: data.confidence };
+  };
 
   return {
     read: (card, loose) =>
@@ -159,16 +223,23 @@ export async function createCardOcr(onProgress?: (progress: number) => void): Pr
         const source = rgbaToCanvas(card);
         const plan = (region: CardRegion) => planCrop(region, card.width, card.height);
 
-        let rawTitle = await recognize(cropForOcr(source, plan(CARD_REGIONS.title)), PSM.SINGLE_LINE, "");
-        // Nothing name-like on a modern title bar: maybe it's an old frame.
-        if (!extractCardName(rawTitle)) {
-          const oldFrame = await recognize(
-            cropForOcr(source, plan(CARD_REGIONS.titleOldFrame)),
-            PSM.SINGLE_LINE,
-            "",
-          );
-          if (extractCardName(oldFrame)) rawTitle = oldFrame;
-        }
+        // The name: each title band in colour first, then in black and white
+        // when that read was missing or unsure. The surest name-like read wins.
+        let title = { text: "", confidence: -1 };
+        let firstRaw: string | null = null;
+        const tryTitle = async (region: CardRegion, blackAndWhite: boolean) => {
+          const read = await recognizeScored(cropForOcr(source, plan(region), blackAndWhite), PSM.SINGLE_LINE);
+          firstRaw ??= read.text;
+          if (extractCardName(read.text) && read.confidence > title.confidence) title = read;
+        };
+        const sure = () => title.confidence >= TITLE_RETRY_CONFIDENCE;
+        await tryTitle(CARD_REGIONS.title, false);
+        if (!sure()) await tryTitle(CARD_REGIONS.title, true);
+        // Nothing sure on a modern title bar: maybe it's an old frame.
+        if (!sure()) await tryTitle(CARD_REGIONS.titleOldFrame, false);
+        if (!sure()) await tryTitle(CARD_REGIONS.titleOldFrame, true);
+        // Keep the first raw read for the debug view when nothing looked like a name.
+        let rawTitle = title.confidence >= 0 ? title.text : (firstRaw ?? "");
         let rawCollector = await recognize(
           cropForOcr(source, plan(CARD_REGIONS.collector)),
           PSM.SINGLE_BLOCK,
@@ -206,6 +277,11 @@ export async function createCardOcr(onProgress?: (progress: number) => void): Pr
         let rawBottom: string | undefined;
         if (!interpretOcr(rawTitle, rawCollector).collector?.setCode) {
           rawBottom = await recognize(cropForOcr(source, plan(CARD_REGIONS.bottomLine)), PSM.SINGLE_LINE, "");
+          // The copyright line is tiny: try it in black and white if nothing was read.
+          if (isEmptyBottomLine(parseBottomLine(rawBottom))) {
+            const bw = await recognize(cropForOcr(source, plan(CARD_REGIONS.bottomLine), true), PSM.SINGLE_LINE, "");
+            if (!isEmptyBottomLine(parseBottomLine(bw))) rawBottom = bw;
+          }
         }
         return interpretOcr(rawTitle, rawCollector, rawBottom);
       }),

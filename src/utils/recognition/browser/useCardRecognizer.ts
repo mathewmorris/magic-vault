@@ -200,9 +200,10 @@ export function useCardRecognizer() {
         {
           embedBurst: (cards) => embedBurst(engine.embedder, cards),
           embed: (card) => engine.embedder.embed(card),
-          ocr: (card, orientation) =>
+          // The text reader gets the larger warp, so small print stays legible.
+          ocr: (_card, orientation) =>
             ocr
-              ? ocr.read(card, rotateImage(capture.loose, orientation)).catch((error: unknown) => {
+              ? ocr.read(rotateImage(capture.text, orientation), rotateImage(capture.loose, orientation)).catch((error: unknown) => {
                   console.error("OCR failed for this card", error);
                   return null;
                 })

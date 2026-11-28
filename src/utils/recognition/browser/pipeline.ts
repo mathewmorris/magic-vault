@@ -2,7 +2,7 @@
  * A burst of camera frames -> flattened card crops, ready to embed and OCR.
  */
 
-import { CARD_HEIGHT, CARD_WIDTH } from "../model";
+import { CARD_HEIGHT, CARD_WIDTH, TEXT_SCALE } from "../model";
 import type { RgbaImage } from "../preprocess";
 import { isPlausibleCardQuad, quadStability, scaleQuad, sharpness, warpQuad } from "../geometry";
 import { guideDetection, type CardDetector, type Detection } from "./detector";
@@ -20,6 +20,12 @@ export type CardCapture = {
   loose: RgbaImage;
   /** The camera frame `best` came from. */
   frame: RgbaImage;
+  /**
+   * The sharpest frame warped again at TEXT_SCALE times the size, for the
+   * text reader: the copyright line on an older card is about 1% of its
+   * height, a few pixels in `best`, so it's read from this instead.
+   */
+  text: RgbaImage;
 };
 
 /** How much bigger the quad is for `CardCapture.loose`: 15% more on every side. */
@@ -80,5 +86,18 @@ export async function captureCard(
     Math.round(CARD_WIDTH * LOOSE_SCALE),
     Math.round(CARD_HEIGHT * LOOSE_SCALE),
   );
-  return { detection: best.detection, cards: consistent.map((w) => w.card), best: best.card, loose, frame: best.frame };
+  const text = warpQuad(
+    best.frame,
+    best.detection.quad,
+    Math.round(CARD_WIDTH * TEXT_SCALE),
+    Math.round(CARD_HEIGHT * TEXT_SCALE),
+  );
+  return {
+    detection: best.detection,
+    cards: consistent.map((w) => w.card),
+    best: best.card,
+    loose,
+    frame: best.frame,
+    text,
+  };
 }

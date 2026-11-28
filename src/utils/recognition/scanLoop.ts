@@ -9,7 +9,7 @@
 
 import { CONFIDENT_SIMILARITY, type RecognitionCandidate, type RecognitionResult } from "./fuse";
 import type { Quad } from "./geometry";
-import { CARD_HEIGHT } from "./model";
+import { CARD_HEIGHT, TEXT_SCALE } from "./model";
 
 /**
  * Auto add threshold. A scan adds its top match to the collection by itself
@@ -51,11 +51,11 @@ export function bestOf<T extends { result: RecognitionResult | null }>(a: T | nu
 
 /**
  * Longest side capture frames are scaled to when no card is in view (the
- * Scan now fallback) or the card is small in the frame. About what a 720p
- * camera gives; a card filling half the frame is then about 640 px tall,
- * which the warp only has to stretch a little to CARD_HEIGHT.
+ * Scan now fallback) or the card is small in the frame. What a 1080p camera
+ * gives: the text reader wants every pixel of the card it can get (see
+ * TEXT_SCALE), and only the sharpest few frames of a burst are held.
  */
-export const CAPTURE_MAX_SIDE = 1280;
+export const CAPTURE_MAX_SIDE = 1920;
 
 /**
  * Never go below this: the corner model looks at a 640x640 input, so a
@@ -79,15 +79,13 @@ function distance(a: { x: number; y: number }, b: { x: number; y: number }) {
  * The longest side to scale a capture frame to, given where the card was in
  * the last live frame (in that frame's pixels).
  *
- * Everything the models see comes from the card warped to 488x680: the
- * embedder squashes that to 320x448, and OCR reads the title and collector
- * line off it (upscaling those strips 2 to 3 times). Frame pixels past what
- * puts the card at about CARD_HEIGHT * CAPTURE_CARD_HEADROOM tall add
- * nothing to the warp, and since the warp doesn't filter when it shrinks,
- * a much bigger card actually reads worse. So a card held close is captured
- * from a smaller frame, and a small card keeps the full CAPTURE_MAX_SIDE.
- * The collector line's tiny print never gets fewer pixels than the warp
- * keeps anyway.
+ * The embedder sees the card warped to 488x680; the text reader sees it
+ * warped TEXT_SCALE times bigger, so small print keeps its pixels. Frame
+ * pixels past what puts the card at about CARD_HEIGHT * TEXT_SCALE *
+ * CAPTURE_CARD_HEADROOM tall add nothing to that, and since the warp doesn't
+ * filter when it shrinks, a much bigger card actually reads worse. So a card
+ * held close is captured from a smaller frame, and a small card keeps the
+ * full CAPTURE_MAX_SIDE.
  */
 export function captureMaxSide(quad: Quad | null, frameWidth: number, frameHeight: number): number {
   const longSide = Math.max(frameWidth, frameHeight);
@@ -97,6 +95,6 @@ export function captureMaxSide(quad: Quad | null, frameWidth: number, frameHeigh
   const down = (distance(tl, bl) + distance(tr, br)) / 2;
   const cardLong = Math.max(across, down);
   if (!(cardLong > 0)) return CAPTURE_MAX_SIDE;
-  const wanted = Math.ceil((longSide * CARD_HEIGHT * CAPTURE_CARD_HEADROOM) / cardLong);
+  const wanted = Math.ceil((longSide * CARD_HEIGHT * TEXT_SCALE * CAPTURE_CARD_HEADROOM) / cardLong);
   return Math.min(CAPTURE_MAX_SIDE, Math.max(CAPTURE_MIN_SIDE, wanted));
 }

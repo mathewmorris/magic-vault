@@ -30,6 +30,13 @@ focus on the card's middle. iPhones don't let a web page do that.
 
 Those numbers are `DEFAULT_FOCUS` in `src/utils/recognition/focus.ts`.
 
+The text is read from its own, bigger copy of the card (twice the size the
+picture model sees, `TEXT_SCALE` in `model.ts`), taken from the full 1080p
+frame, because the copyright line on an older card is only a few pixels tall
+otherwise. When the name read is unsure (Tesseract under 70% sure), or the
+bottom line reads as nothing, it tries again in pure black and white, which
+drops textured or coloured frames behind the letters.
+
 ## The cues
 
 Each cue gives every candidate two numbers:

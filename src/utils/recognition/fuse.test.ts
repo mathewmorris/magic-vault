@@ -866,6 +866,35 @@ describe("cards with no set code (before 2015), no card pictures indexed", () =>
   });
 });
 
+describe("set and number found the printing, other printings of the name read too", () => {
+  const boltClb = card("bolt-clb", "Lightning Bolt", "clb", "187");
+  const others = [card("bolt-clb-401", "Lightning Bolt", "clb", "401"), card("bolt-fdc", "Lightning Bolt", "fdc", "163")];
+
+  test("the other printings stay out, so the one the card names keeps its lead", () => {
+    const result = rankRecognition({
+      matches: [],
+      printing: boltClb,
+      named: [boltClb, ...others],
+      ocrName: "Lightning Bolt",
+      collector: collector("clb", "187"),
+    });
+    expect(result.candidates.map((c) => c.card.id)).toEqual(["bolt-clb"]);
+    expect(result.confident).toBe(true);
+  });
+
+  test("with no set read, every printing of the name is still listed", () => {
+    const result = rankRecognition({
+      matches: [],
+      printing: null,
+      named: [boltClb, ...others],
+      ocrName: "Lightning Bolt",
+      collector: null,
+    });
+    expect(result.candidates).toHaveLength(3);
+    expect(result.confident).toBe(false);
+  });
+});
+
 describe("changing knobs for a session (the tuning panel)", () => {
   const released = (date: string) => ({ released_at: date }) as Partial<ScanCard>;
   const named = [

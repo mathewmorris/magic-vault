@@ -432,8 +432,8 @@ describe("AiScanner", () => {
     const sizes = mockGrab.mock.calls.map((call) => call[0]);
     expect(sizes).toContain(640);
     // The card is 280 px tall in a 640 px wide frame: small, so full size.
-    expect(sizes).toContain(1280);
-    expect(mockCanvasToRgba).toHaveBeenCalledWith(mockCanvas, 1280);
+    expect(sizes).toContain(1920);
+    expect(mockCanvasToRgba).toHaveBeenCalledWith(mockCanvas, 1920);
   });
 
   test("the same card sitting there, or nudged, is never added twice", async () => {

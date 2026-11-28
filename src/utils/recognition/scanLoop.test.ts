@@ -62,21 +62,21 @@ describe("captureMaxSide", () => {
   test("keeps the full size while the card is small in the frame", () => {
     // Card 600 px tall in a 1280 px tall portrait frame: it needs every pixel.
     expect(captureMaxSide(rect(150, 300, 430, 600), 720, 1280)).toBe(CAPTURE_MAX_SIDE);
-    // Card 1000 px tall in a 1920 px tall frame: 1920 * 850 / 1000 is over the cap.
+    // Card 1000 px tall in a 1920 px tall frame: 1920 * 1700 / 1000 is over the cap.
     expect(captureMaxSide(rect(200, 400, 714, 1000), 1080, 1920)).toBe(CAPTURE_MAX_SIDE);
   });
 
   test("shrinks the frame when the card fills most of it", () => {
-    // Card 1000 px tall in a 1280 px tall frame: 1280 * 850 / 1000.
-    expect(captureMaxSide(rect(0, 100, 714, 1000), 720, 1280)).toBe(1088);
+    // Card 1800 px tall in a 1920 px tall frame: 1920 * 1700 / 1800 (680 x 2 for the text, x 1.25).
+    expect(captureMaxSide(rect(0, 60, 1286, 1800), 1080, 1920)).toBe(1814);
   });
 
   test("never drops below what the corner model reads", () => {
     // Corners past the frame's edges (the card is closer than the frame).
-    expect(captureMaxSide(rect(-600, -800, 2000, 2800), 720, 1280)).toBe(CAPTURE_MIN_SIDE);
+    expect(captureMaxSide(rect(-1400, -2000, 3600, 5200), 720, 1280)).toBe(CAPTURE_MIN_SIDE);
   });
 
   test("uses the card's long side whichever way it's turned", () => {
-    expect(captureMaxSide(rect(100, 0, 1000, 714), 1280, 720)).toBe(1088);
+    expect(captureMaxSide(rect(60, 0, 1800, 1286), 1920, 1080)).toBe(1814);
   });
 });

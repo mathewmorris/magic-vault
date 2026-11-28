@@ -502,7 +502,11 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
   // Printings found by the name read only join when the name really is theirs
   // (the server's lookup is fuzzy). This is how cards with no set code on the
   // collector line, most from before 2015, are found without card pictures.
-  if (ocrName !== null) {
+  // When the set and number already named a printing that the name agrees
+  // with, the other printings stay out: they'd only crowd the lead of the
+  // one the card itself says it is.
+  const printingJoined = printing !== null && byId.get(printing.id)?.foundBy === "printing";
+  if (ocrName !== null && !printingJoined) {
     for (const card of input.named ?? []) {
       if (byId.has(card.id)) continue;
       let bestFace: number | null = null;
