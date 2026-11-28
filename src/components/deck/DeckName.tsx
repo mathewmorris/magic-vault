@@ -1,7 +1,8 @@
 "use client";
 
 import { type FormEvent, type KeyboardEvent, useState } from "react";
-import Button from "~/components/Button";
+import { selectInput, textInput } from "~/components/collection/ui";
+import { mutedText, primaryAction, secondaryAction } from "~/components/home/styles";
 import { DECK_FORMATS, FORMAT_LABELS, isDeckFormat, type DeckFormat } from "~/utils/deck/checkDeck";
 
 export const MAX_DECK_NAME_LENGTH = 50;
@@ -25,10 +26,10 @@ type DeckFormatSelectProps = {
 
 export function DeckFormatSelect({ value, onChange, disabled }: DeckFormatSelectProps) {
   return (
-    <label className="flex items-center gap-2">
-      Format
+    <label className="flex items-center gap-2 text-sm">
+      <span className={mutedText}>Format</span>
       <select
-        className="rounded px-2 py-1 text-black"
+        className={selectInput}
         value={value}
         disabled={disabled}
         onChange={(e) => {
@@ -93,12 +94,18 @@ export default function DeckName({ name, onSave, editable = true }: DeckNameProp
 
   if (draft === null) {
     return (
-      <div className="flex items-center gap-4">
-        <h1 className="text-2xl">{name}</h1>
+      <div className="flex min-w-0 items-baseline gap-3">
+        <h1 className="truncate text-2xl font-bold tracking-tight" title={name}>
+          {name}
+        </h1>
         {editable && (
-          <Button type="button" onClick={() => setDraft(name)}>
+          <button
+            type="button"
+            className="shrink-0 text-xs font-semibold text-gray-500 underline hover:text-pink-600 dark:text-gray-400 dark:hover:text-pink-300"
+            onClick={() => setDraft(name)}
+          >
             Rename
-          </Button>
+          </button>
         )}
       </div>
     );
@@ -106,11 +113,11 @@ export default function DeckName({ name, onSave, editable = true }: DeckNameProp
 
   return (
     <form className="flex flex-col gap-2" onSubmit={(e) => void save(e)}>
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-2">
         <input
           aria-label="Deck name"
           aria-invalid={error != null}
-          className="flex-1 rounded px-2 py-1 text-black"
+          className={`${textInput} min-w-0 flex-1`}
           type="text"
           value={draft}
           autoFocus
@@ -121,15 +128,15 @@ export default function DeckName({ name, onSave, editable = true }: DeckNameProp
           }}
           onKeyDown={handleKeyDown}
         />
-        <Button type="submit" disabled={isSaving || error != null}>
+        <button type="submit" className={`${primaryAction} py-1.5`} disabled={isSaving || error != null}>
           {isSaving ? "Saving..." : "Save"}
-        </Button>
-        <Button type="button" onClick={cancel} disabled={isSaving}>
+        </button>
+        <button type="button" className={`${secondaryAction} py-1.5`} onClick={cancel} disabled={isSaving}>
           Cancel
-        </Button>
+        </button>
       </div>
       {error && (
-        <p role="alert" className="text-red-500">
+        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
           {error}
         </p>
       )}
