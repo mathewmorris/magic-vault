@@ -31,6 +31,10 @@ import {
   toTextExport,
 } from "~/utils/import/export";
 import { buyLinks } from "~/utils/buyLinks";
+import { isoDay } from "~/utils/price";
+
+/** How many days of value history a collection's chart reads, about a year. */
+export const VALUE_HISTORY_DAYS = 366;
 import {
   cardFinishes,
   collectionValue,
@@ -154,6 +158,23 @@ export const collectionRouter = createTRPCRouter({
 
     return values;
   }),
+
+  // A collection's value on each day the nightly price snapshot ran (see
+  // scryfall-data-broker/price_history.py), oldest first. Today's value isn't
+  // in here until tonight's run; the page adds it from the live total.
+  valueHistory: protectedProcedure
+    .meta({ description: "One collection's daily value snapshots, for its value chart." })
+    .input(z.object({ collectionId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      await verifyCollectionOwnership(ctx.prisma, ctx.session.user.id, input.collectionId)
+      const rows = await ctx.prisma.collectionValueSnapshot.findMany({
+        where: { collectionId: input.collectionId },
+        select: { day: true, totalCents: true, unpriced: true, cardCount: true },
+        orderBy: { day: "desc" },
+        take: VALUE_HISTORY_DAYS,
+      })
+      return rows.reverse().map(({ day, totalCents, unpriced, cardCount }) => ({ day: isoDay(day), totalCents, unpriced, cardCount }))
+    }),
 
   // What the collections list shows on each tile, keyed by collection id:
   // card count, distinct cards, foils, value, colors and a cover image (the

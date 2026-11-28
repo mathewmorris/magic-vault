@@ -13,6 +13,7 @@ import RecentlyAdded from "~/components/collection/RecentlyAdded";
 import { COLOR_SWATCH } from "~/components/collection/ui";
 import CollectionCards from "~/components/CollectionCards";
 import CollectionName from "~/components/CollectionName";
+import CollectionValueChart from "~/components/CollectionValueChart";
 import ExportMenu from "~/components/ExportMenu";
 import { mutedText, primaryAction, secondaryAction } from "~/components/home/styles";
 import ImportPanel, { type ImportSummary } from "~/components/ImportPanel";
@@ -398,8 +399,10 @@ export default function Page() {
               )
             ) : (
               <>
-                {/* A value-over-time chart goes in CollectionStats' chart slot once daily prices are kept. */}
-                <CollectionStats stats={stats} />
+                <CollectionStats
+                  stats={stats}
+                  chart={<CollectionValueChart collectionId={collection.id} totalCents={stats.totalCents} />}
+                />
                 <RecentlyAdded entries={recent} />
                 <section aria-label="Cards" className="flex flex-col gap-4">
                   <h2 className="sr-only">Cards</h2>

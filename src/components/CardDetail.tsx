@@ -16,10 +16,21 @@ import {
   type Legality,
 } from "~/utils/cardDetail";
 import { splitOracleText, splitSymbols } from "~/utils/manaSymbols";
+import { formatLongDay } from "~/utils/chart";
+import {
+  finishHistory,
+  finishLabel,
+  formatUsd,
+  printingPrices,
+  todayUtc,
+  withToday,
+  type FinishPrice,
+} from "~/utils/price";
 import { cardShareText } from "~/utils/share";
 import BuyLinks from "./BuyLinks";
 import Button from "./Button";
 import ManaSymbols, { SymbolText } from "./ManaSymbols";
+import PriceChart, { SERIES_COLORS, type ChartSeries } from "./PriceChart";
 import ShareButtons from "./share/ShareButtons";
 
 export type CardDetailData = RouterOutputs["card"]["byId"];
@@ -179,52 +190,132 @@ function Rulings({ id, initial }: { id: string; initial: CardRuling[] | null }) 
   );
 }
 
+/** "Non-foil $1.25 · Foil $4.00", or "No price" for each finish Scryfall has none for. */
+function FinishPriceList({ prices }: { prices: FinishPrice[] }) {
+  return (
+    <span className="flex flex-wrap justify-end gap-x-3 text-sm">
+      {prices.map(({ finish, cents }) => (
+        <span key={finish} className="whitespace-nowrap">
+          <span className="text-gray-500 dark:text-gray-400">{finishLabel(finish)}</span>{" "}
+          {cents === null ? <span className="text-gray-500">no price</span> : formatUsd(cents)}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** A day count note for a short history: under this many points, say when it started. */
+const SHORT_HISTORY = 14;
+
+/** This printing's market price for each finish, with its history when there is some. */
+function MarketPrice({ card }: { card: CardDetailData }) {
+  const prices = printingPrices(card.price?.prices, card.finishes);
+  const today = todayUtc();
+  const series: ChartSeries[] = prices
+    .map(({ finish, cents }, index) => ({
+      key: finish,
+      label: finishLabel(finish),
+      color: SERIES_COLORS[index % SERIES_COLORS.length]!,
+      points: withToday(finishHistory(card.priceHistory, finish), cents, today),
+    }))
+    .filter((s) => s.points.length > 0);
+  const first = card.priceHistory[0]?.day;
+  const days = new Set(series.flatMap((s) => s.points.map((p) => p.day))).size;
+
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="price-heading">
+      <h2 id="price-heading" className="text-lg font-semibold">
+        Market price
+      </h2>
+      <ul className="flex flex-wrap gap-3">
+        {prices.map(({ finish, cents }) => (
+          <li key={finish} className="flex min-w-28 flex-col rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-700">
+            <span className="text-sm text-gray-500 dark:text-gray-400">{finishLabel(finish)}</span>
+            <span className="text-xl font-semibold">{cents === null ? "No price" : formatUsd(cents)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-gray-500 dark:text-gray-400">TCGplayer market price, via Scryfall. Updated daily.</p>
+      {first && series.length > 0 && (
+        <PriceChart
+          title={`${card.name} price history`}
+          series={series}
+          step
+          note={days < SHORT_HISTORY ? `Price history started ${formatLongDay(first)}. A point gets added each day the price moves.` : undefined}
+        />
+      )}
+    </section>
+  );
+}
+
+function PrintingRow({
+  printing,
+  current = false,
+}: {
+  printing: CardDetailData["printings"][number] | CardDetailData;
+  current?: boolean;
+}) {
+  const thumb = smallImage(printing);
+  const details = [
+    printing.collector_number && `#${printing.collector_number}`,
+    formatRarity(printing.rarity),
+    printing.released_at?.slice(0, 4),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const body = (
+    <>
+      {thumb ? (
+        <Image src={thumb} width={36} height={50} alt="" className="rounded" />
+      ) : (
+        <span className="h-[50px] w-[36px] shrink-0 rounded bg-gray-200 dark:bg-gray-800" />
+      )}
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span>
+          {printing.set_name ?? printing.name}
+          {printing.set && <span className="ml-1 text-gray-500 dark:text-gray-400">({printing.set.toUpperCase()})</span>}
+          {current && (
+            <span className="ml-2 rounded bg-gray-200 px-1.5 py-0.5 text-xs font-semibold text-gray-800 dark:bg-gray-700 dark:text-gray-200">
+              This printing
+            </span>
+          )}
+        </span>
+        {details && <span className="text-sm text-gray-500 dark:text-gray-400">{details}</span>}
+      </span>
+      <FinishPriceList prices={printingPrices(printing.price?.prices, printing.finishes)} />
+    </>
+  );
+
+  return (
+    <li>
+      {current ? (
+        <div className="flex items-center gap-3 py-2" aria-current="page">
+          {body}
+        </div>
+      ) : (
+        <Link href={`/card/${printing.id}`} className="flex items-center gap-3 py-2 hover:text-pink-600 dark:hover:text-pink-300">
+          {body}
+        </Link>
+      )}
+    </li>
+  );
+}
+
 function Printings({ card }: { card: CardDetailData }) {
   if (card.printings.length === 0) return null;
 
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-lg font-semibold">Other printings</h2>
-      <ul className="flex flex-col divide-y divide-gray-800">
-        {card.printings.map((printing) => {
-          const thumb = smallImage(printing);
-          return (
-            <li key={printing.id}>
-              <Link
-                href={`/card/${printing.id}`}
-                className="flex items-center gap-3 py-2 hover:text-pink-300"
-              >
-                {thumb ? (
-                  <Image
-                    src={thumb}
-                    width={36}
-                    height={50}
-                    alt=""
-                    className="rounded"
-                  />
-                ) : (
-                  <span className="h-[50px] w-[36px] rounded bg-gray-800" />
-                )}
-                <span className="flex-1">
-                  {printing.set_name ?? printing.name}
-                  {printing.set && (
-                    <span className="ml-1 text-gray-400">({printing.set.toUpperCase()})</span>
-                  )}
-                </span>
-                <span className="text-sm text-gray-400">
-                  {[
-                    printing.collector_number && `#${printing.collector_number}`,
-                    formatRarity(printing.rarity),
-                    printing.released_at?.slice(0, 4),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
-              </Link>
-            </li>
-          );
-        })}
+    <section className="flex flex-col gap-2" aria-labelledby="printings-heading">
+      <h2 id="printings-heading" className="text-lg font-semibold">
+        Printings and prices
+      </h2>
+      <ul className="flex flex-col divide-y divide-gray-200 dark:divide-gray-800">
+        <PrintingRow printing={card} current />
+        {card.printings.map((printing) => (
+          <PrintingRow key={printing.id} printing={printing} />
+        ))}
       </ul>
+      <p className="text-xs text-gray-500 dark:text-gray-400">TCGplayer market price per copy, via Scryfall.</p>
       {card.hasMorePrintings && card.oracle_id && (
         <a
           href={`https://scryfall.com/search?unique=prints&q=${encodeURIComponent(`oracleid:${card.oracle_id}`)}`}
@@ -320,6 +411,7 @@ export default function CardDetail({
           </a>
         </div>
 
+        <MarketPrice card={card} />
         <BuyLinks links={card.buyLinks} cardName={card.name} />
         <LegalityGrid legalities={card.legalities} />
         <Rulings id={card.id} initial={rulings} />

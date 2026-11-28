@@ -12,6 +12,11 @@
 #   python sync.py check --bulk-type rulings --state-dir state/rulings
 #   python sync.py apply-rulings rulings.json --state-dir state/rulings
 #
+# After both, the daily price snapshot for the history charts
+# (price_history.py):
+#
+#   python sync.py snapshot-prices
+#
 # Instead of loading two ~460 MB bulk files and running DeepDiff on them,
 # "apply" streams the new file one card at a time and compares a hash of the
 # columns we store against the hashes saved by the last run (state/hashes.json,
@@ -40,6 +45,7 @@ from urllib.parse import urlsplit
 
 import apply_diff
 import db_updater
+import price_history
 import rulings_sync
 from apply_diff import INSERT, PRICE_FIELD, UPDATE, Operation
 
@@ -564,6 +570,27 @@ def cmd_apply_rulings(args, entries=None, connect=None):
     return 0
 
 
+def cmd_snapshot_prices(args, connect=None):
+    """Save today's collection values and card price changes
+    (see price_history.py)."""
+    url = os.environ.get('DATABASE_URL')
+    if not url:
+        sys.exit('DATABASE_URL is not set.')
+    day = price_history.parse_day(args.day)
+    conn = (connect or connect_with_retry)(url)
+    try:
+        collections, cards = price_history.snapshot(conn, day, args.dry_run)
+    finally:
+        conn.close()
+    text = (f'Price snapshot for {day.isoformat()}: {collections} '
+            f'collection values, {cards} card price changes.')
+    if args.dry_run:
+        text = f'Dry run, nothing written. {text}'
+    logger.info('Done. %s', text)
+    print(text)
+    return 0
+
+
 def parse_args(argv):
     parser = argparse.ArgumentParser(
         description='Sync Scryfall bulk data into the Card table.')
@@ -610,6 +637,14 @@ def parse_args(argv):
                          help='refuse files covering fewer oracle cards '
                               f'(default {rulings_sync.MIN_ORACLE_IDS})')
 
+    snap = sub.add_parser('snapshot-prices',
+                          help="save today's collection values and card "
+                               'price changes for the history charts')
+    snap.add_argument('--day', default=None,
+                      help='YYYY-MM-DD to file it under (default: today, UTC)')
+    snap.add_argument('--dry-run', action='store_true',
+                      help='work it out, then roll back')
+
     args = parser.parse_args(argv)
     if getattr(args, 'batch_size', 1) < 1:
         parser.error('--batch-size must be at least 1')
@@ -622,7 +657,8 @@ def main(argv=None):
     args = parse_args(argv)
     return {'check': cmd_check, 'download': cmd_download,
             'apply': cmd_apply,
-            'apply-rulings': cmd_apply_rulings}[args.command](args)
+            'apply-rulings': cmd_apply_rulings,
+            'snapshot-prices': cmd_snapshot_prices}[args.command](args)
 
 
 if __name__ == '__main__':

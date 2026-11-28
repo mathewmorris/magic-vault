@@ -26,6 +26,8 @@ jest.mock("~/utils/api", () => ({
 
 const card: CardDetailData = {
   ...buildCard({ id: "88d50518-5cfc-45de-a125-acabf97b8743", name: "Hive Mind", oracle_text: "Copies spells." }),
+  price: null,
+  priceHistory: [],
   printings: [],
   hasMorePrintings: false,
   buyLinks: [],
@@ -110,4 +112,55 @@ test("shows the share buttons with the card's address when given one", () => {
 test("no share buttons without an address", () => {
   render(<CardDetail card={card} rulings={[]} />);
   expect(screen.queryByRole("region", { name: "Share this card" })).toBeNull();
+});
+
+describe("prices", () => {
+  const priced: CardDetailData = {
+    ...card,
+    finishes: ["nonfoil", "foil"],
+    set: "m10",
+    set_name: "Magic 2010",
+    price: { prices: { usd: "1.25", usd_foil: null } },
+    printings: [
+      {
+        ...buildCard({ id: "other-printing", name: "Hive Mind", set: "ddp", set_name: "Duel Decks" }),
+        finishes: ["foil"],
+        price: { prices: { usd_foil: "9.50" } },
+      },
+    ],
+  };
+
+  test("shows this printing's market price for each finish", () => {
+    render(<CardDetail card={priced} />);
+    const section = screen.getByRole("region", { name: "Market price" });
+    expect(within(section).getByText("$1.25")).toBeTruthy();
+    expect(within(section).getByText("No price")).toBeTruthy();
+    expect(within(section).getByText(/TCGplayer market price/)).toBeTruthy();
+  });
+
+  test("lists this printing first, then the others with their prices and links", () => {
+    render(<CardDetail card={priced} />);
+    const section = screen.getByRole("region", { name: "Printings and prices" });
+    const rows = within(section).getAllByRole("listitem");
+    expect(within(rows[0]!).getByText("This printing")).toBeTruthy();
+    expect(within(rows[0]!).queryByRole("link")).toBeNull();
+    const other = within(rows[1]!).getByRole("link");
+    expect(other.getAttribute("href")).toBe("/card/other-printing");
+    expect(within(other).getByText("$9.50")).toBeTruthy();
+  });
+
+  test("shows no chart until the card has price history", () => {
+    render(<CardDetail card={priced} />);
+    expect(screen.queryByRole("img", { name: /price history/ })).toBeNull();
+  });
+
+  test("charts the stored history with the start date while it's short", () => {
+    render(
+      <CardDetail
+        card={{ ...priced, priceHistory: [{ day: "2026-12-01", usd: 100, usdFoil: null, usdEtched: null }] }}
+      />,
+    );
+    expect(screen.getByRole("img", { name: /Hive Mind price history/ })).toBeTruthy();
+    expect(screen.getByText(/Price history started Dec 1, 2026/)).toBeTruthy();
+  });
 });
