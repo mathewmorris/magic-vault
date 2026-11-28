@@ -1,7 +1,6 @@
 name: Scryfall card sync
 # Keeps the Card table in the production database current with Scryfall's
-# default_cards bulk file. Run by hand with target preview to fill the Neon
-# preview branch the PR previews use. Runs daily and does nothing when the bulk file
+# default_cards bulk file. Runs daily and does nothing when the bulk file
 # hasn't changed since the last successful sync.
 on:
   schedule:
@@ -17,14 +16,9 @@ on:
         description: "Ignore saved state and upsert every card"
         type: boolean
         default: false
-      target:
-        description: "Which database to fill. preview is the Neon preview branch PR previews use (needs the PREVIEW_DATABASE_URL secret); it always upserts every card and never prunes."
-        type: choice
-        options: [production, preview]
-        default: production
 
 concurrency:
-  group: scryfall-sync-${{ inputs.target || 'production' }}
+  group: scryfall-sync
   cancel-in-progress: false
 
 permissions:
@@ -42,21 +36,9 @@ jobs:
     env:
       # Empty on scheduled runs, so those are never dry runs.
       DRY_RUN: ${{ inputs.dry_run }}
-      TARGET: ${{ inputs.target || 'production' }}
-      # The preview branch has its own rows, so the saved hashes don't apply.
-      FULL: ${{ inputs.target == 'preview' || inputs.full }}
+      FULL: ${{ inputs.full }}
     steps:
       - uses: actions/checkout@v5
-
-      - name: Preview needs its connection string
-        if: inputs.target == 'preview'
-        env:
-          PREVIEW_DATABASE_URL: ${{ secrets.PREVIEW_DATABASE_URL }}
-        run: |
-          if [ -z "$PREVIEW_DATABASE_URL" ]; then
-            echo "Add the PREVIEW_DATABASE_URL secret (the Neon preview branch's connection string) to run with target preview."
-            exit 1
-          fi
 
       - uses: actions/setup-python@v6
         with:
@@ -74,8 +56,8 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: scryfall-data-broker/state
-          key: scryfall-sync-state-${{ inputs.target == 'preview' && 'preview-' || '' }}${{ github.run_id }}
-          restore-keys: scryfall-sync-state-${{ inputs.target == 'preview' && 'preview-' || '' }}
+          key: scryfall-sync-state-${{ github.run_id }}
+          restore-keys: scryfall-sync-state-
 
       - name: Check for a new bulk file
         id: check
@@ -98,10 +80,9 @@ jobs:
         if: steps.check.outputs.changed == 'true'
         env:
           UPDATED_AT: ${{ steps.check.outputs.updated_at }}
-          DATABASE_URL: ${{ inputs.target == 'preview' && secrets.PREVIEW_DATABASE_URL || secrets.DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
-          args=(apply default_cards.json --state-dir state --updated-at "$UPDATED_AT")
-          if [ "$TARGET" != "preview" ]; then args+=(--prune); fi
+          args=(apply default_cards.json --state-dir state --updated-at "$UPDATED_AT" --prune)
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
           if [ "$FULL" = "true" ]; then args+=(--full); fi
           python sync.py "${args[@]}"
@@ -113,4 +94,4 @@ jobs:
         uses: actions/cache/save@v5
         with:
           path: scryfall-data-broker/state
-          key: scryfall-sync-state-${{ inputs.target == 'preview' && 'preview-' || '' }}${{ github.run_id }}
+          key: scryfall-sync-state-${{ github.run_id }}
