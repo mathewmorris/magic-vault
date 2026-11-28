@@ -204,9 +204,10 @@ describe("buildCardSearch", () => {
   test("groups printings, picks the newest and pages by 60", () => {
     const sql = buildCardSearch(parseQuery("bolt").terms);
     expect(flat(sql)).toBe(
-      `SELECT "id", "name", "scryfall_uri", "mana_cost", "type_line", "set", "set_name", "rarity", "image_uris", "card_faces" ` +
+      `SELECT "id", "name", "scryfall_uri", "mana_cost", "type_line", "set", "set_name", "rarity", "image_uris", "card_faces", "oracle_id", "collector_number", "finishes", ` +
+        `(SELECT "CardPrice"."prices" FROM "CardPrice" WHERE "CardPrice"."cardId" = "printing"."id") AS "prices" ` +
         `FROM ( SELECT DISTINCT ON (COALESCE("oracle_id", "id")) ` +
-        `"id", "name", "scryfall_uri", "mana_cost", "type_line", "set", "set_name", "rarity", "image_uris", "card_faces", "cmc", "released_at" ` +
+        `"id", "name", "scryfall_uri", "mana_cost", "type_line", "set", "set_name", "rarity", "image_uris", "card_faces", "oracle_id", "collector_number", "finishes", "cmc", "released_at" ` +
         `FROM "Card" WHERE ${ENGLISH} AND "name" ILIKE $1 ` +
         `ORDER BY COALESCE("oracle_id", "id"), "released_at" DESC NULLS LAST, "id" ASC ) AS "printing" ` +
         `ORDER BY "name" ASC, "id" ASC LIMIT $2 OFFSET $3`,
