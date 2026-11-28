@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { copyText, shareLinks, type ShareTarget } from "~/utils/share";
+import { copyText, shareLinks } from "~/utils/share";
 
 import { CheckIcon, LinkIcon, ShareIcon, TARGET_ICONS } from "./ShareIcons";
 
@@ -29,22 +29,20 @@ const PRIMARY =
   "bg-purple-700 text-white hover:bg-pink-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-400 " +
   "dark:bg-purple-900 dark:hover:bg-pink-800 dark:hover:drop-shadow-glow";
 
-type Device = { canShare: boolean; phone: boolean };
-
 /**
  * One-tap sharing for a public page.
  *
- * - Phones (anything with the Web Share API) get a big Share button that opens
- *   the phone's own share sheet: Messages, Discord, WhatsApp, whatever's
+ * - Phones with a share sheet (Web Share API) get one big Share button. The
+ *   phone already knows where you share things: Messages, Discord, whatever's
  *   installed.
- * - Everyone gets Copy link, which is how a link gets into Discord on desktop.
- * - Then plain links to post on X, Reddit, Facebook, Bluesky, or send by text
- *   (phones only) or email. The shared link shows the card's preview image.
+ * - Everything else (desktop) gets Copy link, which is how a link gets into
+ *   Discord, then links to post on X, Reddit, Facebook, Bluesky or send by
+ *   email. The shared link shows the card's preview image.
  */
 export default function ShareButtons({ url, text, heading = "Share" }: ShareButtonsProps) {
   // Unknown until the browser says, so the server's HTML and the first render
-  // match. Then the Share button and Text link show where they work.
-  const [device, setDevice] = useState<Device>({ canShare: false, phone: false });
+  // match (the desktop layout). Then phones switch to the share sheet button.
+  const [useSheet, setUseSheet] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
@@ -54,7 +52,7 @@ export default function ShareButtons({ url, text, heading = "Share" }: ShareButt
       typeof navigator.share === "function" &&
       (typeof navigator.canShare !== "function" || navigator.canShare({ url }));
     const phone = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
-    setDevice({ canShare, phone });
+    setUseSheet(canShare && phone);
   }, [url]);
 
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -78,58 +76,53 @@ export default function ShareButtons({ url, text, heading = "Share" }: ShareButt
     }
   }
 
-  const hidden: ShareTarget[] = device.phone ? [] : ["sms"];
-  const links = shareLinks({ url, text }).filter((link) => !hidden.includes(link.target));
+  const status = copied
+    ? "Link copied. Paste it in Discord, a group chat, anywhere."
+    : copyFailed
+      ? `Couldn't copy. Here's the link: ${url}`
+      : useSheet
+        ? ""
+        : "Paste it in Discord, a group chat, anywhere. It shows the card.";
 
   return (
     <section aria-labelledby="share-heading" className="flex w-full max-w-[400px] flex-col gap-2">
       <h2 id="share-heading" className="text-lg font-semibold">
         {heading}
       </h2>
-      <div className="flex gap-2">
-        {device.canShare && (
-          <button type="button" className={PRIMARY} onClick={() => void onShare()}>
-            <ShareIcon />
-            Share
-          </button>
-        )}
-        <button
-          type="button"
-          className={device.canShare ? `${BUTTON} flex-1` : PRIMARY}
-          onClick={() => void onCopy()}
-          aria-describedby="share-copy-status"
-        >
+      {useSheet ? (
+        <button type="button" className={PRIMARY} onClick={() => void onShare()}>
+          <ShareIcon />
+          Share
+        </button>
+      ) : (
+        <button type="button" className={PRIMARY} onClick={() => void onCopy()} aria-describedby="share-copy-status">
           {copied ? <CheckIcon /> : <LinkIcon />}
           {copied ? "Copied!" : "Copy link"}
         </button>
-      </div>
-      <p id="share-copy-status" role="status" aria-live="polite" className="text-sm text-gray-500 dark:text-gray-400">
-        {copied
-          ? "Link copied. Paste it in Discord, a group chat, anywhere."
-          : copyFailed
-            ? `Couldn't copy. Here's the link: ${url}`
-            : "Paste it in Discord, a group chat, anywhere. It shows the card."}
+      )}
+      <p id="share-copy-status" role="status" aria-live="polite" className="text-sm text-gray-500 empty:hidden dark:text-gray-400">
+        {status}
       </p>
-      <ul className="grid grid-cols-3 gap-2" aria-label="Share on">
-        {links.map((link) => {
-          const Icon = TARGET_ICONS[link.target];
-          return (
-            <li key={link.target}>
-              <a
-                href={link.href}
-                className={`${BUTTON} w-full`}
-                {...(link.newTab ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-              >
-                <Icon />
-                {link.label}
-                <span className="sr-only">
-                  {link.target === "sms" || link.target === "email" ? " this link" : " (opens in a new tab)"}
-                </span>
-              </a>
-            </li>
-          );
-        })}
-      </ul>
+      {!useSheet && (
+        <ul className="grid grid-cols-3 gap-2" aria-label="Share on">
+          {shareLinks({ url, text }).map((link) => {
+            const Icon = TARGET_ICONS[link.target];
+            return (
+              <li key={link.target}>
+                <a
+                  href={link.href}
+                  className={`${BUTTON} w-full`}
+                  {...(link.newTab ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+                >
+                  <Icon />
+                  {link.label}
+                  <span className="sr-only">{link.newTab ? " (opens in a new tab)" : " this link"}</span>
+                </a>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </section>
   );
 }

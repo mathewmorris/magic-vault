@@ -91,7 +91,6 @@ test.describe("desktop", () => {
 
     // No share sheet on desktop Chromium here, so Copy link is the big one.
     await expect(section.getByRole("button", { name: "Share", exact: true })).toHaveCount(0);
-    await expect(section.getByRole("link", { name: "Text this link" })).toHaveCount(0);
     await shot(page, "desktop");
 
     // Buttons are big enough to hit with a thumb.
@@ -147,7 +146,7 @@ delete pixel7.defaultBrowserType;
 test.describe("phone", () => {
   test.use(pixel7);
 
-  test("Share opens the phone's share sheet with the card's address", async ({ page }) => {
+  test("just one Share button, which opens the phone's share sheet with the card's address", async ({ page }) => {
     // Headless Chromium has no share sheet, so stand one in that records calls.
     await page.addInitScript(() => {
       const calls: ShareData[] = [];
@@ -168,10 +167,11 @@ test.describe("phone", () => {
 
     const share = section.getByRole("button", { name: "Share", exact: true });
     await expect(share).toBeVisible();
-    await expect(section.getByRole("link", { name: "Text this link" })).toBeVisible();
-    const sms = await section.getByRole("link", { name: "Text this link" }).getAttribute("href");
-    expect(sms?.startsWith("sms:")).toBe(true);
-    expect(decodeURIComponent(sms ?? "")).toContain(url);
+    // The phone's own share sheet covers every app, so nothing else shows.
+    await expect(section.getByRole("button")).toHaveCount(1);
+    await expect(section.getByRole("link")).toHaveCount(0);
+    const box = await share.boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
     await shot(page, "phone");
 
     await share.click();

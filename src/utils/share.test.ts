@@ -44,12 +44,10 @@ test("X, Reddit, Facebook and Bluesky open their own share pages in a new tab", 
   }
 });
 
-test("text and email hand off to the phone's apps, same tab", () => {
-  expect(link("sms").href).toBe(`sms:?&body=${encodeURIComponent(`${text} ${url}`)}`);
+test("email hands off to the mail app, same tab", () => {
   expect(link("email").href).toBe(
     `mailto:?subject=${encodeURIComponent(text)}&body=${encodeURIComponent(url)}`,
   );
-  expect(link("sms").newTab).toBe(false);
   expect(link("email").newTab).toBe(false);
 });
 

@@ -3,13 +3,13 @@
  * site's own "share this" page), so it works without any app keys and opens
  * the post already filled in with the card's link.
  */
-export type ShareTarget = "x" | "reddit" | "facebook" | "bluesky" | "sms" | "email";
+export type ShareTarget = "x" | "reddit" | "facebook" | "bluesky" | "email";
 
 export type ShareLink = {
   target: ShareTarget;
   label: string;
   href: string;
-  /** Opens in a new tab (web sites), or stays put (sms: and mailto: hand off to an app). */
+  /** Opens in a new tab (web sites), or stays put (mailto: hands off to the mail app). */
   newTab: boolean;
 };
 
@@ -47,13 +47,6 @@ export function shareLinks({ url, text }: ShareInput): ShareLink[] {
       label: "Bluesky",
       href: `https://bsky.app/intent/compose?text=${enc(`${text} ${url}`)}`,
       newTab: true,
-    },
-    {
-      target: "sms",
-      label: "Text",
-      // "sms:?&body=" is the form both iPhone and Android Messages read.
-      href: `sms:?&body=${enc(`${text} ${url}`)}`,
-      newTab: false,
     },
     {
       target: "email",

@@ -42,7 +42,7 @@ async function click(element: HTMLElement) {
   });
 }
 
-test("desktop: Copy link is the big button, no Share or Text", () => {
+test("desktop: Copy link is the big button, then the social sites, no Share", () => {
   render(<ShareButtons url={url} text={text} heading="Share this card" />);
 
   expect(screen.getByRole("heading", { name: "Share this card" })).toBeTruthy();
@@ -54,6 +54,15 @@ test("desktop: Copy link is the big button, no Share or Text", () => {
   }
 });
 
+test("a desktop browser with a share sheet still gets Copy link and the sites", () => {
+  setNavigator({ share: jest.fn(), canShare: () => true });
+  render(<ShareButtons url={url} text={text} />);
+
+  expect(screen.queryByRole("button", { name: /^Share$/ })).toBeNull();
+  expect(screen.getByRole("button", { name: /Copy link/ })).toBeTruthy();
+  expect(screen.getByRole("list", { name: "Share on" })).toBeTruthy();
+});
+
 test("site links open in a new tab and say so", () => {
   render(<ShareButtons url={url} text={text} />);
   const x = screen.getByRole("link", { name: "X (opens in a new tab)" });
@@ -62,36 +71,50 @@ test("site links open in a new tab and say so", () => {
   expect(screen.getByRole("link", { name: "Email this link" }).getAttribute("target")).toBeNull();
 });
 
-test("phone: Share opens the share sheet with the card's link", async () => {
+test("phone: just one Share button, which opens the share sheet", async () => {
   const share = jest.fn().mockResolvedValue(undefined);
   setNavigator({ share, canShare: () => true });
   setPointer(true);
   render(<ShareButtons url={url} text={text} />);
 
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+  expect(screen.queryByRole("list", { name: "Share on" })).toBeNull();
+  expect(screen.queryAllByRole("link")).toHaveLength(0);
+
   await click(screen.getByRole("button", { name: "Share" }));
   expect(share).toHaveBeenCalledWith({ title: text, text, url });
-  expect(screen.getByRole("link", { name: "Text this link" })).toBeTruthy();
+});
+
+test("a phone without a share sheet gets Copy link and the sites", () => {
+  setPointer(true);
+  render(<ShareButtons url={url} text={text} />);
+
+  expect(screen.queryByRole("button", { name: /^Share$/ })).toBeNull();
+  expect(screen.getByRole("button", { name: /Copy link/ })).toBeTruthy();
+  expect(screen.getByRole("list", { name: "Share on" })).toBeTruthy();
 });
 
 test("closing the share sheet is quiet", async () => {
   const abort = Object.assign(new Error("Share canceled"), { name: "AbortError" });
   const writeText = jest.fn();
   setNavigator({ share: jest.fn().mockRejectedValue(abort), clipboard: { writeText } });
+  setPointer(true);
   render(<ShareButtons url={url} text={text} />);
 
   await click(screen.getByRole("button", { name: "Share" }));
   expect(writeText).not.toHaveBeenCalled();
-  expect(screen.getByRole("button", { name: /Copy link/ })).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toBe("");
 });
 
 test("a share sheet that fails copies the link instead", async () => {
   const writeText = jest.fn().mockResolvedValue(undefined);
   setNavigator({ share: jest.fn().mockRejectedValue(new Error("nope")), clipboard: { writeText } });
+  setPointer(true);
   render(<ShareButtons url={url} text={text} />);
 
   await click(screen.getByRole("button", { name: "Share" }));
   expect(writeText).toHaveBeenCalledWith(url);
-  expect(screen.getByRole("button", { name: /Copied!/ })).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toContain("Link copied");
 });
 
 test("Copy link copies, says Copied, then goes back", async () => {
