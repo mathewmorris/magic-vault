@@ -27,7 +27,7 @@
  * and OCR on that turn reads a set and number to look up.
  */
 
-import type { ScanMatch, ScanMatchResult } from "~/server/api/routers/scan";
+import type { ScanCard, ScanMatch, ScanMatchResult } from "~/server/api/routers/scan";
 import { readSetSymbolShape, sampleBorder, sampleRarityColour } from "./colourCues";
 import type { CollectorInfo } from "./collectorLine";
 import { rankRecognition, type RecognitionResult } from "./fuse";
@@ -36,6 +36,7 @@ import type { CardOcrResult } from "./ocr";
 import type { RgbaImage } from "./preprocess";
 import { candidateSets, scoreSetSymbol, shapeToMask, type SetSymbolRead, type SymbolMask } from "./setSymbol";
 import { topSimilarity } from "./variants";
+import { cosineSimilarity } from "./vector";
 
 export type { Orientation } from "./geometry";
 export { bestVariantIndex, topSimilarity } from "./variants";
@@ -178,7 +179,16 @@ export type OrientedRecognitionDeps = {
   match(input: OrientedMatchInput): Promise<ScanMatchResult>;
   /** Each set's symbol, to compare with the card's; left out, the symbol's shape isn't used. */
   setSymbols?(codes: string[]): Promise<Record<string, SymbolMask | null>>;
+  /**
+   * A printing's own card picture, embedded like the camera's card; null when
+   * it has none. Used to compare art when the server has no card pictures
+   * indexed (no image matches came back). Left out, the art isn't compared.
+   */
+  cardPicture?(card: ScanCard, face: number): Promise<number[] | null>;
 };
+
+/** How many candidates' pictures to fetch and compare, best first. */
+export const MAX_PICTURES_COMPARED = 10;
 
 /** The set symbol as read off the card and how well each candidate set's fits. */
 export type SetSymbolOutcome = SetSymbolRead & {
@@ -198,6 +208,8 @@ export type OrientedRecognition = {
   result: RecognitionResult;
   /** Null when no symbol was read or there were no sets to compare it with. */
   setSymbol?: SetSymbolOutcome | null;
+  /** True when the art was compared here, against each candidate's own picture. */
+  picturesCompared?: boolean;
 };
 
 /**
@@ -225,6 +237,7 @@ function rank(
     ocrName: trustedOcrName(ocr?.name, server.matches, orientation),
     collector: collectorRead(ocr),
     printedYear: ocr?.bottom?.year ?? null,
+    typeLine: orientation === 0 || orientation === 180 ? (ocr?.typeLine ?? null) : null,
     ...readColourCues(card, orientation),
     setSymbol,
   });
@@ -315,7 +328,40 @@ export async function recognizeOriented(
   capture: { cards: RgbaImage[]; best: RgbaImage; quad: Quad },
   deps: OrientedRecognitionDeps,
 ): Promise<OrientedRecognition> {
-  return withSetSymbol(await recognizeTurned(capture, deps), deps);
+  return withSetSymbol(await withCardPictures(await recognizeTurned(capture, deps), deps), deps);
+}
+
+/**
+ * No card pictures indexed on the server: compare the card's art with each
+ * candidate printing's own picture here instead, and rank again with those
+ * as the image matches. Done once, for the orientation that won.
+ */
+async function withCardPictures(found: OrientedRecognition, deps: OrientedRecognitionDeps): Promise<OrientedRecognition> {
+  if (!deps.cardPicture || found.server.matches.length > 0) return found;
+  const candidates = found.result.candidates.slice(0, MAX_PICTURES_COMPARED);
+  if (candidates.length === 0) return found;
+  let query: number[];
+  try {
+    query = await deps.embed(found.card);
+  } catch (error) {
+    console.warn("Couldn't embed the card to compare pictures", error);
+    return found;
+  }
+  const matches: ScanMatchResult["matches"] = [];
+  // One at a time: ORT web sessions don't run concurrently.
+  for (const { card, face } of candidates) {
+    const picture = await deps.cardPicture(card, face).catch(() => null);
+    if (picture) matches.push({ card, face, similarity: Math.round(cosineSimilarity(query, picture) * 10_000) / 10_000 });
+  }
+  if (matches.length === 0) return found;
+  matches.sort((a, b) => b.similarity - a.similarity);
+  const server: ScanMatchResult = { ...found.server, matches };
+  return {
+    ...found,
+    server,
+    picturesCompared: true,
+    result: rank(server, found.ocr, found.orientation, found.card),
+  };
 }
 
 /**

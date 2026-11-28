@@ -68,6 +68,12 @@ export const CARD_REGIONS = {
   borderBottom: { left: 0.08, top: 0.978, width: 0.84, height: 0.014 },
   borderLeft: { left: 0.01, top: 0.08, width: 0.02, height: 0.84 },
   borderRight: { left: 0.97, top: 0.08, width: 0.02, height: 0.84 },
+  /**
+   * The type line's words ("Creature — Goblin"), left of the set symbol.
+   * Fits the old, 2003 and 2015 frames: the line sits at about 56 to 59%
+   * of the height in all three.
+   */
+  typeLine: { left: 0.06, top: 0.54, width: 0.74, height: 0.068 },
   /** The set symbol at the right end of the type line, M15 and 2003 frames. */
   setSymbol: { left: 0.8, top: 0.535, width: 0.155, height: 0.09 },
 } as const satisfies Record<string, CardRegion>;

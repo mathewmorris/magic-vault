@@ -13,7 +13,7 @@ export const SCAN_LOG_KEY = "magic-vault:scan:log";
 export const MAX_LOG_ENTRIES = 2000;
 
 /** Every cue, in a fixed order: the columns of the training file. */
-export const LOG_SIGNALS: readonly SignalName[] = ["image", "name", "collector", "year", "symbol", "rarity", "border", "foil"];
+export const LOG_SIGNALS: readonly SignalName[] = ["image", "name", "collector", "year", "symbol", "rarity", "border", "foil", "type", "frame"];
 
 export type LoggedCandidate = {
   id: string;

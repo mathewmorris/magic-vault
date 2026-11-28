@@ -13,7 +13,17 @@
  */
 
 /** The cues. Each candidate gets one reading per cue that was read. */
-export type SignalName = "image" | "name" | "collector" | "year" | "symbol" | "rarity" | "border" | "foil";
+export type SignalName =
+  | "image"
+  | "name"
+  | "collector"
+  | "year"
+  | "symbol"
+  | "rarity"
+  | "border"
+  | "foil"
+  | "type"
+  | "frame";
 
 // ===== Image (what the card looks like, needs card pictures indexed) =====
 
@@ -96,6 +106,37 @@ export const YEAR_PENALTY = 0.04;
 export const YEAR_MISMATCH_AGREEMENT = -0.5;
 export const YEAR_MISMATCH_QUALITY = 0.5;
 
+/**
+ * An older card whose number ("205/350") is this printing's, whose
+ * copyright year fits it and whose name is read: that's the printing, as
+ * surely as a set code and number on a newer card. Extra points on top of
+ * the number and year ones, and enough on its own to add the card (when no
+ * other printing of the name shares the number).
+ */
+export const OLD_PRINTING_BONUS = 0.15;
+
+// ===== Type line wording (printed types against today's) =====
+//
+// A printed "Creature — Goblin" on a card that's "Goblin Warrior" today was
+// printed before the 2007 type update; "Summon" before 1999. See
+// printingCues.ts. Era evidence only: it never picks one printing alone.
+
+export const TYPE_BONUS = 0.1;
+export const TYPE_PENALTY = 0.12;
+export const TYPE_QUALITY = 0.75;
+
+// ===== Frame era (old, 2003, 2015 frame) =====
+//
+// What OCR read says about the frame (a set code on the collector line is
+// the 2015 frame, the copyright year otherwise) against the printing's frame.
+// Rows synced before the frame column guess it from the release date, and
+// are trusted less.
+
+export const FRAME_BONUS = 0.05;
+export const FRAME_PENALTY = 0.08;
+export const FRAME_QUALITY = 0.8;
+export const FRAME_INFERRED_QUALITY = 0.6;
+
 // ===== Set symbol (its shape says which set; its colour is the rarity) =====
 //
 // The symbol read off the card is compared with each candidate set's symbol
@@ -111,6 +152,14 @@ export const SYMBOL_MATCH = 0.6;
 export const SYMBOL_MARGIN = 0.1;
 export const SYMBOL_BONUS = 0.06;
 export const SYMBOL_PENALTY = 0.08;
+/**
+ * A read that fills most of its box (a glare or a blurry photo running the
+ * symbol's notches and gaps together) carries little shape, and anything
+ * round or square fits it. Trust falls from full at this fill...
+ */
+export const SYMBOL_BLOCKY_FILL = 0.84;
+/** ...to none at this one. */
+export const SYMBOL_SOLID_FILL = 0.96;
 
 // ===== Small cues: they narrow reprints down, never decide alone =====
 
@@ -241,10 +290,20 @@ export const DEFAULT_KNOBS = {
   YEAR_PENALTY,
   YEAR_MISMATCH_AGREEMENT,
   YEAR_MISMATCH_QUALITY,
+  OLD_PRINTING_BONUS,
+  TYPE_BONUS,
+  TYPE_PENALTY,
+  TYPE_QUALITY,
+  FRAME_BONUS,
+  FRAME_PENALTY,
+  FRAME_QUALITY,
+  FRAME_INFERRED_QUALITY,
   SYMBOL_MATCH,
   SYMBOL_MARGIN,
   SYMBOL_BONUS,
   SYMBOL_PENALTY,
+  SYMBOL_BLOCKY_FILL,
+  SYMBOL_SOLID_FILL,
   RARITY_BONUS,
   RARITY_PENALTY,
   RARITY_LETTER_QUALITY,

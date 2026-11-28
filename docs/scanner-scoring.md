@@ -146,8 +146,22 @@ A cue that couldn't be read says nothing at all. It never counts against a card.
 | name | The title bar, read as text | Which card |
 | collector | Set code and number at the bottom left (2015 and later), or just "140/249" on older cards | Which printing |
 | year | The last year in the copyright line on older cards ("1993-2011" means 2011) | Which printing, before 2015 |
-| symbol | The set symbol's shape, compared with each candidate set's symbol | Which set, on any card from 8th Edition on |
+| symbol | The set symbol's shape, compared with each candidate set's symbol | Which set, from Tempest (1997 frame) on |
+| type | The type line, against today's wording ("Creature — Goblin" on a card that's "Goblin Warrior" now) | Before or after the 2007 type update; "Summon" means before 1999 |
+| frame | Old (to 2003), 2003 or 2015 frame, read from the set code or copyright year | Which era of printing |
 | rarity, border, foil | Set symbol colour, border colour, the star or dot by the number | Telling reprints apart, a little |
+
+Printings that only exist on Magic Online or Arena (Magic Online promos,
+Vintage Masters, the Masters Editions, Alchemy and so on) are dropped before
+anything is scored: a camera is always pointed at paper.
+
+### Comparing art with no pictures indexed
+
+When the server has no card pictures indexed, the scanner fetches the top ten
+candidates' own pictures (through `/api/card-image/<id>`, a cached copy of
+Scryfall's) and runs them through the same model as the camera's card, in the
+browser. How alike they are then counts as the image cue, just as an indexed
+match would. Each picture is fetched and embedded once per page.
 
 ## The score
 
@@ -157,6 +171,9 @@ score = how alike the pictures are (0 to 1)
       + EXACT_PRINTING_BONUS if set and number are this printing
         (or SET_BONUS for the set alone, or NUMBER_ONLY_BONUS for the number alone)
       + YEAR_BONUS if the copyright year fits (minus YEAR_PENALTY if it doesn't)
+      + OLD_PRINTING_BONUS if the number, the year and the name all fit an older card
+      + TYPE_BONUS if the type line wording fits when it was printed (minus TYPE_PENALTY if not)
+      + FRAME_BONUS if the frame era fits (minus FRAME_PENALTY if not)
       + SYMBOL_BONUS if the set symbol fits this set (minus SYMBOL_PENALTY if another fits better)
       + small bonuses or penalties for rarity, border, foil
 ```
@@ -181,6 +198,9 @@ Never when a well-read cue says "not this card". Otherwise, any one of these:
 - **d.** No card pictures to compare, the name read is near perfect
   (`NAME_ALONE_SCORE`), only one printing has that name, and anything else read
   (set, number, year) fits.
+- **e.** An older card whose number (no bigger than the total printed after
+  it), copyright year and name all fit, and no other printing of that card
+  has that number. "205/350, 1993-2002, Goblin Piledriver" is Onslaught.
 
 "Agrees" means agreement of at least `SIGNAL_AGREES` read at quality of at
 least `SIGNAL_QUALITY`. Rarity, border and foil can veto but never count toward
@@ -210,8 +230,15 @@ kept). The score is overlap over union at the best of a few one-pixel shifts.
   one's by the margin.
 - With only one set among the candidates, a fit agrees and a poor fit says
   nothing (the read may be off).
-- Cards in the 1993 and 1997 frames get no symbol evidence: the symbol sits
-  elsewhere, or isn't there.
+- Cards in the 1993 frame get no symbol evidence: it has no symbol, or a
+  different one. The 1997 frame (Tempest to Scourge) has it in the same place.
+- Magic Online-only sets are never rivals.
+- A read that fills almost all of its box is a blurred blob, not a shape (the
+  white outline and the blur fill in the gaps). Its quality drops from
+  `SYMBOL_BLOCKY_FILL` (84% filled) to nothing at `SYMBOL_SOLID_FILL` (96%),
+  so a blob can't pick a round symbol over the real one. That's what made
+  Mat's Onslaught Goblin Piledriver read as the Magic Online promo.
+- Rarity colour is skipped for the 1993 frame and for cards before Exodus.
 
 The debug panel shows the outline it read and the top sets it compared. Each
 kept scan logs that outline (as 256 hex characters) so the matcher can be

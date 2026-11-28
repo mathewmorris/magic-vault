@@ -23,6 +23,7 @@ import type { RgbaImage } from "../preprocess";
 import { createCardDetector, type CardDetector, type Detection } from "./detector";
 import { createEmbedder, embedBurst, type Embedder } from "./embedder";
 import { captureCard, type CardCapture } from "./pipeline";
+import { cardPictureEmbedding } from "./cardImages";
 import { loadSetSymbols } from "./setSymbols";
 
 export type LoadState =
@@ -223,6 +224,7 @@ export function useCardRecognizer() {
               printing,
             }),
           setSymbols: loadSetSymbols,
+          cardPicture: (card, face) => cardPictureEmbedding(card, face, (image) => engine.embedder.embed(image)),
         },
       );
       return {

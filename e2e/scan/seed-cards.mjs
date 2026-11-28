@@ -7,6 +7,9 @@
 // Writes <out-dir>/card.png and <out-dir>/target.json ({ id, name, set, collectorNumber }),
 // and the same for an older card with no set code on it (old-card.png,
 // old-target.json): those are matched by name, number and copyright year.
+// Also seeds every printing of Goblin Piledriver and writes ons-target.json
+// for the Onslaught one, whose picture is Mat's own webcam frame
+// (e2e/fixtures/goblin-piledriver-ons.png), not a download.
 
 import { PrismaClient } from "@prisma/client";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -75,7 +78,7 @@ const OLD_TARGET_QUERY = `!"${OLD_CARD_NAME}" set:m12 lang:en`;
 const prisma = new PrismaClient();
 await mkdir(outDir, { recursive: true });
 
-async function seed(name, targetQuery, prefix) {
+async function seed(name, targetQuery, prefix, { picture = true } = {}) {
   const printings = await allPages(
     `https://api.scryfall.com/cards/search?unique=prints&q=${encodeURIComponent(`!"${name}" lang:en`)}`,
   );
@@ -86,9 +89,11 @@ async function seed(name, targetQuery, prefix) {
 
   const { count } = await prisma.card.createMany({ data: printings.map(toRow), skipDuplicates: true });
 
-  const image = await fetch(target.image_uris.png, { headers: { "User-Agent": headers["User-Agent"] } });
-  if (!image.ok) throw new Error(`Card image ${image.status}`);
-  await writeFile(path.join(outDir, `${prefix}card.png`), Buffer.from(await image.arrayBuffer()));
+  if (picture) {
+    const image = await fetch(target.image_uris.png, { headers: { "User-Agent": headers["User-Agent"] } });
+    if (!image.ok) throw new Error(`Card image ${image.status}`);
+    await writeFile(path.join(outDir, `${prefix}card.png`), Buffer.from(await image.arrayBuffer()));
+  }
   const info = { id: target.id, name: target.name, set: target.set, collectorNumber: target.collector_number };
   await writeFile(path.join(outDir, `${prefix}target.json`), JSON.stringify(info));
   console.log(`Seeded ${count} printings; scanning ${info.name} (${info.set} ${info.collectorNumber}).`);
@@ -96,4 +101,7 @@ async function seed(name, targetQuery, prefix) {
 
 await seed(CARD_NAME, TARGET_QUERY, "");
 await seed(OLD_CARD_NAME, OLD_TARGET_QUERY, "old-");
+// Mat's Goblin Piledriver: Onslaught #205, which the scanner kept reading as
+// the Magic Online promo. Seeded with every printing, Magic Online ones too.
+await seed("Goblin Piledriver", `!"Goblin Piledriver" set:ons lang:en`, "ons-", { picture: false });
 await prisma.$disconnect();

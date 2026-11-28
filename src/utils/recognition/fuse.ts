@@ -77,6 +77,13 @@
 import type { ScanCard } from "~/server/api/routers/scan";
 import { normalizeName } from "~/utils/scan/cleanOcrText";
 import { nameSimilarity, scoreCardName } from "~/utils/scan/fuzzyMatch";
+import {
+  cardFrameEra,
+  isDigitalOnly,
+  readFrameEra,
+  typeLineCue,
+  type TypeLineRead,
+} from "./printingCues";
 import type { CollectorInfo, FoilMark } from "./collectorLine";
 
 // Every number the ranking uses lives in ./scoringConfig.ts, with what it
@@ -152,6 +159,8 @@ export type RecognitionInput = {
   rarityColour?: { value: RarityValue; quality: number } | null;
   /** Border colour around the card. */
   border?: { value: BorderValue; quality: number } | null;
+  /** The type line read off the card ("Creature — Goblin"), see ./printingCues.ts. */
+  typeLine?: TypeLineRead | null;
 };
 
 /**
@@ -165,8 +174,18 @@ type CueFields = {
   released_at?: string | null;
 };
 
-/** Scryfall frame values from before the 2003 frame moved the set symbol to the type line. */
-const OLD_FRAMES = new Set(["1993", "1997"]);
+/**
+ * Rarity colours on the set symbol started with Exodus (1998); the 1993 frame
+ * and the first 1997-frame sets print every symbol black.
+ */
+const RARITY_COLOURS_FROM = "1998-06-15";
+
+function hasRarityColour(card: ScanCard): boolean {
+  const { frame, released_at } = card as ScanCard & CueFields;
+  if (frame === "1993") return false;
+  if (frame === "1997") return !released_at || released_at >= RARITY_COLOURS_FROM;
+  return true;
+}
 
 type Face = { name?: string };
 
@@ -287,9 +306,8 @@ function rarityEvidence(card: ScanCard, input: RecognitionInput): SignalEvidence
 
   // The set symbol's colour. It can't express special/bonus, so those cards
   // get no evidence from it.
-  // Frames before 8th Edition put the symbol elsewhere (or have none), so a
-  // colour read off the modern symbol spot means nothing for them.
-  const colour = OLD_FRAMES.has((card as ScanCard & CueFields).frame ?? "") ? null : input.rarityColour;
+  // Before Exodus every symbol was black, so its colour says nothing.
+  const colour = hasRarityColour(card) ? input.rarityColour : null;
   if (colour && RARITY_LADDER.includes(actual)) {
     const steps = Math.abs(RARITY_LADDER.indexOf(colour.value) - RARITY_LADDER.indexOf(actual));
     const agreement = steps === 0 ? 1 : steps === 1 ? knobs.RARITY_NEAR_MISS : -1;
@@ -316,13 +334,16 @@ function rarityEvidence(card: ScanCard, input: RecognitionInput): SignalEvidence
 export function symbolEvidence(card: ScanCard, input: RecognitionInput): SignalEvidence[] {
   const read = input.setSymbol;
   if (!read) return [];
-  if (OLD_FRAMES.has((card as ScanCard & CueFields).frame ?? "")) return [];
+  // The first core sets (1993 frame) print no symbol at all.
+  if ((card as ScanCard & CueFields).frame === "1993") return [];
   const code = card.set?.trim().toLowerCase();
   const own = code ? read.scores[code] : undefined;
   if (own === undefined) return [];
   let rival: string | null = null;
   let rivalScore = -1;
   for (const [other, score] of Object.entries(read.scores)) {
+    // A digital-only set is never on a card in front of a camera.
+    if (isDigitalOnly({ set: other })) continue;
     if (other !== code && score > rivalScore) {
       rival = other;
       rivalScore = score;
@@ -434,7 +455,10 @@ function collectorEvidence(
   if (!collector?.setCode) {
     // An older card's "140/249": no set, but the number still tells reprints apart.
     const readNumber = normalizeNumber(collector?.collectorNumber);
-    if (readNumber && readNumber === normalizeNumber(card.collector_number)) {
+    const total = collector?.total ? Number(collector.total) : NaN;
+    // "205/350": a number past the total is a misread.
+    const fitsTotal = !Number.isFinite(total) || !/^\d+$/.test(readNumber ?? "") || Number(readNumber) <= total;
+    if (readNumber && fitsTotal && readNumber === normalizeNumber(card.collector_number)) {
       return [evidence("collector", knobs.NUMBER_ONLY_AGREEMENT, knobs.NUMBER_ONLY_QUALITY, `#${readNumber} matches`)];
     }
     return [];
@@ -485,6 +509,24 @@ function collectorEvidence(
 
 // ---- Copyright year ----
 
+/**
+ * The number read on an older card (no set code) is this printing's, the
+ * copyright year fits it and the name read is this card's. A number bigger
+ * than the set total read with it ("350/205") is a misread, so it doesn't count.
+ */
+function oldPrintingRead(
+  card: ScanCard,
+  nameScore: number,
+  collectorSignals: SignalEvidence[],
+  yearSignals: SignalEvidence[],
+): boolean {
+  return (
+    nameScore >= knobs.NAME_AGREES &&
+    collectorSignals.some(signalAgrees) &&
+    yearSignals.some(signalAgrees)
+  );
+}
+
 function releaseYear(card: ScanCard): number | null {
   const released = (card as CueFields).released_at;
   const year = released ? Number(released.slice(0, 4)) : NaN;
@@ -504,13 +546,51 @@ function yearEvidence(card: ScanCard, printedYear: number | null | undefined): S
   ];
 }
 
+// ---- Type line wording ----
+
+function typeEvidence(card: ScanCard, face: number, input: RecognitionInput): SignalEvidence[] {
+  const cue = typeLineCue(card as ScanCard & CueFields & { type_line?: string | null }, face, input.typeLine ?? null);
+  return cue ? [evidence("type", cue.agreement, knobs.TYPE_QUALITY, cue.detail)] : [];
+}
+
+// ---- Frame era ----
+
+const ERA_LABEL = { old: "old frame", "2003": "2003 frame", "2015": "2015 frame", future: "future frame" } as const;
+
+function frameEvidence(card: ScanCard, input: RecognitionInput): SignalEvidence[] {
+  const read = readFrameEra({ setCode: input.collector?.setCode ?? null, printedYear: input.printedYear ?? null });
+  if (!read) return [];
+  const own = cardFrameEra(card as ScanCard & CueFields);
+  if (!own || own.era === "future") return [];
+  const quality = own.inferred ? knobs.FRAME_INFERRED_QUALITY : knobs.FRAME_QUALITY;
+  const agrees = own.era === read;
+  const guess = own.inferred ? " (from its date)" : "";
+  return [
+    evidence(
+      "frame",
+      agrees ? 1 : -1,
+      quality,
+      agrees ? `${ERA_LABEL[read]}${guess}` : `reads ${ERA_LABEL[read]}, card is ${ERA_LABEL[own.era]}${guess}`,
+    ),
+  ];
+}
+
 export function rankRecognition(input: RecognitionInput): RecognitionResult {
-  const { printing, collector } = input;
+  const { collector } = input;
   const ocrName = input.ocrName?.trim() ? input.ocrName.trim() : null;
 
   // One entry per printing; a DFC can match on both faces, keep the better.
   type Entry = { card: ScanCard; face: number; similarity: number | null; foundBy: "image" | "printing" | "name" };
   const byId = new Map<string, Entry>();
+  // The camera sees paper: Magic Online and Arena printings never count.
+  const paper = (card: ScanCard) => !isDigitalOnly(card);
+  input = {
+    ...input,
+    matches: input.matches.filter((m) => paper(m.card)),
+    printing: input.printing && paper(input.printing) ? input.printing : null,
+    named: input.named?.filter(paper),
+  };
+  const printing = input.printing;
   for (const match of input.matches) {
     const existing = byId.get(match.card.id);
     if (!existing || (existing.similarity ?? -1) < match.similarity) {
@@ -648,14 +728,23 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
     }
     signals.push(...collectorSignals);
 
-    for (const e of yearEvidence(card, input.printedYear)) {
+    const yearSignals = yearEvidence(card, input.printedYear);
+    for (const e of yearSignals) {
       printingBonus += signalAgrees(e) ? knobs.YEAR_BONUS : -knobs.YEAR_PENALTY;
       reasons.push(signalAgrees(e) ? "year matches" : "year doesn't match");
       signals.push(e);
     }
+    // An older card's number, its year and its name, all this printing's:
+    // that's the printing, as surely as set and number on a newer card.
+    if (!collector?.setCode && oldPrintingRead(card, nameScores.get(card.id) ?? 0, collectorSignals, yearSignals)) {
+      printingBonus += knobs.OLD_PRINTING_BONUS;
+      reasons.push("number, year and name match");
+    }
 
     let cueBonus = 0;
     const cues: [SignalEvidence[], number, number][] = [
+      [typeEvidence(card, face, input), knobs.TYPE_BONUS, knobs.TYPE_PENALTY],
+      [frameEvidence(card, input), knobs.FRAME_BONUS, knobs.FRAME_PENALTY],
       [symbolEvidence(card, input), knobs.SYMBOL_BONUS, knobs.SYMBOL_PENALTY],
       [rarityEvidence(card, input), knobs.RARITY_BONUS, knobs.RARITY_PENALTY],
       [borderEvidence(card, input), knobs.BORDER_BONUS, knobs.BORDER_PENALTY],
@@ -723,7 +812,16 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
       !top.signals.some((e) => (e.signal === "collector" || e.signal === "year") && !signalAgrees(e)) &&
       !candidates.slice(1).some((other) => sameName(other.card, top.card) || (other.nameScore ?? 0) >= knobs.NAME_AGREES);
 
-    confident = !contradicted && (signalsSure || printingSure || imageAloneSure || nameAloneSure);
+    // e: an older card's number, year and name all name this printing, and
+    // no other printing of the name has that number.
+    const topNumber = normalizeNumber(top.card.collector_number);
+    const oldPrintingSure =
+      top.reasons.includes("number, year and name match") &&
+      !candidates.slice(1).some(
+        (other) => sameName(other.card, top.card) && normalizeNumber(other.card.collector_number) === topNumber,
+      );
+
+    confident = !contradicted && (signalsSure || printingSure || imageAloneSure || nameAloneSure || oldPrintingSure);
   }
 
   return { candidates: candidates.slice(0, MAX_CANDIDATES), confident };

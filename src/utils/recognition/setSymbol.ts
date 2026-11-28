@@ -15,6 +15,7 @@
  */
 
 import type { SymbolShape } from "./colourCues";
+import { knobs } from "./scoringConfig";
 
 /** Side of the square both outlines are scaled into. */
 export const SYMBOL_SIZE = 32;
@@ -26,9 +27,43 @@ export type SymbolMask = Uint8Array;
 export type SetSymbolRead = {
   /** Set code (lower case) -> 0..1 overlap with that set's symbol. */
   scores: Record<string, number>;
-  /** 0..1: how far to trust the outline read off the card. */
+  /** 0..1: how far to trust the outline read off the card (blocky reads count less). */
   quality: number;
+  /** 0..1: how much of its box the read fills. Near 1 is a blob with no shape. */
+  fill?: number;
 };
+
+/** 0..1: how much of its bounding box a mask fills. */
+export function maskFill(mask: SymbolMask): number {
+  let on = 0;
+  let minX = SYMBOL_SIZE;
+  let minY = SYMBOL_SIZE;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < SYMBOL_SIZE; y++) {
+    for (let x = 0; x < SYMBOL_SIZE; x++) {
+      if (!mask[y * SYMBOL_SIZE + x]) continue;
+      on++;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < 0) return 0;
+  return on / ((maxX - minX + 1) * (maxY - minY + 1));
+}
+
+/**
+ * 0..1: how much shape a read carries. A read that fills its box (the
+ * symbol's notches and gaps run together by blur or glare) fits any round
+ * or square symbol, so it's trusted less, down to not at all.
+ */
+export function shapeTrust(fill: number): number {
+  const from = knobs.SYMBOL_BLOCKY_FILL;
+  const to = Math.max(from + 1e-6, knobs.SYMBOL_SOLID_FILL);
+  return Math.min(1, Math.max(0, (to - fill) / (to - from)));
+}
 
 /**
  * Fill everything not reachable from the picture's edge through empty pixels,
@@ -151,7 +186,9 @@ export function scoreSetSymbol(
   for (const [code, reference] of Object.entries(references)) {
     if (reference) scores[code.toLowerCase()] = Math.round(symbolSimilarity(read, reference) * 1000) / 1000;
   }
-  return Object.keys(scores).length ? { scores, quality: shape.quality } : null;
+  if (!Object.keys(scores).length) return null;
+  const fill = Math.round(maskFill(read) * 1000) / 1000;
+  return { scores, quality: shape.quality * shapeTrust(fill), fill };
 }
 
 /** The candidates' set codes, lower case, each once, in the order given. */

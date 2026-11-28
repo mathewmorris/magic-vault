@@ -22,6 +22,7 @@ import {
   type BottomLineInfo,
   type CollectorInfo,
 } from "./collectorLine";
+import { parseTypeLine, type TypeLineRead } from "./printingCues";
 import type { RgbaImage } from "./preprocess";
 
 export type CropPlan = {
@@ -78,13 +79,21 @@ export type CardOcrResult = {
   collector: CollectorInfo | null;
   /** The bottom line of an older card, read when the collector block named no set. */
   bottom?: BottomLineInfo | null;
+  /** The type line's words, see ./printingCues.ts. */
+  typeLine?: TypeLineRead | null;
   rawTitle: string;
   rawCollector: string;
   rawBottom?: string;
+  rawTypeLine?: string;
 };
 
 /** Turn raw Tesseract text into a name and collector info. */
-export function interpretOcr(rawTitle: string, rawCollector: string, rawBottom?: string): CardOcrResult {
+export function interpretOcr(
+  rawTitle: string,
+  rawCollector: string,
+  rawBottom?: string,
+  rawTypeLine?: string,
+): CardOcrResult {
   const name = extractCardName(rawTitle) || null;
   const info = parseCollectorInfo(rawCollector);
   const result: CardOcrResult = {
@@ -92,6 +101,7 @@ export function interpretOcr(rawTitle: string, rawCollector: string, rawBottom?:
     collector: isEmptyCollectorInfo(info) ? null : info,
     rawTitle,
     rawCollector,
+    ...(rawTypeLine === undefined ? {} : { typeLine: parseTypeLine(rawTypeLine), rawTypeLine }),
   };
   if (rawBottom === undefined) return result;
   const bottom = parseBottomLine(rawBottom);
@@ -296,7 +306,10 @@ export async function createCardOcr(onProgress?: (progress: number) => void): Pr
             if (rawBottom !== undefined && !isEmptyBottomLine(parseBottomLine(rawBottom))) break;
           }
         }
-        return interpretOcr(rawTitle, rawCollector, rawBottom);
+        // The type line's wording: older printings of a card often read
+        // differently from today's types (printingCues.ts).
+        const rawTypeLine = await recognize(cropForOcr(source, plan(CARD_REGIONS.typeLine)), PSM.SINGLE_LINE, "");
+        return interpretOcr(rawTitle, rawCollector, rawBottom, rawTypeLine);
       }),
     terminate: async () => {
       await worker.terminate();

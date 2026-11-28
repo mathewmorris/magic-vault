@@ -8,7 +8,7 @@
  * e2e/scan/seed-cards.mjs and makes the fake camera video. Skipped without
  * E2E_FAKE_CAMERA and E2E_SCAN_TARGET.
  *
- * Eight runs: the card upright, the card going in and out of focus like a
+ * Nine runs: the card upright, the card going in and out of focus like a
  * phone refocusing (E2E_FAKE_CAMERA_REFOCUS), wobbling in a hand
  * (E2E_FAKE_CAMERA_HELD; once added it must not be read again), held upside down
  * (E2E_FAKE_CAMERA_FLIPPED), with WebGPU switched on (SwiftShader, a software
@@ -19,6 +19,9 @@
  * calibrates focus first, on a camera made to look like a desktop webcam
  * whose lens can be set by hand (focusWebcamStub), checks the lens is held
  * still through the scan and that the setting comes back after a reload.
+ * The ninth is Mat's own Goblin Piledriver (Onslaught #205) from a frame of
+ * his webcam (E2E_FAKE_CAMERA_ONS, E2E_ONS_TARGET), which the scanner used to
+ * read as the Magic Online promo.
  *
  * Findings are also printed as GitHub annotations, so they show on the PR's
  * checks without opening the log.
@@ -31,6 +34,7 @@ const flippedVideoFile = process.env.E2E_FAKE_CAMERA_FLIPPED ?? videoFile;
 const refocusVideoFile = process.env.E2E_FAKE_CAMERA_REFOCUS;
 const heldVideoFile = process.env.E2E_FAKE_CAMERA_HELD;
 const oldVideoFile = process.env.E2E_FAKE_CAMERA_OLD;
+const onsVideoFile = process.env.E2E_FAKE_CAMERA_ONS;
 
 type Target = { name: string; set: string; collectorNumber: string };
 function readTarget(file: string | undefined): Target | null {
@@ -38,6 +42,7 @@ function readTarget(file: string | undefined): Target | null {
 }
 const target = readTarget(process.env.E2E_SCAN_TARGET);
 const oldTarget = readTarget(process.env.E2E_OLD_TARGET);
+const onsTarget = readTarget(process.env.E2E_ONS_TARGET);
 
 /** How long the models get to download and start. */
 const LOAD_TIMEOUT_MS = 150_000;
@@ -244,6 +249,7 @@ const CASES: ScanCase[] = [
   { id: "preview-user-vintage", label: "Vic, on WebGPU", video: videoFile, webGpu: true },
   { id: "preview-user-vintage", label: "Vic, older card", video: oldVideoFile, card: oldTarget, mayAsk: true },
   { id: "preview-user-collector", label: "Casey, focus calibrated first", video: videoFile, calibrate: true },
+  { id: "preview-user-vintage", label: "Vic, Mat's Goblin Piledriver (ONS 205)", video: onsVideoFile, card: onsTarget, mayAsk: true },
 ];
 
 // Each case needs its own camera video (a browser launch flag), so each

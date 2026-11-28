@@ -35,6 +35,8 @@ export const scanCardSelect = {
   finishes: true,
   // Against the copyright year on an older card's bottom line.
   released_at: true,
+  // Today's types, against the printed type line's wording (printingCues.ts).
+  type_line: true,
 } satisfies Prisma.CardSelect;
 
 export type ScanCard = Prisma.CardGetPayload<{ select: typeof scanCardSelect }>;

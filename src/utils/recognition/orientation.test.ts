@@ -419,3 +419,47 @@ describe("readColourCues", () => {
     expect(readColourCues(landscape, 270)).toEqual({ border: null, rarityColour: null });
   });
 });
+
+describe("comparing card pictures when none are indexed", () => {
+  const goblinOns = card("gp-ons", "Goblin Piledriver", { set: "ons", collector_number: "205" });
+  const goblinOri = card("gp-ori", "Goblin Piledriver", { set: "ori", collector_number: "151" });
+  const nothingIndexed: ScanMatchResult = { matches: [], printing: null, named: [goblinOri, goblinOns] };
+
+  function withPictures(pictures: Record<string, number[] | null>) {
+    const f = fakes([nothingIndexed, nothingIndexed, nothingIndexed, nothingIndexed], [ocr("Goblin Piledriver")]);
+    const asked: string[] = [];
+    f.deps.embed = (image) => {
+      f.embedded.push(image);
+      return Promise.resolve([1, 0]);
+    };
+    f.deps.cardPicture = (c) => {
+      asked.push(c.id);
+      return Promise.resolve(pictures[c.id] ?? null);
+    };
+    return { f, asked };
+  }
+
+  it("ranks the printing whose art looks like the card first", async () => {
+    const { f, asked } = withPictures({ "gp-ons": [0.95, 0.31], "gp-ori": [0.2, 0.98] });
+    const out = await recognizeOriented({ cards: burst, best, quad: cardQuad(0) }, f.deps);
+    expect(asked.sort()).toEqual(["gp-ons", "gp-ori"]);
+    expect(out.picturesCompared).toBe(true);
+    expect(out.server.matches.map((x) => x.card.id)).toEqual(["gp-ons", "gp-ori"]);
+    expect(out.result.candidates[0]!.card.id).toBe("gp-ons");
+  });
+
+  it("leaves the ranking alone when no picture loads", async () => {
+    const { f } = withPictures({});
+    const out = await recognizeOriented({ cards: burst, best, quad: cardQuad(0) }, f.deps);
+    expect(out.picturesCompared).toBeUndefined();
+    expect(out.server.matches).toHaveLength(0);
+  });
+
+  it("doesn't fetch pictures when the server already matched the art", async () => {
+    const f = fakes([{ matches: [m(bolt, 0.9)], printing: null }], [ocr("Lightning Bolt")]);
+    const cardPicture = jest.fn(() => Promise.resolve([1]));
+    f.deps.cardPicture = cardPicture;
+    await recognizeOriented({ cards: burst, best, quad: cardQuad(0) }, f.deps);
+    expect(cardPicture).not.toHaveBeenCalled();
+  });
+});

@@ -498,9 +498,9 @@ describe("signals", () => {
       expect(withColour.candidates[0]!.reasons).toContain("rarity matches");
     });
 
-    test("the symbol colour is ignored for pre-2003 frames, where the symbol sits elsewhere", () => {
-      const oldCommon = { ...boltCommon, id: "bolt-old-common", frame: "1997" } as typeof boltCommon;
-      const oldUncommon = { ...boltUncommon, id: "bolt-old-uncommon", frame: "1997" } as typeof boltUncommon;
+    test("the symbol colour is ignored before rarity colours (Exodus, 1998)", () => {
+      const oldCommon = { ...boltCommon, id: "bolt-old-common", frame: "1993" } as typeof boltCommon;
+      const oldUncommon = { ...boltUncommon, id: "bolt-old-uncommon", frame: "1993" } as typeof boltUncommon;
       const matches = [match(oldUncommon, 0.841), match(oldCommon, 0.839), match(blast, 0.4)];
       const result = rankRecognition({
         matches,
@@ -512,6 +512,17 @@ describe("signals", () => {
 
       expect(result.candidates[0]!.card.id).toBe("bolt-old-uncommon");
       expect(signal(result.candidates[0]!, "rarity")).toHaveLength(0);
+
+      // A 1997-frame card from before Exodus: black symbols too.
+      const mirage = { ...boltCommon, id: "bolt-mir", frame: "1997", released_at: "1996-10-08" } as typeof boltCommon;
+      const early = rankRecognition({ matches: [match(mirage, 0.84)], printing: null, ocrName: null, collector: null, rarityColour: { value: "rare", quality: 0.9 } });
+      expect(signal(early.candidates[0]!, "rarity")).toHaveLength(0);
+    });
+
+    test("1997-frame cards from Exodus on have rarity colours, like Onslaught's", () => {
+      const ons = { ...boltCommon, id: "bolt-ons", frame: "1997", released_at: "2002-10-07" } as typeof boltCommon;
+      const result = rankRecognition({ matches: [match(ons, 0.84)], printing: null, ocrName: null, collector: null, rarityColour: { value: "common", quality: 0.9 } });
+      expect(signal(result.candidates[0]!, "rarity")).toHaveLength(1);
     });
 
     test("a clean mythic read doesn't let a common win on a hair of similarity", () => {
@@ -914,7 +925,8 @@ describe("changing knobs for a session (the tuning panel)", () => {
 
   test("a knob set to 0 stops counting, and the scanner asks", () => {
     expect(rankRecognition(input).confident).toBe(true);
-    setKnobs({ YEAR_BONUS: 0 });
+    // The year and the frame era it implies both point at M12.
+    setKnobs({ YEAR_BONUS: 0, FRAME_BONUS: 0, FRAME_PENALTY: 0 });
     expect(rankRecognition(input).confident).toBe(false);
   });
 
@@ -979,15 +991,73 @@ describe("set symbol", () => {
     expect(signal(result.candidates[0]!, "symbol")[0]!.agreement).toBe(0);
   });
 
-  test("old frames get no symbol evidence", () => {
-    const old = { ...boltM11, id: "bolt-old", frame: "1997" } as typeof boltM11;
+  test("the 1993 frame's core sets print no symbol, so get no symbol evidence", () => {
+    const old = { ...boltM11, id: "bolt-old", frame: "1993" } as typeof boltM11;
     const result = rankRecognition({ ...base, matches: [match(old, 0.84)], setSymbol: { scores: { m11: 0.9 }, quality: 0.9 } });
     expect(signal(result.candidates[0]!, "symbol")).toHaveLength(0);
+  });
+
+  test("the 1997 frame has its symbol on the type line too, so it counts", () => {
+    const old = { ...boltM11, id: "bolt-old", frame: "1997" } as typeof boltM11;
+    const result = rankRecognition({ ...base, matches: [match(old, 0.84)], setSymbol: { scores: { m11: 0.9 }, quality: 0.9 } });
+    expect(signal(result.candidates[0]!, "symbol")).toHaveLength(1);
+  });
+
+  test("a digital-only set is never the rival that wins the symbol", () => {
+    const prm = { ...boltM11, id: "bolt-prm", set: "prm", collector_number: "31415" } as typeof boltM11;
+    const result = rankRecognition({
+      ...base,
+      matches: [match(boltM11, 0.84), match(prm, 0.84)],
+      setSymbol: { scores: { m11: 0.6, prm: 0.9 }, quality: 0.9 },
+    });
+    expect(result.candidates.map((c) => c.card.id)).toEqual(["bolt-m11"]);
+    expect(signal(result.candidates[0]!, "symbol")[0]!.agreement).toBeGreaterThan(0);
   });
 
   test("the tuning panel's knobs change it", () => {
     setKnobs({ SYMBOL_MATCH: 0.9 });
     const result = rankRecognition({ ...base, setSymbol: { scores: { m11: 0.86, "2xm": 0.52 }, quality: 0.8 } });
     expect(signal(byId(result, "bolt-m11"), "symbol")[0]!.agreement).toBe(0);
+  });
+});
+
+describe("Mat's Goblin Piledriver (Onslaught #205, no pictures indexed)", () => {
+  const at = (date: string, extra: Partial<ScanCard> = {}) => ({ released_at: date, type_line: "Creature — Goblin Warrior", ...extra }) as Partial<ScanCard>;
+  const ons = card("gp-ons", "Goblin Piledriver", "ons", "205", at("2002-10-07", { frame: "1997" }));
+  const prm = card("gp-prm", "Goblin Piledriver", "prm", "31415", at("2008-11-01", { frame: "2003" }));
+  const vma = card("gp-vma", "Goblin Piledriver", "vma", "174", at("2014-06-16", { frame: "2003" }));
+  const ori = card("gp-ori", "Goblin Piledriver", "ori", "151", at("2015-07-17", { frame: "2015" }));
+  const wc03 = card("gp-wc03", "Goblin Piledriver", "wc03", "dz205", at("2003-08-01", { frame: "1997", border_color: "gold" }));
+  const named = [prm, vma, ori, ons, wc03];
+  const base: RecognitionInput = { matches: [], printing: null, named, ocrName: "Goblin Piledriver", collector: null };
+
+  test("Magic Online-only printings are never offered for a paper card", () => {
+    const ids = rankRecognition(base).candidates.map((c) => c.card.id);
+    expect(ids).not.toContain("gp-prm");
+    expect(ids).not.toContain("gp-vma");
+  });
+
+  test("the old type line wording puts the Onslaught printing first", () => {
+    const result = rankRecognition({ ...base, typeLine: { types: ["Creature"], subtypes: ["Goblin"] } });
+    expect(result.candidates[0]!.card.id).toBe("gp-ons");
+    expect(signal(byId(result, "gp-ori"), "type")[0]?.agreement).toBeLessThan(0);
+  });
+
+  test("number, total and year are decisive", () => {
+    const result = rankRecognition({ ...base, collector: collector(null, "205", { total: "350" }), printedYear: 2002 });
+    expect(result.candidates[0]!.card.id).toBe("gp-ons");
+    expect(result.candidates[0]!.reasons).toContain("number, year and name match");
+    expect(result.confident).toBe(true);
+  });
+
+  test("a number bigger than the set's total is a misread and counts for nothing", () => {
+    const result = rankRecognition({ ...base, collector: collector(null, "351", { total: "350" }) });
+    expect(result.confident).toBe(false);
+  });
+
+  test("the frame era read from the year counts against the 2015 frame", () => {
+    const result = rankRecognition({ ...base, printedYear: 2002 });
+    expect(signal(byId(result, "gp-ori"), "frame")[0]?.agreement).toBeLessThan(0);
+    expect(signal(byId(result, "gp-ons"), "frame")[0]?.agreement).toBeGreaterThan(0);
   });
 });

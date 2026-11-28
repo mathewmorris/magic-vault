@@ -3,8 +3,10 @@ import {
   decodeSymbol,
   encodeSymbol,
   fillHoles,
+  maskFill,
   normalizeSymbol,
   scoreSetSymbol,
+  shapeTrust,
   shapeToMask,
   symbolSimilarity,
   SYMBOL_SIZE,
@@ -131,5 +133,25 @@ describe("candidateSets", () => {
       "2xm",
     ]);
     expect(candidateSets(Array.from({ length: 20 }, (_, i) => ({ set: `s${i}` })), 3)).toEqual(["s0", "s1", "s2"]);
+  });
+});
+
+describe("how far a symbol's shape can be trusted", () => {
+  test("a blob that fills its box is a blurred read and isn't trusted", () => {
+    const solid = new Uint8Array(SYMBOL_SIZE * SYMBOL_SIZE).fill(1);
+    expect(maskFill(solid)).toBeCloseTo(1);
+    expect(shapeTrust(maskFill(solid))).toBe(0);
+    // A ring: half its box or so.
+    const ring = new Uint8Array(SYMBOL_SIZE * SYMBOL_SIZE);
+    const c = (SYMBOL_SIZE - 1) / 2;
+    for (let y = 0; y < SYMBOL_SIZE; y++)
+      for (let x = 0; x < SYMBOL_SIZE; x++) {
+        const r = Math.hypot(x - c, y - c);
+        if (r < c && r > c * 0.6) ring[y * SYMBOL_SIZE + x] = 1;
+      }
+    expect(maskFill(ring)).toBeLessThan(0.7);
+    expect(shapeTrust(maskFill(ring))).toBe(1);
+    expect(shapeTrust(0.9)).toBeGreaterThan(0);
+    expect(shapeTrust(0.9)).toBeLessThan(1);
   });
 });

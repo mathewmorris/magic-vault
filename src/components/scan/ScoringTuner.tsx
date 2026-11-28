@@ -83,6 +83,19 @@ const GROUPS: { title: string; knobs: [KnobName, string][] }[] = [
       ["YEAR_PENALTY", "Points off when it doesn't"],
       ["YEAR_MISMATCH_AGREEMENT", "Agreement when it doesn't"],
       ["YEAR_MISMATCH_QUALITY", "Trust when it doesn't"],
+      ["OLD_PRINTING_BONUS", "Points when number, year and name all fit"],
+    ],
+  },
+  {
+    title: "Type line and frame era",
+    knobs: [
+      ["TYPE_BONUS", "Type line points"],
+      ["TYPE_PENALTY", "Type line points off"],
+      ["TYPE_QUALITY", "Trust in the type line"],
+      ["FRAME_BONUS", "Frame era points"],
+      ["FRAME_PENALTY", "Frame era points off"],
+      ["FRAME_QUALITY", "Trust, frame known"],
+      ["FRAME_INFERRED_QUALITY", "Trust, frame guessed from the date"],
     ],
   },
   {
@@ -92,6 +105,8 @@ const GROUPS: { title: string; knobs: [KnobName, string][] }[] = [
       ["SYMBOL_MARGIN", "How much better than the next set"],
       ["SYMBOL_BONUS", "Points when the set fits"],
       ["SYMBOL_PENALTY", "Points off when another set fits better"],
+      ["SYMBOL_BLOCKY_FILL", "Fill where trust starts to drop (a blob, not a shape)"],
+      ["SYMBOL_SOLID_FILL", "Fill where the shape isn't trusted at all"],
     ],
   },
   {

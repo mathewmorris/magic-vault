@@ -181,6 +181,8 @@ jobs:
       E2E_FAKE_CAMERA_HELD: ${{ github.workspace }}/e2e-out/card-held.y4m
       E2E_FAKE_CAMERA_OLD: ${{ github.workspace }}/e2e-out/old-card.y4m
       E2E_OLD_TARGET: ${{ github.workspace }}/e2e-out/old-target.json
+      E2E_FAKE_CAMERA_ONS: ${{ github.workspace }}/e2e-out/goblin-piledriver-ons.y4m
+      E2E_ONS_TARGET: ${{ github.workspace }}/e2e-out/ons-target.json
       E2E_SCAN_TARGET: ${{ github.workspace }}/e2e-out/target.json
       E2E_SOURCE_MAPS: "1"
     steps:
@@ -222,6 +224,11 @@ jobs:
           ffmpeg -loglevel error -loop 1 -i e2e-out/old-card.png \
             -vf "scale=-2:1040,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=0x2a2a2a,format=yuv420p" \
             -t 4 -r 15 e2e-out/old-card.y4m
+          # Mat's Goblin Piledriver (Onslaught #205), a frame from his own
+          # 1080p webcam on his desk, cropped and scaled back up to 720p.
+          ffmpeg -loglevel error -loop 1 -i e2e/fixtures/goblin-piledriver-ons.png \
+            -vf "scale=1280:720,format=yuv420p" \
+            -t 4 -r 15 e2e-out/goblin-piledriver-ons.y4m
 
       - name: Build
         run: npm run build
