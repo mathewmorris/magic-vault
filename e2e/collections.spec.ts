@@ -157,7 +157,7 @@ async function browse(page: Page, user: string, size: string, problems: string[]
 }
 
 test.describe("desktop", () => {
-  test.use({ ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } });
+  test.use({ viewport: { width: 1440, height: 900 } });
 
   for (const user of TEST_USERS) {
     test(`${user} can browse collections`, async ({ page }) => {
