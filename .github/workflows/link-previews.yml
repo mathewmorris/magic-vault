@@ -1,7 +1,8 @@
 name: Link previews
 # What chat apps show for a shared Magic Vault link: reads card and site pages
 # the way a crawler does (no JS), checks the preview image, and loads the card
-# page in Chromium signed out and as each preview test user.
+# page in Chromium signed out and as each preview test user. Also drives the
+# card page's share buttons (e2e/share.spec.ts).
 on:
   pull_request:
   workflow_dispatch:
@@ -62,6 +63,8 @@ jobs:
           for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:3000 && break; sleep 1; done
           curl -sf -o /dev/null http://localhost:3000 || { cat e2e-out/server.log; exit 1; }
           npx playwright test e2e/link-preview.spec.ts --reporter=list --retries=0
+          # Share buttons on the card page, desktop, phone and each test user.
+          E2E_SHOTS=e2e-out npx playwright test e2e/share.spec.ts --reporter=list --retries=1
           # Keep the card preview so it can be looked at.
           curl -sf -o e2e-out/goblin-grenade-preview.png \
             http://localhost:3000/card/c5dacb5a-68d7-4eb0-b3ba-b1b96a100d3c/opengraph-image

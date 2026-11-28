@@ -16,9 +16,11 @@ import {
   type Legality,
 } from "~/utils/cardDetail";
 import { splitOracleText, splitSymbols } from "~/utils/manaSymbols";
+import { cardShareText } from "~/utils/share";
 import BuyLinks from "./BuyLinks";
 import Button from "./Button";
 import ManaSymbols, { SymbolText } from "./ManaSymbols";
+import ShareButtons from "./share/ShareButtons";
 
 export type CardDetailData = RouterOutputs["card"]["byId"];
 
@@ -240,8 +242,11 @@ function Printings({ card }: { card: CardDetailData }) {
 export default function CardDetail({
   card,
   rulings = null,
+  shareUrl,
 }: {
   card: CardDetailData;
+  /** The card page's public address, for the share buttons. None, no buttons. */
+  shareUrl?: string;
   /** From the server when the synced table has them; null to fetch them here. */
   rulings?: CardRuling[] | null;
 }) {
@@ -284,6 +289,9 @@ export default function CardDetail({
           <Button type="button" onClick={() => setSide((current) => (current + 1) % images.length)}>
             Flip to {faces[(side + 1) % images.length]?.name ?? "other side"}
           </Button>
+        )}
+        {shareUrl && (
+          <ShareButtons url={shareUrl} text={cardShareText(card.name)} heading="Share this card" />
         )}
       </div>
 
