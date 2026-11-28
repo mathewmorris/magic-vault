@@ -23,14 +23,29 @@ function isCiImageProxy(url: string) {
   return !!process.env.CI && url.includes("/_next/image");
 }
 
+/**
+ * Requests that only fail off Vercel: its analytics scripts under /_vercel/
+ * 404 on `next start`, and the CI image proxy (above).
+ */
+function isOffVercelOnly(url: string) {
+  if (isCiImageProxy(url)) return true;
+  try {
+    return new URL(url).pathname.startsWith("/_vercel/");
+  } catch {
+    return false;
+  }
+}
+
 /** Page errors, console errors, and failed or 4xx/5xx same-origin requests. */
 function watchPage(page: Page): string[] {
   const problems: string[] = [];
   page.on("pageerror", (err) => problems.push(`page error: ${err.message}`));
   page.on("console", (msg) => {
     if (msg.type() !== "error") return;
-    if (isCiImageProxy(msg.location().url)) return;
-    problems.push(`console: ${msg.text()}`);
+    // A failed load logs with the resource's own address as its location.
+    const where = msg.location().url;
+    if (isOffVercelOnly(where)) return;
+    problems.push(`console: ${msg.text()} (${where})`);
   });
   page.on("requestfailed", (request) => {
     const failure = request.failure()?.errorText ?? "";
@@ -40,7 +55,7 @@ function watchPage(page: Page): string[] {
   });
   page.on("response", (response) => {
     const url = new URL(response.url());
-    if (url.pathname.startsWith("/_vercel/") || isCiImageProxy(response.url())) return;
+    if (isOffVercelOnly(response.url())) return;
     if (url.origin === new URL(page.url() || "http://x").origin && response.status() >= 400) {
       problems.push(`${response.status()} ${url.pathname}`);
     }
@@ -174,6 +189,9 @@ for (const name of TEST_USERS) {
     await page.goto("/preview-login");
     await page.getByRole("button", { name: new RegExp(name) }).click();
     await page.waitForURL((url) => url.pathname === "/");
+    // Let the home page finish its own queries, or leaving it mid-fetch logs
+    // tRPC "Failed to fetch" errors that have nothing to do with sharing.
+    await page.waitForLoadState("networkidle");
     await page.goto(`/card/${GOBLIN_GRENADE}`);
     const section = shareSection(page);
     const url = await cardUrl(page);
