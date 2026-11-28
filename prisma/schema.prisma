@@ -73,6 +73,27 @@ model CardPrice {
   updatedAt DateTime @default(now())
 }
 
+// Official rulings for one oracle card (every printing of a card shares
+// them), from Scryfall's "rulings" bulk file. rulings is a JSON array of
+// { source: "wotc" | "scryfall", published_at: "YYYY-MM-DD", comment },
+// oldest first. Kept by scryfall-data-broker/rulings_sync.py; a card with no
+// rulings has no row. Not a foreign key: oracle_id isn't unique on Card.
+model CardRuling {
+  oracle_id String   @id
+  rulings   Json     @db.JsonB
+  updatedAt DateTime @default(now())
+}
+
+// When a bulk sync last finished, by name ("rulings"). The card page only
+// trusts a missing CardRuling row to mean "no rulings" once the rulings sync
+// has run; before that it asks Scryfall.
+model SyncState {
+  name          String   @id
+  bulkUpdatedAt String?
+  itemCount     Int?
+  syncedAt      DateTime @default(now())
+}
+
 // Image embedding of one card face, for AI card recognition. Built by
 // scripts/embed-cards.ts from Scryfall's "normal" image. modelId is
 // EMBED_MODEL.id (src/utils/recognition/model.ts): a new model or new

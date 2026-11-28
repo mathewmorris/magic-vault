@@ -141,5 +141,87 @@ class PostgresSyncTest(unittest.TestCase):
         self.assertEqual(rows[renamed[0]['id']][0], 'Renamed')
 
 
+RULING_A = 'f97e405d-4c24-4d4d-9e19-e349c073113c'
+RULING_B = 'ae92942b-919c-4ea9-b693-85fcef765d5a'
+RULING_C = 'edd531b9-f615-4399-8c8c-1c5e18c4acbf'
+
+
+def ruling(oracle_id, comment='A ruling.', published_at='2009-10-01'):
+    return {'object': 'ruling', 'oracle_id': oracle_id, 'source': 'wotc',
+            'published_at': published_at, 'comment': comment}
+
+
+@unittest.skipUnless(URL, 'BROKER_TEST_DATABASE_URL not set')
+class PostgresRulingsSyncTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.conn = sync.connect_with_retry(URL, attempts=1)
+        with self.conn.cursor() as cur:
+            cur.execute('DELETE FROM "CardRuling"')
+            cur.execute('DELETE FROM "SyncState"')
+        self.conn.commit()
+
+    def tearDown(self):
+        self.conn.close()
+        self.tmp.cleanup()
+
+    def apply(self, entries, **overrides):
+        path = os.path.join(self.tmp.name, 'rulings.json')
+        with open(path, 'w') as f:
+            json.dump(entries, f)
+        values = dict(rulings=path,
+                      state_dir=os.path.join(self.tmp.name, 'state'),
+                      updated_at='T', dry_run=False, full=False,
+                      batch_size=2, min_cards=1)
+        values.update(overrides)
+        with mock.patch.dict(os.environ, {'DATABASE_URL': URL}), \
+                redirect_stdout(io.StringIO()) as out, \
+                self.assertLogs('sync', level='INFO'):
+            sync.cmd_apply_rulings(argparse.Namespace(**values))
+        return out.getvalue()
+
+    def rows(self):
+        self.conn.rollback()
+        with self.conn.cursor() as cur:
+            cur.execute('SELECT oracle_id, rulings, xmin::text '
+                        'FROM "CardRuling"')
+            return {r[0]: (r[1], r[2]) for r in cur.fetchall()}
+
+    def sync_state(self):
+        self.conn.rollback()
+        with self.conn.cursor() as cur:
+            cur.execute('SELECT "bulkUpdatedAt", "itemCount" FROM "SyncState" '
+                        "WHERE name = 'rulings'")
+            return cur.fetchone()
+
+    def test_sync_then_incremental_sync(self):
+        out = self.apply([ruling(RULING_A, 'second', '2020-01-01'),
+                          ruling(RULING_A, 'first'), ruling(RULING_B),
+                          ruling(RULING_C)], updated_at='T1')
+        self.assertIn('4 rulings for 3 cards', out)
+        rows = self.rows()
+        self.assertEqual([r['comment'] for r in rows[RULING_A][0]],
+                         ['first', 'second'])
+        self.assertEqual(self.sync_state(), ('T1', 3))
+
+        # B reworded, C lost its rulings, A untouched.
+        out = self.apply([ruling(RULING_A, 'second', '2020-01-01'),
+                          ruling(RULING_A, 'first'),
+                          ruling(RULING_B, 'Reworded.')], updated_at='T2')
+        self.assertIn('Deleted 1 rows', out)
+        after = self.rows()
+        self.assertEqual(set(after), {RULING_A, RULING_B})
+        self.assertEqual(after[RULING_A][1], rows[RULING_A][1])
+        self.assertEqual(after[RULING_B][0][0]['comment'], 'Reworded.')
+        self.assertEqual(self.sync_state(), ('T2', 2))
+
+    def test_lost_state_rewrites_nothing_that_matches(self):
+        entries = [ruling(RULING_A), ruling(RULING_B)]
+        self.apply(entries)
+        before = self.rows()
+        self.apply(entries, state_dir=os.path.join(self.tmp.name, 'fresh'))
+        self.assertEqual(self.rows(), before)
+
+
 if __name__ == '__main__':
     unittest.main()

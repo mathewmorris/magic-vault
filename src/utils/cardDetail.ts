@@ -136,3 +136,22 @@ export function formatRarity(rarity: string | null | undefined): string | undefi
   if (!rarity) return undefined;
   return rarity.charAt(0).toUpperCase() + rarity.slice(1);
 }
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * A ruling's date ("2009-10-01") as "Oct 1, 2009". Built by hand so it reads
+ * the same on the server and in every browser, whatever the time zone.
+ * Anything that isn't a plain date comes back as it was.
+ */
+export function formatRulingDate(date: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  const month = match ? MONTHS[Number(match[2]) - 1] : undefined;
+  if (!match || !month) return date;
+  return `${month} ${Number(match[3])}, ${match[1]}`;
+}
+
+/** Who wrote a ruling: Wizards' official rulings, or Scryfall's own notes. */
+export function rulingSourceLabel(source: string): string {
+  return source === "wotc" ? "Wizards of the Coast" : source === "scryfall" ? "Scryfall note" : source;
+}

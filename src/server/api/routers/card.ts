@@ -12,8 +12,10 @@ import {
     isScryfallFallbackEnabled,
     isScryfallId,
     scryfall,
+    type RulingsOutcome,
     type ScryfallRuling,
 } from "~/server/scryfall/client";
+import { rulingOracleIds, rulingsFromDb } from "~/server/rulings/cardRulings";
 import { buyLinks } from "~/utils/buyLinks";
 
 /** How many other printings the card page lists. */
@@ -68,22 +70,37 @@ export const cardRouter = createTRPCRouter({
             };
         }),
     rulings: publicProcedure
-        .meta({ description: "A card's rulings, fetched from Scryfall when asked for." })
+        .meta({ description: "A card's rulings: from the synced CardRuling table, or Scryfall before the first sync." })
         .input(z.object({ id: z.string().max(64) }))
-        .query(async ({ input }): Promise<ScryfallRuling[]> => {
+        .query(async ({ ctx, input }): Promise<ScryfallRuling[]> => {
+            const card = await ctx.prisma.card.findUnique({
+                where: { id: input.id },
+                select: { oracle_id: true, card_faces: true },
+            });
+            if (card) {
+                const stored = await rulingsFromDb(ctx.prisma, rulingOracleIds(card));
+                if (stored) return stored;
+            }
+
             if (!isScryfallId(input.id) || !isScryfallFallbackEnabled()) return [];
 
+            let outcome: RulingsOutcome;
             try {
-                const outcome = await scryfall.getRulings(input.id);
-                if (outcome.status === "ok") return outcome.rulings;
-                if (outcome.status === "error") {
-                    console.warn("Scryfall rulings fetch failed:", outcome.message);
-                }
+                outcome = await scryfall.getRulings(input.id);
             } catch (err) {
                 console.error("Scryfall rulings fetch failed", err);
+                outcome = { status: "error", message: "request failed" };
             }
-            // Rulings are extra; the card page still works without them.
-            return [];
+            if (outcome.status === "ok") return outcome.rulings;
+            if (outcome.status === "skipped") return [];
+            if (outcome.status === "error") {
+                console.warn("Scryfall rulings fetch failed:", outcome.message);
+            }
+            // Not "no rulings": the page says it couldn't load them and offers a retry.
+            throw new TRPCError({
+                code: outcome.status === "rate_limited" ? "TOO_MANY_REQUESTS" : "INTERNAL_SERVER_ERROR",
+                message: "Couldn't load rulings right now",
+            });
         }),
     findMany: publicProcedure.input(z.object({ cardIds: z.string().array() })).query(async ({ ctx, input }) => {
         const cards = await ctx.prisma.card.findMany({

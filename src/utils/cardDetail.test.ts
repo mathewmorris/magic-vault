@@ -1,8 +1,10 @@
 import {
   cardImages,
   formatRarity,
+  formatRulingDate,
   legalityRows,
   readCardFaces,
+  rulingSourceLabel,
   smallImage,
 } from "./cardDetail";
 
@@ -115,5 +117,24 @@ describe("formatRarity", () => {
   test("capitalizes", () => {
     expect(formatRarity("mythic")).toBe("Mythic");
     expect(formatRarity(null)).toBeUndefined();
+  });
+});
+
+describe("formatRulingDate", () => {
+  test("reads like Oct 1, 2009", () => {
+    expect(formatRulingDate("2009-10-01")).toBe("Oct 1, 2009");
+    expect(formatRulingDate("2024-12-31")).toBe("Dec 31, 2024");
+  });
+
+  test("leaves anything else alone", () => {
+    expect(formatRulingDate("2009-13-01")).toBe("2009-13-01");
+    expect(formatRulingDate("soon")).toBe("soon");
+  });
+});
+
+describe("rulingSourceLabel", () => {
+  test("names who wrote the ruling", () => {
+    expect(rulingSourceLabel("wotc")).toBe("Wizards of the Coast");
+    expect(rulingSourceLabel("scryfall")).toBe("Scryfall note");
   });
 });
