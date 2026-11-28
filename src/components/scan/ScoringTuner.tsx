@@ -158,12 +158,12 @@ export default function ScoringTuner() {
   const changed = Object.keys(overrides).length;
 
   return (
-    <details className="text-sm text-gray-300" data-testid="scoring-tuner">
+    <details className="text-sm text-gray-700 dark:text-gray-300" data-testid="scoring-tuner">
       <summary className="cursor-pointer">
         Tune the scorecard{changed > 0 ? ` (${changed} changed)` : ""}
       </summary>
       <div className="mt-2 flex flex-col gap-3">
-        <p className="text-gray-400">
+        <p className="text-gray-600 dark:text-gray-400">
           Changes count from the next scan, for this tab only, and go back to normal when you close it. The debug
           view shows what each cue read and scored. How it all adds up: docs/scanner-scoring.md in the repo.
         </p>
@@ -180,11 +180,11 @@ export default function ScoringTuner() {
                     value={drafts[name] ?? String(knobs[name])}
                     onChange={(event) => change(name, event.target.value)}
                     onBlur={() => setDrafts((d) => ({ ...d, [name]: undefined }))}
-                    className={`w-24 rounded bg-gray-800 px-2 py-1 ${isChanged ? "ring-2 ring-pink-500" : ""}`}
+                    className={`w-24 rounded bg-white border border-gray-300 dark:border-transparent dark:bg-gray-800 px-2 py-1 ${isChanged ? "ring-2 ring-pink-500" : ""}`}
                     aria-label={label}
                   />
                   <span>{label}</span>
-                  {isChanged && <span className="text-xs text-gray-400">(normally {DEFAULT_KNOBS[name]})</span>}
+                  {isChanged && <span className="text-xs text-gray-600 dark:text-gray-400">(normally {DEFAULT_KNOBS[name]})</span>}
                 </label>
               );
             })}
@@ -205,7 +205,7 @@ export default function ScoringTuner() {
 
         <fieldset className="flex flex-col gap-2">
           <legend className="font-semibold">Training log (this device only)</legend>
-          <p className="text-gray-400" data-testid="scan-log-counts">
+          <p className="text-gray-600 dark:text-gray-400" data-testid="scan-log-counts">
             {logCounts.kept} cards kept, {logCounts.picked} picked from the list, {logCounts.corrected} where the
             top card was wrong. The wrong ones teach it the most; about 100 of those is a good start.
           </p>

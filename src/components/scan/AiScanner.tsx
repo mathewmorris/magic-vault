@@ -388,8 +388,8 @@ function LockBanner({
         <p data-testid="locked-name" className="truncate text-2xl font-bold leading-tight sm:text-3xl">
           {option.name}
         </p>
-        {option.detail && <p className="text-xs text-gray-300">{option.detail}</p>}
-        {line && <p className="text-sm text-green-300">{line}</p>}
+        {option.detail && <p className="text-xs text-gray-700 dark:text-gray-300">{option.detail}</p>}
+        {line && <p className="text-sm text-green-700 dark:text-green-300">{line}</p>}
       </div>
       <div className="flex shrink-0 flex-col gap-2">
         {showUndo && (
@@ -940,7 +940,7 @@ export default function AiScanner({
       )}
       {notice && (
         <div className="flex flex-wrap items-center gap-3">
-          <p className="text-yellow-300">{notice}</p>
+          <p className="text-yellow-800 dark:text-yellow-300">{notice}</p>
           <Button type="button" onClick={rescan}>
             Rescan
           </Button>
@@ -958,7 +958,7 @@ export default function AiScanner({
 
       {listOpen && view && !lock && matchOptions.length === 0 && (
         <div className="flex flex-wrap items-center gap-3">
-          <p className="text-yellow-300">
+          <p className="text-yellow-800 dark:text-yellow-300">
             Couldn&apos;t match that card. Try again with better light or the card a little closer.
           </p>
           <Button type="button" onClick={rescan}>

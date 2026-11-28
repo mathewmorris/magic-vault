@@ -87,12 +87,12 @@ export default function ScanMatches({
                     className="rounded-lg"
                   />
                 ) : (
-                  <div className="flex h-[204px] w-[146px] items-center justify-center rounded-lg bg-gray-800 text-sm">
+                  <div className="flex h-[204px] w-[146px] items-center justify-center rounded-lg bg-gray-200 text-sm dark:bg-gray-800">
                     No image
                   </div>
                 )}
                 <span className="font-semibold">{match.name}</span>
-                {match.detail && <span className="text-xs text-gray-300">{match.detail}</span>}
+                {match.detail && <span className="text-xs text-gray-700 dark:text-gray-300">{match.detail}</span>}
                 <span className="text-xs text-gray-400">{Math.round(match.score * 100)}% match</span>
               </button>
             </li>
@@ -141,7 +141,7 @@ export default function ScanMatches({
                   : "Pick a card to add"}
             </Button>
           ) : (
-            <p className="text-sm text-yellow-300">Pick or create a collection to add this card.</p>
+            <p className="text-sm text-yellow-800 dark:text-yellow-300">Pick or create a collection to add this card.</p>
           )}
           {error && (
             <p role="alert" className="text-red-400">
