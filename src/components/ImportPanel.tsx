@@ -10,9 +10,8 @@ import {
 } from "~/utils/import/types";
 import { conditionLabel, languageLabel } from "~/utils/import/values";
 import { finishLabel } from "~/utils/price";
-import Button from "./Button";
 import ImportHelp, { IMPORT_SITES_LABEL } from "./collection/ImportHelp";
-import { mutedText, panel, primaryAction } from "./home/styles";
+import { mutedText, panel, primaryAction, secondaryAction } from "./home/styles";
 
 type Preview = RouterOutputs["collection"]["previewImport"];
 type MatchedLine = Preview["matched"][number];
@@ -173,13 +172,14 @@ export default function ImportPanel({ collectionId, onClose, onImported }: Impor
                     </code>
                     <span className="text-sm text-gray-600 dark:text-gray-400">{line.reason}</span>
                   </div>
-                  <Button
+                  <button
                     type="button"
+                    className={secondaryAction}
                     aria-label={`Drop line ${line.lineNumber}`}
                     onClick={() => setDismissed((current) => toggle(current, line.lineNumber))}
                   >
                     Drop
-                  </Button>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -223,12 +223,12 @@ export default function ImportPanel({ collectionId, onClose, onImported }: Impor
           >
             {apply.isLoading ? "Adding..." : `Add ${cardsLabel(total)}`}
           </button>
-          <Button type="button" disabled={apply.isLoading} onClick={() => setReviewing(false)}>
+          <button type="button" className={secondaryAction} disabled={apply.isLoading} onClick={() => setReviewing(false)}>
             Back
-          </Button>
-          <Button type="button" disabled={apply.isLoading} onClick={onClose}>
+          </button>
+          <button type="button" className={secondaryAction} disabled={apply.isLoading} onClick={onClose}>
             Cancel
-          </Button>
+          </button>
         </div>
       </section>
     );
@@ -307,9 +307,9 @@ export default function ImportPanel({ collectionId, onClose, onImported }: Impor
         >
           {preview.isLoading ? "Matching cards..." : "Preview"}
         </button>
-        <Button type="button" disabled={preview.isLoading} onClick={onClose}>
+        <button type="button" className={secondaryAction} disabled={preview.isLoading} onClick={onClose}>
           Cancel
-        </Button>
+        </button>
       </div>
     </section>
   );
