@@ -14,7 +14,7 @@ const headers = { "User-Agent": "magic-vault-ci/1.0", Accept: "application/json"
 // e2e/collections.spec.ts counts on. Without one, Scryfall picks.
 const NAMES = [
   // Casey's Trade binder and Bulk commons.
-  "Lightning Bolt|2xm",
+  "Lightning Bolt|a25",
   "Counterspell",
   "Sol Ring|cmm",
   "Llanowar Elves|dom",
@@ -48,6 +48,20 @@ async function scryfall(url) {
   return response.json();
 }
 
+/** The printing from that set, or Scryfall's pick if the set doesn't have it. */
+async function named(name, set) {
+  const query = new URLSearchParams({ exact: name });
+  if (!set) return scryfall(`https://api.scryfall.com/cards/named?${query}`);
+  query.set("set", set);
+  try {
+    return await scryfall(`https://api.scryfall.com/cards/named?${query}`);
+  } catch (err) {
+    console.warn(`${name} not found in ${set}, using Scryfall's pick: ${err.message}`);
+    await new Promise((r) => setTimeout(r, 120));
+    return named(name);
+  }
+}
+
 const toRow = (card) => ({
   id: card.id,
   name: card.name,
@@ -78,9 +92,7 @@ const toRow = (card) => ({
 const cards = [];
 for (const line of NAMES) {
   const [name, set] = line.split("|");
-  const query = new URLSearchParams({ exact: name });
-  if (set) query.set("set", set);
-  cards.push(await scryfall(`https://api.scryfall.com/cards/named?${query}`));
+  cards.push(await named(name, set));
   await new Promise((r) => setTimeout(r, 120));
 }
 
