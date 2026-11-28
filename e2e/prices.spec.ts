@@ -117,8 +117,11 @@ test("Casey's collection shows its value over time, starting today", async ({ pa
   const problems = watchPage(page);
   await signIn(page, "Casey");
   await page.getByRole("link", { name: /Trade binder/ }).first().click();
-  await expect(page.getByText(/Total value:/)).toBeVisible();
-  const total = (await page.getByText(/Total value:/).textContent()) ?? "";
+  // The Value stat is the first number in the collection's stats panel.
+  const stats = page.getByRole("region", { name: "Collection stats" });
+  const value = stats.getByRole("definition").first();
+  await expect(value).toContainText("$");
+  const total = (await value.textContent()) ?? "";
   const chart = page.getByRole("img", { name: /Collection value over time/ });
   await expect(chart).toBeVisible();
   // The chart's latest point is the page's own total.
