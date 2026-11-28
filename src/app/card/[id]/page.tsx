@@ -6,6 +6,7 @@ import CardDetail from "~/components/CardDetail";
 import { appRouter } from "~/server/api/root";
 import { createInnerTRPCContext } from "~/server/api/trpc";
 import { prisma } from "~/server/db";
+import { cardDescription } from "~/server/linkPreview/cardDescription";
 
 type CardPageProps = { params: Promise<{ id: string }> };
 
@@ -24,18 +25,27 @@ async function getCard(id: string) {
 
 export async function generateMetadata({ params }: CardPageProps): Promise<Metadata> {
   const { id } = await params;
-  // Just the name and type, so the title doesn't pay for the printings query.
+  // Just what the title and link preview need, so it doesn't pay for the
+  // printings query. The preview image comes from opengraph-image.tsx.
   const card = await prisma.card.findUnique({
     where: { id },
-    select: { name: true, type_line: true },
+    select: { name: true, type_line: true, set_name: true },
   });
   if (!card) return { title: "Card not found | Magic Vault" };
 
+  const title = `${card.name} | Magic Vault`;
+  const description = cardDescription(card);
   return {
-    title: `${card.name} | Magic Vault`,
-    description: card.type_line
-      ? `${card.name}, ${card.type_line}. Rules text, legality and printings.`
-      : `${card.name}. Rules text, legality and printings.`,
+    title,
+    description,
+    openGraph: {
+      type: "website",
+      siteName: "Magic Vault",
+      url: `/card/${id}`,
+      title: card.name,
+      description,
+    },
+    twitter: { card: "summary_large_image", title: card.name, description },
   };
 }
 
