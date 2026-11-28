@@ -107,7 +107,11 @@ test.describe("rulings after the sync (from the database)", () => {
 
   test("reversible card reads its faces' rulings (Bloomvine Regent)", async ({ page }) => {
     await page.goto(`/card/${RULINGS_CARDS.bloomvine}`);
-    await expect(rulings(page).getByText(/casts an omen card/)).toBeVisible();
+    // The bulk file can order same-day rulings differently from the API, so
+    // open the full list before looking for one.
+    const section = rulings(page);
+    await section.getByRole("button", { name: /^Show all \d+ rulings$/ }).click();
+    await expect(section.getByText(/casts an omen card/)).toBeVisible();
     await shot(page, "bloomvine");
   });
 
