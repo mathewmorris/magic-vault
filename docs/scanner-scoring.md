@@ -163,6 +163,17 @@ Scryfall's) and runs them through the same model as the camera's card, in the
 browser. How alike they are then counts as the image cue, just as an indexed
 match would. Each picture is fetched and embedded once per page.
 
+It only does this when what it read isn't enough on its own. A read that's
+already sure (a set code and number, say) stays as it is: reprints share art,
+so comparing pictures there turns a sure pick into a tie.
+
+### A name read with noise after it
+
+The title OCR often picks up a word or two past the name, like
+"Goblin Riledriver hi OF" off a soft webcam frame. The read cut to the
+candidate name's number of words counts too, at `NAME_EXTRA_WORDS` (0.95) of
+a clean read, so a one-letter slip plus noise still counts as the name.
+
 ## The score
 
 ```

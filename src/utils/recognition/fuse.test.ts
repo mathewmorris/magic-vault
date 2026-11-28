@@ -1031,6 +1031,14 @@ describe("Mat's Goblin Piledriver (Onslaught #205, no pictures indexed)", () => 
   const named = [prm, vma, ori, ons, wc03];
   const base: RecognitionInput = { matches: [], printing: null, named, ocrName: "Goblin Piledriver", collector: null };
 
+  test("noise read past the name (from his webcam's frame) still finds the card", () => {
+    const result = rankRecognition({ ...base, ocrName: "Goblin Riledriver hi OF" });
+    expect(result.candidates.map((c) => c.card.id)).toEqual(expect.arrayContaining(["gp-ons", "gp-ori", "gp-wc03"]));
+    expect(result.candidates[0]!.reasons.some((r) => r.startsWith("name read"))).toBe(true);
+    // A different card's name with noise after it doesn't.
+    expect(rankRecognition({ ...base, ocrName: "Goblin Guide hi OF" }).candidates).toHaveLength(0);
+  });
+
   test("Magic Online-only printings are never offered for a paper card", () => {
     const ids = rankRecognition(base).candidates.map((c) => c.card.id);
     expect(ids).not.toContain("gp-prm");

@@ -205,8 +205,19 @@ function sameName(a: ScanCard, b: ScanCard): boolean {
   return normalizeName(a.name) === normalizeName(b.name);
 }
 
+/**
+ * How far the title OCR reads as this card's name. OCR often picks up a word
+ * or two of noise past the name ("Goblin Riledriver hi OF"), so the read cut
+ * to the name's own number of words counts too, a little less than a clean read.
+ */
 function ocrNameScore(ocrName: string, card: ScanCard, face: number): number {
-  return Math.max(scoreCardName(ocrName, card.name), nameSimilarity(ocrName, faceName(card, face)));
+  const name = faceName(card, face);
+  const whole = Math.max(scoreCardName(ocrName, card.name), nameSimilarity(ocrName, name));
+  const read = ocrName.trim().split(/\s+/);
+  const length = name.trim().split(/\s+/).length;
+  if (read.length <= length) return whole;
+  const cut = nameSimilarity(read.slice(0, length).join(" "), name) * knobs.NAME_EXTRA_WORDS;
+  return Math.max(whole, cut);
 }
 
 /** "0157" and "157" are the same collector number. */

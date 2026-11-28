@@ -455,6 +455,16 @@ describe("comparing card pictures when none are indexed", () => {
     expect(out.server.matches).toHaveLength(0);
   });
 
+  it("doesn't fetch pictures when the reads already settled it", async () => {
+    const exact: ScanMatchResult = { matches: [], printing: goblinOns, named: [goblinOri, goblinOns] };
+    const f = fakes([exact, exact, exact, exact], [ocr("Goblin Piledriver", "ons", "205")]);
+    const cardPicture = jest.fn(() => Promise.resolve([1, 0]));
+    f.deps.cardPicture = cardPicture;
+    const out = await recognizeOriented({ cards: burst, best, quad: cardQuad(0) }, f.deps);
+    expect(out.result.confident).toBe(true);
+    expect(cardPicture).not.toHaveBeenCalled();
+  });
+
   it("doesn't fetch pictures when the server already matched the art", async () => {
     const f = fakes([{ matches: [m(bolt, 0.9)], printing: null }], [ocr("Lightning Bolt")]);
     const cardPicture = jest.fn(() => Promise.resolve([1]));

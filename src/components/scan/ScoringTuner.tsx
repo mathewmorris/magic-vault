@@ -54,6 +54,7 @@ const GROUPS: { title: string; knobs: [KnobName, string][] }[] = [
       ["NAME_WEIGHT", "Points for a perfect name"],
       ["NAME_FLOOR", "Name similarity that adds nothing"],
       ["NAME_AGREES", "Name similarity that counts as read"],
+      ["NAME_EXTRA_WORDS", "Name read with noise past it, counts at"],
       ["NAME_DEFAULT_QUALITY", "Trust in the name read"],
     ],
   },

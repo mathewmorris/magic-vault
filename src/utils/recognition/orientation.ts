@@ -338,6 +338,9 @@ export async function recognizeOriented(
  */
 async function withCardPictures(found: OrientedRecognition, deps: OrientedRecognitionDeps): Promise<OrientedRecognition> {
   if (!deps.cardPicture || found.server.matches.length > 0) return found;
+  // Already sure from what it read (a set and number, say): the art can only
+  // muddy that, since reprints share art.
+  if (found.result.confident) return found;
   const candidates = found.result.candidates.slice(0, MAX_PICTURES_COMPARED);
   if (candidates.length === 0) return found;
   let query: number[];

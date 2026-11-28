@@ -54,6 +54,11 @@ export const NAME_WEIGHT = 0.15;
 export const NAME_FLOOR = 0.6;
 /** Name similarity that counts as "read this card's name". */
 export const NAME_AGREES = 0.8;
+/**
+ * A title read with extra words past the name ("Goblin Riledriver hi OF"):
+ * the read cut to the name's length counts at this fraction of a clean read.
+ */
+export const NAME_EXTRA_WORDS = 0.95;
 /** How much to trust the name read when Tesseract doesn't say. */
 export const NAME_DEFAULT_QUALITY = 0.8;
 
@@ -271,6 +276,7 @@ export const DEFAULT_KNOBS = {
   NAME_WEIGHT,
   NAME_FLOOR,
   NAME_AGREES,
+  NAME_EXTRA_WORDS,
   NAME_DEFAULT_QUALITY,
   EXACT_PRINTING_BONUS,
   SET_BONUS,
