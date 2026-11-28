@@ -78,8 +78,9 @@ function tilePrice(card: SearchCard): string | null {
   const priced =
     prices.find((price) => price.finish === "nonfoil" && price.cents !== null) ??
     prices.find((price) => price.cents !== null);
-  if (!priced || priced.cents === null) return null;
-  return priced.finish === "nonfoil" ? formatUsd(priced.cents) : `${finishLabel(priced.finish)} ${formatUsd(priced.cents)}`;
+  const cents = priced?.cents ?? null;
+  if (!priced || cents === null) return null;
+  return priced.finish === "nonfoil" ? formatUsd(cents) : `${finishLabel(priced.finish)} ${formatUsd(cents)}`;
 }
 
 /** "LEA · 161", colored by rarity like the set symbol. */
