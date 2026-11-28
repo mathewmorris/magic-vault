@@ -23,6 +23,8 @@ export const importCardSelect = {
   image_uris: true,
   card_faces: true,
   scryfall_uri: true,
+  // Picks the cheapest printing for a line with only a name.
+  price: { select: { prices: true } },
 } satisfies Prisma.CardSelect;
 
 export type ImportCard = Prisma.CardGetPayload<{ select: typeof importCardSelect }>;
