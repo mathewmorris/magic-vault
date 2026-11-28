@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 
 // Printing prices on the card page and the value chart on a collection
 // page, in a real browser. Run by the "Link previews" CI job, which seeds
@@ -55,6 +55,14 @@ async function shot(page: Page, name: string, region?: ReturnType<Page["getByRol
   await page.screenshot({ path: `${SHOTS}/prices-${name}.png`, fullPage: true });
 }
 
+/**
+ * A finish's price in the Market price boxes. The chart's table view (folded
+ * away in a <details>) holds the same amounts, so it's left out.
+ */
+function priceBox(region: Locator, amount: string): Locator {
+  return region.locator("span", { hasText: new RegExp(`^\\${amount.replace(".", "\\.")}$`) }).first();
+}
+
 async function signIn(page: Page, name: string) {
   await page.goto("/preview-login");
   await page.getByRole("button", { name: new RegExp(name) }).click();
@@ -68,8 +76,8 @@ test("card page shows this printing's price per finish and its history", async (
 
   const price = page.getByRole("region", { name: "Market price" });
   await expect(price).toBeVisible();
-  await expect(price.getByText("$3.23")).toBeVisible();
-  await expect(price.getByText("$18.20")).toBeVisible();
+  await expect(priceBox(price, "$3.23")).toBeVisible();
+  await expect(priceBox(price, "$18.20")).toBeVisible();
   await expect(price.getByText(/TCGplayer market price/)).toBeVisible();
 
   const chart = price.getByRole("img", { name: /Lightning Bolt price history/ });
@@ -96,7 +104,7 @@ test("card page shows this printing's price per finish and its history", async (
 
   await other.click();
   await page.waitForURL(`**/card/${BOLT_PLST}`);
-  await expect(page.getByRole("region", { name: "Market price" }).getByText("$0.61")).toBeVisible();
+  await expect(priceBox(page.getByRole("region", { name: "Market price" }), "$0.61")).toBeVisible();
   // Only non-foil for this one, so no legend.
   await expect(page.getByRole("region", { name: "Printings and prices" }).getByRole("listitem").first()).toContainText(
     "The List",
@@ -117,7 +125,7 @@ test("Casey's collection shows its value over time, starting today", async ({ pa
   const amount = total.match(/\$[\d,.]+/)?.[0];
   expect(amount).toBeTruthy();
   expect(await chart.getAttribute("aria-label")).toContain(amount!);
-  await shot(page, "collection", page.getByText("Value over time").locator(".."));
+  await shot(page, "collection", page.getByText("Value over time", { exact: true }).locator(".."));
   expect(problems).toEqual([]);
 });
 
@@ -127,7 +135,7 @@ for (const name of TEST_USERS) {
     const problems = watchPage(page);
     await signIn(page, name);
     await page.goto(`/card/${BOLT}`);
-    await expect(page.getByRole("region", { name: "Market price" }).getByText("$3.23")).toBeVisible();
+    await expect(priceBox(page.getByRole("region", { name: "Market price" }), "$3.23")).toBeVisible();
     await expect(page.getByRole("region", { name: "Printings and prices" })).toBeVisible();
     expect(problems).toEqual([]);
   });
