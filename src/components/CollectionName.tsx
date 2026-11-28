@@ -75,12 +75,18 @@ export default function CollectionName({ name, onSave, editable = true }: Collec
 
   if (!isEditing) {
     return (
-      <div className="flex items-center gap-4">
-        <h1 className="text-2xl">{name}</h1>
+      <div className="flex min-w-0 items-baseline gap-3">
+        <h1 className="truncate text-2xl font-bold tracking-tight" title={name}>
+          {name}
+        </h1>
         {editable && (
-          <Button type="button" onClick={startEditing}>
+          <button
+            type="button"
+            className="shrink-0 text-xs font-semibold text-gray-500 underline hover:text-pink-600 dark:text-gray-400 dark:hover:text-pink-300"
+            onClick={startEditing}
+          >
             Rename
-          </Button>
+          </button>
         )}
       </div>
     );
@@ -92,7 +98,7 @@ export default function CollectionName({ name, onSave, editable = true }: Collec
         <input
           aria-label="Collection name"
           aria-invalid={error != null}
-          className="flex-1 rounded px-2 py-1 text-black"
+          className="min-w-0 flex-1 rounded-lg border border-gray-300 px-2 py-1 text-black focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-500/30"
           type="text"
           value={draft}
           autoFocus
