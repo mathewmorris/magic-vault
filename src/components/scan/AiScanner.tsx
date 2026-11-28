@@ -1028,8 +1028,8 @@ export default function AiScanner({
       {textOnly && (
         <p className="text-sm text-gray-400">
           No card pictures are indexed yet, so this reads the name, the set and number at the bottom (on
-          older cards the number and copyright year) and the type line, then compares the card's art with each
-          likely printing's picture. When more than one printing fits, it asks you which.
+          older cards the number and copyright year) and the type line, then compares the card&apos;s art with each
+          likely printing&apos;s picture. When more than one printing fits, it asks you which.
         </p>
       )}
       {(loadState.status === "idle" || loadingProgress !== null) && (
