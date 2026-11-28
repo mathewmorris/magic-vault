@@ -455,6 +455,10 @@ describe("card procedures", () => {
       rarity: "common",
       image_uris: { small: `https://cards.scryfall.io/small/${id}.jpg` },
       card_faces: null,
+      oracle_id: `oracle-${id}`,
+      collector_number: "161",
+      finishes: ["nonfoil"],
+      prices: { usd: "1.00" },
       ...overrides,
     });
 
