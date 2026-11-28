@@ -13,10 +13,14 @@
 import { warpQuad, type Quad } from "./geometry";
 import type { RgbaImage } from "./preprocess";
 
-export const SIGNATURE_WIDTH = 12;
-export const SIGNATURE_HEIGHT = 16;
+/**
+ * Coarse on purpose: a held card's outline wobbles by a few pixels from tick
+ * to tick, and on a 12x16 grid that wobble alone could look like another card.
+ */
+export const SIGNATURE_WIDTH = 6;
+export const SIGNATURE_HEIGHT = 8;
 /** Warp this many times bigger, then average down, so a pixel of jitter doesn't change the signature. */
-const OVERSAMPLE = 4;
+const OVERSAMPLE = 8;
 
 /**
  * The card's grey levels on a SIGNATURE_WIDTH x SIGNATURE_HEIGHT grid,
@@ -54,7 +58,51 @@ export function signatureDistance(a: Float32Array, b: Float32Array): number {
 }
 
 /**
- * At or above this, it's a different card. Frames of one card held still
- * come in well under it; another card's art is far over it.
+ * At or above this, it's a different card. One card held still with its
+ * outline wobbling and its focus changing usually comes in under 0.3, now and
+ * then just over 0.45; another card is around 0.6 or more. So one look over
+ * the line isn't enough: see SwapWatch.
  */
 export const SWAP_SIGNATURE_DISTANCE = 0.45;
+
+/** Looks in a row past SWAP_SIGNATURE_DISTANCE before it counts as a new card. */
+export const SWAP_LOOKS = 3;
+
+/**
+ * Watches the card in view after a capture and says when it's been replaced.
+ *
+ * A single look past the line is usually the outline wobbling or the lens
+ * refocusing, and treating it as a new card rescans the card in hand over
+ * and over. So it takes SWAP_LOOKS looks in a row. Looks that clearly match
+ * become the new reference, so slow changes (light, a tilt) don't pile up.
+ */
+export class SwapWatch {
+  private reference: Float32Array | null = null;
+  private strikes = 0;
+
+  constructor(
+    private readonly looks = SWAP_LOOKS,
+    private readonly distance = SWAP_SIGNATURE_DISTANCE,
+  ) {}
+
+  /** Start watching from this capture (null stops watching). */
+  reset(signature: Float32Array | null): void {
+    this.reference = signature;
+    this.strikes = 0;
+  }
+
+  /** One live look. True once the card has looked different `looks` times in a row. */
+  check(signature: Float32Array | null): boolean {
+    if (!this.reference || !signature) return false;
+    const distance = signatureDistance(this.reference, signature);
+    if (distance >= this.distance) {
+      this.strikes += 1;
+      if (this.strikes < this.looks) return false;
+      this.reset(null);
+      return true;
+    }
+    this.strikes = 0;
+    if (distance < this.distance / 2) this.reference = signature;
+    return false;
+  }
+}

@@ -111,7 +111,8 @@ jest.mock("~/utils/recognition/ocr", () => ({
 }));
 
 // Text sharpness and the card signature, set per test. The real ones need real pixels.
-const mockLook = { sharpness: 1500, card: "first" as "first" | "second" };
+/** What the mocked cues see: text sharpness, which card, and odd looks to come (a wobble that reads as "second" once each). */
+const mockLook = { sharpness: 1500, card: "first" as "first" | "second", oddLooks: 0 };
 jest.mock("~/utils/recognition/geometry", () => ({
   ...jest.requireActual<object>("~/utils/recognition/geometry"),
   warpQuad: () => ({ data: new Uint8ClampedArray(4), width: 488, height: 680 }),
@@ -122,7 +123,11 @@ jest.mock("~/utils/recognition/focus", () => ({
 }));
 jest.mock("~/utils/recognition/cardSignature", () => ({
   ...jest.requireActual<object>("~/utils/recognition/cardSignature"),
-  cardSignature: () => (mockLook.card === "first" ? new Float32Array([1, -1, 1, -1]) : new Float32Array([-1, 1, -1, 1])),
+  cardSignature: () => {
+    const odd = mockLook.oddLooks > 0;
+    if (odd) mockLook.oddLooks -= 1;
+    return mockLook.card === "first" && !odd ? new Float32Array([1, -1, 1, -1]) : new Float32Array([-1, 1, -1, 1]);
+  },
 }));
 
 // ---- Test data ----
@@ -319,6 +324,7 @@ beforeEach(() => {
   setKnobs({});
   mockLook.sharpness = 1500;
   mockLook.card = "first";
+  mockLook.oddLooks = 0;
   (navigator as unknown as { vibrate?: unknown }).vibrate = mockVibrate;
   (window as unknown as { AudioContext?: unknown }).AudioContext = FakeAudioContext;
   mockState.status = readyStatus;
@@ -575,6 +581,22 @@ describe("AiScanner", () => {
     await waitFor(() => expect(lockedName()).toBe("Shock"));
     expect(mockAdd).toHaveBeenCalledTimes(2);
     expect(mockAdd).toHaveBeenLastCalledWith(expect.objectContaining({ id: "shock-m21" }));
+  });
+
+  test("a card held still that looks different for a moment isn't scanned again", async () => {
+    cardInView();
+    render(<Harness />);
+    await waitFor(() => expect(mockAdd).toHaveBeenCalledTimes(1));
+    expect(mockCaptureCard).toHaveBeenCalledTimes(1);
+
+    // The outline wobbles or the lens refocuses: two odd looks, then the
+    // same card again. That's not a swap, so no rescan (rescanning the card
+    // in hand over and over is what tore the preview on a phone).
+    mockLook.oddLooks = 2;
+    await waitFor(() => expect(mockLook.oddLooks).toBe(0));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
+    expect(mockCaptureCard).toHaveBeenCalledTimes(1);
+    expect(mockAdd).toHaveBeenCalledTimes(1);
   });
 
   test("unsure at first, sure on a second look: locks and adds once", async () => {

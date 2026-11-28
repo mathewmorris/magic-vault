@@ -61,12 +61,10 @@ describe("refocus", () => {
     expect(apply).toHaveBeenCalledWith({ advanced: [{ pointsOfInterest: [{ x: 0.5, y: 0.5 }] }] });
   });
 
-  test("only zoom: nudges it in and puts it back", async () => {
+  test("only zoom: leaves the zoom alone (it moves the picture and tears the preview)", async () => {
     const { track, apply } = fakeTrack({ zoom: { min: 1, max: 6 } });
-    (track as unknown as { getSettings: () => unknown }).getSettings = () => ({ zoom: 2 });
-    await expect(refocus(track, 0.5, 0.5)).resolves.toBe(true);
-    expect(apply).toHaveBeenNthCalledWith(1, { advanced: [{ zoom: 2.1 }] });
-    expect(apply).toHaveBeenNthCalledWith(2, { advanced: [{ zoom: 2 }] });
+    await expect(refocus(track, 0.5, 0.5)).resolves.toBe(false);
+    expect(apply).not.toHaveBeenCalled();
   });
 
   test("nothing offered (iPhone): false, and nothing asked of the camera", async () => {

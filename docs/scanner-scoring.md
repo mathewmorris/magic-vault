@@ -47,22 +47,26 @@ is too blurry, asks the camera to refocus, and looks again, up to
 If it's still blurry after that, it shows the pick list instead of guessing.
 
 Refocusing (`refocus` in `src/utils/scan/cameraFocus.ts`) uses whatever the
-camera offers, in this order: a one-shot focus on the card, then back to
-continuous; setting the focus point on the card again; or nudging the zoom 2%
-and back, which makes most cameras hunt again. iPhone Safari offers none of
-these to a web page. There, moving the card a little closer or further away is
-what makes it refocus, and the notice says so.
+camera offers: a one-shot focus on the card, then back to continuous, or
+setting the focus point on the card again. iPhone Safari offers neither to a
+web page. There, moving the card a little closer or further away is what makes
+it refocus, and the notice says so. It never touches the zoom: that moves the
+whole picture out from under the card's outline, and on an iPhone the preview
+visibly jumps and tears while the camera reconfigures.
 
 ### A different card in the same spot
 
 After a scan the tracker waits for the card to leave before it scans again.
 Slide one card off and the next one on fast, in the same place, and it never
-saw the first one leave. So at each capture it keeps a 12x16 grey thumbnail of
+saw the first one leave. So at each capture it keeps a 6x8 grey thumbnail of
 the card (`cardSignature.ts`), evened out so a change of light barely moves
-it. While it waits, it compares the card in view with that thumbnail. Past
-`SWAP_SIGNATURE_DISTANCE` (0.45) it counts as a different card and scans
-again. That's what lets a second printing of the same name, put down where the
-first one was, get its own scan.
+it, and compares the card in view with it on every tick. It's coarse on
+purpose: a card held in a hand wobbles a few pixels, which on a finer grid
+looked like a new card and rescanned the card in hand over and over. A new
+card takes `SWAP_LOOKS` (3) looks in a row past `SWAP_SIGNATURE_DISTANCE`
+(0.45); looks that clearly match become the new reference, so slow changes in
+light or tilt don't add up. That's what lets a second printing of the same
+name, put down where the first one was, get its own scan.
 
 The name and the set and number are read off the same flat card the picture
 model sees. The copyright line on an older card is only a few pixels tall

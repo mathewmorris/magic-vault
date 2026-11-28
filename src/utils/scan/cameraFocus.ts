@@ -52,9 +52,12 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /**
  * Make the camera focus again on a card that's held still but blurred: a
  * one-shot focus on the card where the browser offers it, else a fresh focus
- * point, else a tiny zoom in and back, which makes many cameras refocus.
- * True when any of these was taken. iPhones offer none of them to a web
- * page; there, moving the card a little is what makes the camera refocus.
+ * point. True when either was taken. iPhones offer neither to a web page;
+ * there, moving the card a little is what makes the camera refocus.
+ *
+ * No zoom nudge: changing the zoom moves the whole picture (the card's
+ * outline no longer fits it) and on iPhones the preview visibly jumps and
+ * tears while the camera reconfigures.
  */
 export async function refocus(track: MediaStreamTrack, x: number, y: number): Promise<boolean> {
   const caps = capabilities(track);
@@ -72,15 +75,5 @@ export async function refocus(track: MediaStreamTrack, x: number, y: number): Pr
     }
   }
   if (hasPoint && (await apply(track, { pointsOfInterest: [point] }))) return true;
-  const zoom = caps.zoom;
-  if (zoom && zoom.max > zoom.min) {
-    const current = (track.getSettings?.() as { zoom?: number } | undefined)?.zoom ?? zoom.min;
-    const nudged = Math.min(zoom.max, current + (zoom.max - zoom.min) * 0.02);
-    if (nudged !== current && (await apply(track, { zoom: nudged }))) {
-      await sleep(150);
-      await apply(track, { zoom: current });
-      return true;
-    }
-  }
   return false;
 }

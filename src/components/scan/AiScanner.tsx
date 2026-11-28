@@ -45,7 +45,7 @@ import { logScan, markLastUndone } from "~/utils/recognition/scanLog";
 import ScoringTuner from "./ScoringTuner";
 import type { Quad } from "~/utils/recognition/geometry";
 import { FocusSampler, quadBounds, regionSharpness, textSharpness } from "~/utils/recognition/focus";
-import { cardSignature, signatureDistance, SWAP_SIGNATURE_DISTANCE } from "~/utils/recognition/cardSignature";
+import { cardSignature, SwapWatch } from "~/utils/recognition/cardSignature";
 import { warpQuad } from "~/utils/recognition/geometry";
 import { knobs } from "~/utils/recognition/scoringConfig";
 import { focusAt, refocus } from "~/utils/scan/cameraFocus";
@@ -506,7 +506,7 @@ export default function AiScanner({
   /** Blurry looks in a row at this card (they don't count as attempts, up to MAX_SOFT_LOOKS). */
   const softLooksRef = useRef(0);
   /** What the card looked like when it was last captured, to spot another card put down in its place. */
-  const capturedSignatureRef = useRef<Float32Array | null>(null);
+  const swapWatchRef = useRef(new SwapWatch());
   const [noCardLong, setNoCardLong] = useState(false);
   /** The scan on screen: a lock, or the matches of an unsure one. */
   const [view, setView] = useState<KeptScan | null>(null);
@@ -822,15 +822,10 @@ export default function AiScanner({
         const tracker = trackerRef.current!;
         const liveQuad = detection && detection.source !== "guide" ? detection.quad : null;
         if (update.fire) {
-          capturedSignatureRef.current = liveQuad ? signatureOf(frame, liveQuad) : null;
+          swapWatchRef.current.reset(liveQuad ? signatureOf(frame, liveQuad) : null);
           void startCaptureRef.current("auto");
-        } else if (!tracker.isArmed && update.locked && liveQuad && capturedSignatureRef.current) {
-          const now = signatureOf(frame, liveQuad);
-          const distance = now ? signatureDistance(capturedSignatureRef.current, now) : 0;
-          if (distance >= SWAP_SIGNATURE_DISTANCE) {
-            capturedSignatureRef.current = null;
-            tracker.arm("swap");
-          }
+        } else if (!tracker.isArmed && update.locked && liveQuad) {
+          if (swapWatchRef.current.check(signatureOf(frame, liveQuad))) tracker.arm("swap");
         }
       } catch (error) {
         console.error("Live card detection failed", error);
