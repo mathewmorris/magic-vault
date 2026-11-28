@@ -786,8 +786,9 @@ export default function AiScanner({
         if (stopped) return;
         const video = frameSizeRef.current ?? { width: canvas.width, height: canvas.height };
         const toVideo = video.width / frame.width;
-        const quad =
-          detection && detection.source !== "guide" ? scaleQuad(detection.quad, toVideo) : null;
+        // Only an outline it's sure of counts as a card (the lock bar).
+        const sure = detection && detection.source !== "guide" && detection.score >= knobs.DETECT_MIN_SCORE;
+        const quad = sure ? scaleQuad(detection.quad, toVideo) : null;
         const now = Date.now();
         const update = trackerRef.current!.update(quad, video.width, video.height, now);
         lastQuadRef.current = quad;
@@ -820,7 +821,7 @@ export default function AiScanner({
         // A different card put down in the same spot never leaves the frame
         // or jumps, so the tracker wouldn't re-arm: compare how it looks.
         const tracker = trackerRef.current!;
-        const liveQuad = detection && detection.source !== "guide" ? detection.quad : null;
+        const liveQuad = sure ? detection.quad : null;
         if (update.fire) {
           swapWatchRef.current.reset(liveQuad ? signatureOf(frame, liveQuad) : null);
           void startCaptureRef.current("auto");

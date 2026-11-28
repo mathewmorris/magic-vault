@@ -17,6 +17,24 @@ That's not machine learning yet. It's a hand-built scorecard: we picked the
 points each cue is worth. The "Teaching it" section at the bottom is how we'd
 let real scans pick the points instead.
 
+## Finding the card
+
+The corner model guesses the card's four corners and says how sure it is.
+OpenCV's edge search is the backup. An outline only counts as a card when it
+is card-shaped: every corner between 65 and 115 degrees
+(`CARD_MIN_CORNER_ANGLE`), each side at least 70% of the side across from it
+(`CARD_MIN_SIDE_BALANCE`), the right proportions and big enough. The scanner
+only locks on an outline scored at least `DETECT_MIN_SCORE` (0.5). All three
+are in the tuner under "Finding the card".
+
+When the corner model is unsure (under 0.7), OpenCV looks too and the larger
+outline wins if it surrounds the other: the card is the outermost rectangle.
+A black-bordered card on a dark mat has almost no outer edge, so edge search
+stops at the coloured frame inside the border. When the band just outside the
+outline is flat, darker than inside and much smoother than what lies past it,
+the outline is grown by the border's width (`outerBorder.ts`), so the bottom
+line printed on the border isn't cut off.
+
 ## Getting a sharp picture
 
 Phones refocus the moment the picture holds still, which is exactly when a

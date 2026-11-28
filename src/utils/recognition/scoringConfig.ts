@@ -156,6 +156,22 @@ export const NAME_ALONE_SCORE = 0.95;
  */
 export const TEXT_SHARPNESS_MIN = 400;
 
+// ===== Finding the card =====
+
+/**
+ * The outline must be this sure before the scanner locks on it: the corner
+ * model's own score, or for OpenCV's edge search a score from how
+ * card-shaped the outline is (contourPick.ts).
+ */
+export const DETECT_MIN_SCORE = 0.5;
+/**
+ * Every corner of the outline within this many degrees of square... (65
+ * allows 65 to 115; a card tilted toward the camera stays near 80 to 100).
+ */
+export const CARD_MIN_CORNER_ANGLE = 65;
+/** ...and each side at least this fraction of the side across from it. */
+export const CARD_MIN_SIDE_BALANCE = 0.7;
+
 /** How many candidates to keep for the pick list. */
 export const MAX_CANDIDATES = 10;
 
@@ -178,6 +194,9 @@ export const FINISH_DEFAULT_CONFIDENCE = 0.2;
  * again whenever these change.
  */
 export const DEFAULT_KNOBS = {
+  DETECT_MIN_SCORE,
+  CARD_MIN_CORNER_ANGLE,
+  CARD_MIN_SIDE_BALANCE,
   TEXT_SHARPNESS_MIN,
   IMAGE_ZERO,
   CONFIDENT_SIMILARITY,

@@ -19,6 +19,14 @@ const GROUPS: { title: string; knobs: [KnobName, string][] }[] = [
     ],
   },
   {
+    title: "Finding the card",
+    knobs: [
+      ["DETECT_MIN_SCORE", "How sure of the outline before it locks"],
+      ["CARD_MIN_CORNER_ANGLE", "Sharpest corner it allows (degrees, 90 is square)"],
+      ["CARD_MIN_SIDE_BALANCE", "Each side vs the side across from it"],
+    ],
+  },
+  {
     title: "Sharp enough to read",
     knobs: [["TEXT_SHARPNESS_MIN", "Text sharpness it needs (about 1500 is crisp)"]],
   },
@@ -180,7 +188,13 @@ export default function ScoringTuner() {
                 <label key={name} className="flex flex-wrap items-center gap-2">
                   <input
                     type="number"
-                    step={name === "CONFIDENT_SIGNALS" ? 1 : name === "TEXT_SHARPNESS_MIN" ? 50 : 0.01}
+                    step={
+                      name === "CONFIDENT_SIGNALS" || name === "CARD_MIN_CORNER_ANGLE"
+                        ? 1
+                        : name === "TEXT_SHARPNESS_MIN"
+                          ? 50
+                          : 0.01
+                    }
                     value={drafts[name] ?? String(knobs[name])}
                     onChange={(event) => change(name, event.target.value)}
                     onBlur={() => setDrafts((d) => ({ ...d, [name]: undefined }))}

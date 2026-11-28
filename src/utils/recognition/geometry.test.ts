@@ -6,6 +6,7 @@ import {
   isConvexQuad,
   isPlausibleCardQuad,
   isSideways,
+  sideBalance,
   orderCorners,
   quadArea,
   quadStability,
@@ -19,6 +20,7 @@ import {
   type Quad,
 } from "./geometry";
 import type { RgbaImage } from "./preprocess";
+import { setKnobs } from "./scoringConfig";
 
 const CARD_RATIO = 88 / 63;
 
@@ -182,6 +184,56 @@ describe("isPlausibleCardQuad", () => {
     ];
     expect(isConvexQuad(sheared)).toBe(true);
     expect(isPlausibleCardQuad(sheared, 2000, 1000)).toBe(false);
+  });
+
+  it("rejects the skewed outline it locked on in Mat's frame", () => {
+    // From a real lock: one corner inside the art, the others on the card's
+    // edges (a black-bordered card on a dark mat, 863 x 486 frame).
+    const skewed: Quad = [
+      { x: 401, y: 202.8 },
+      { x: 527.5, y: 24.3 },
+      { x: 658.1, y: 387.1 },
+      { x: 383.5, y: 456.6 },
+    ];
+    expect(isConvexQuad(skewed)).toBe(true);
+    expect(isPlausibleCardQuad(skewed, 863, 486)).toBe(false);
+    // The card itself in that frame is fine.
+    const card: Quad = [
+      { x: 303, y: 18 },
+      { x: 622, y: 10 },
+      { x: 655, y: 472 },
+      { x: 309, y: 478 },
+    ];
+    expect(isPlausibleCardQuad(card, 863, 486)).toBe(true);
+  });
+
+  it("rejects a quad whose opposite sides differ a lot", () => {
+    // Every corner between 65 and 115 degrees, but the top is half the bottom.
+    const lopsided: Quad = [
+      { x: 400, y: 150 },
+      { x: 600, y: 150 },
+      { x: 700, y: 560 },
+      { x: 300, y: 560 },
+    ];
+    expect(sideBalance(lopsided)).toBeCloseTo(0.5, 5);
+    expect(isPlausibleCardQuad(lopsided, W, H)).toBe(false);
+  });
+
+  it("follows the tuning knobs", () => {
+    const lopsided: Quad = [
+      { x: 400, y: 150 },
+      { x: 600, y: 150 },
+      { x: 700, y: 560 },
+      { x: 300, y: 560 },
+    ];
+    try {
+      setKnobs({ CARD_MIN_SIDE_BALANCE: 0.45 });
+      expect(isPlausibleCardQuad(lopsided, W, H)).toBe(true);
+      setKnobs({ CARD_MIN_SIDE_BALANCE: 0.45, CARD_MIN_CORNER_ANGLE: 85 });
+      expect(isPlausibleCardQuad(lopsided, W, H)).toBe(false);
+    } finally {
+      setKnobs({});
+    }
   });
 
   it("accepts mild perspective (a trapezoid)", () => {

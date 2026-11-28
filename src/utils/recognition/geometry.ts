@@ -9,6 +9,7 @@
  */
 
 import type { RgbaImage } from "./preprocess";
+import { knobs } from "./scoringConfig";
 
 export type Point = { x: number; y: number };
 export type Quad = [Point, Point, Point, Point]; // TL, TR, BR, BL
@@ -130,14 +131,20 @@ export const PLAUSIBLE_CARD = {
   minAreaFraction: 0.06,
   minSideRatio: 1.15,
   maxSideRatio: 1.75,
-  minAngleDegrees: 55,
 } as const;
 
 /**
  * Could this quad be a card seen by the camera? Convex, at least 6% of the
  * frame, long/short side ratio (opposite sides averaged) between 1.15 and
- * 1.75 (a flat card is 88/63 = 1.40; perspective stretches it), and no corner
- * sharper than 55 degrees.
+ * 1.75 (a flat card is 88/63 = 1.40; perspective stretches it), every corner
+ * within CARD_MIN_CORNER_ANGLE of square either way (65 to 115 degrees by
+ * default), and each side at least CARD_MIN_SIDE_BALANCE of the side across
+ * from it (perspective shrinks the far side, but not by much when the camera
+ * is roughly over the card). The last two are tuning knobs (scoringConfig.ts).
+ *
+ * The angle and balance checks are what turn away a skewed outline the
+ * corner model guesses when it half sees a card, say one corner in the art
+ * and the others on the card's edges.
  */
 export function isPlausibleCardQuad(quad: Quad, frameWidth: number, frameHeight: number): boolean {
   if (!isConvexQuad(quad)) return false;
@@ -147,7 +154,16 @@ export function isPlausibleCardQuad(quad: Quad, frameWidth: number, frameHeight:
   if (short <= 0) return false;
   const ratio = Math.max(horizontal, vertical) / short;
   if (ratio < PLAUSIBLE_CARD.minSideRatio || ratio > PLAUSIBLE_CARD.maxSideRatio) return false;
-  return interiorAngles(quad).every((angle) => angle >= PLAUSIBLE_CARD.minAngleDegrees);
+  const minAngle = knobs.CARD_MIN_CORNER_ANGLE;
+  if (!interiorAngles(quad).every((angle) => angle >= minAngle && angle <= 180 - minAngle)) return false;
+  return sideBalance(quad) >= knobs.CARD_MIN_SIDE_BALANCE;
+}
+
+/** The shorter of each pair of opposite sides over the longer, whichever pair is worse (1 for a rectangle). */
+export function sideBalance(quad: Quad): number {
+  const [tl, tr, br, bl] = quad;
+  const pair = (a: number, b: number) => (Math.max(a, b) > 0 ? Math.min(a, b) / Math.max(a, b) : 0);
+  return Math.min(pair(distance(tl, tr), distance(bl, br)), pair(distance(tl, bl), distance(tr, br)));
 }
 
 /** Solve A x = b in place with Gaussian elimination and partial pivoting. */

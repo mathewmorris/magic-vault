@@ -746,6 +746,20 @@ describe("AiScanner", () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
+  test("an outline under the lock bar isn't treated as a card", async () => {
+    // Like the skewed guess the corner model made at 0.56 on Mat's mat.
+    setKnobs({ DETECT_MIN_SCORE: 0.6 });
+    mockState.detection = { quad, score: 0.56, source: "pose" };
+    render(<Harness />);
+
+    await wait(600);
+    expect(screen.queryByTestId("card-outline")).toBeNull();
+    expect(mockCaptureCard).not.toHaveBeenCalled();
+
+    mockState.detection = { quad, score: 0.9, source: "pose" };
+    await waitFor(() => expect(lockedName()).toBe("Lightning Bolt"));
+  });
+
   test("debug mode is off by default: no corner overlay or debug panel", async () => {
     cardInView();
     render(<Harness />);
