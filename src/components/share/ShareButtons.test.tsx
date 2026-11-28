@@ -34,6 +34,14 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+/** Clicks and lets the click's promises (share sheet, clipboard) settle. */
+async function click(element: HTMLElement) {
+  await act(async () => {
+    fireEvent.click(element);
+    await Promise.resolve();
+  });
+}
+
 test("desktop: Copy link is the big button, no Share or Text", () => {
   render(<ShareButtons url={url} text={text} heading="Share this card" />);
 
@@ -60,9 +68,7 @@ test("phone: Share opens the share sheet with the card's link", async () => {
   setPointer(true);
   render(<ShareButtons url={url} text={text} />);
 
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Share" }));
-  });
+  await click(screen.getByRole("button", { name: "Share" }));
   expect(share).toHaveBeenCalledWith({ title: text, text, url });
   expect(screen.getByRole("link", { name: "Text this link" })).toBeTruthy();
 });
@@ -73,9 +79,7 @@ test("closing the share sheet is quiet", async () => {
   setNavigator({ share: jest.fn().mockRejectedValue(abort), clipboard: { writeText } });
   render(<ShareButtons url={url} text={text} />);
 
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Share" }));
-  });
+  await click(screen.getByRole("button", { name: "Share" }));
   expect(writeText).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: /Copy link/ })).toBeTruthy();
 });
@@ -85,9 +89,7 @@ test("a share sheet that fails copies the link instead", async () => {
   setNavigator({ share: jest.fn().mockRejectedValue(new Error("nope")), clipboard: { writeText } });
   render(<ShareButtons url={url} text={text} />);
 
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Share" }));
-  });
+  await click(screen.getByRole("button", { name: "Share" }));
   expect(writeText).toHaveBeenCalledWith(url);
   expect(screen.getByRole("button", { name: /Copied!/ })).toBeTruthy();
 });
@@ -98,9 +100,7 @@ test("Copy link copies, says Copied, then goes back", async () => {
   setNavigator({ clipboard: { writeText } });
   render(<ShareButtons url={url} text={text} />);
 
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: /Copy link/ }));
-  });
+  await click(screen.getByRole("button", { name: /Copy link/ }));
   expect(writeText).toHaveBeenCalledWith(url);
   expect(screen.getByRole("button", { name: /Copied!/ })).toBeTruthy();
   expect(screen.getByRole("status").textContent).toContain("Link copied");
@@ -115,8 +115,6 @@ test("when copying fails it shows the link to copy by hand", async () => {
   document.execCommand = jest.fn().mockReturnValue(false);
   render(<ShareButtons url={url} text={text} />);
 
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: /Copy link/ }));
-  });
+  await click(screen.getByRole("button", { name: /Copy link/ }));
   expect(screen.getByRole("status").textContent).toContain(url);
 });
