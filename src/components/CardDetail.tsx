@@ -196,7 +196,7 @@ function FinishPriceList({ prices }: { prices: FinishPrice[] }) {
     <span className="flex flex-wrap justify-end gap-x-3 text-sm">
       {prices.map(({ finish, cents }) => (
         <span key={finish} className="whitespace-nowrap">
-          <span className="text-gray-400">{finishLabel(finish)}</span>{" "}
+          <span className="text-gray-500 dark:text-gray-400">{finishLabel(finish)}</span>{" "}
           {cents === null ? <span className="text-gray-500">no price</span> : formatUsd(cents)}
         </span>
       ))}
@@ -229,13 +229,13 @@ function MarketPrice({ card }: { card: CardDetailData }) {
       </h2>
       <ul className="flex flex-wrap gap-3">
         {prices.map(({ finish, cents }) => (
-          <li key={finish} className="flex min-w-28 flex-col rounded-lg border border-gray-700 px-3 py-2">
-            <span className="text-sm text-gray-400">{finishLabel(finish)}</span>
+          <li key={finish} className="flex min-w-28 flex-col rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-700">
+            <span className="text-sm text-gray-500 dark:text-gray-400">{finishLabel(finish)}</span>
             <span className="text-xl font-semibold">{cents === null ? "No price" : formatUsd(cents)}</span>
           </li>
         ))}
       </ul>
-      <p className="text-xs text-gray-400">TCGplayer market price, via Scryfall. Updated daily.</p>
+      <p className="text-xs text-gray-500 dark:text-gray-400">TCGplayer market price, via Scryfall. Updated daily.</p>
       {first && series.length > 0 && (
         <PriceChart
           title={`${card.name} price history`}
@@ -268,19 +268,19 @@ function PrintingRow({
       {thumb ? (
         <Image src={thumb} width={36} height={50} alt="" className="rounded" />
       ) : (
-        <span className="h-[50px] w-[36px] shrink-0 rounded bg-gray-800" />
+        <span className="h-[50px] w-[36px] shrink-0 rounded bg-gray-200 dark:bg-gray-800" />
       )}
       <span className="flex min-w-0 flex-1 flex-col">
         <span>
           {printing.set_name ?? printing.name}
-          {printing.set && <span className="ml-1 text-gray-400">({printing.set.toUpperCase()})</span>}
+          {printing.set && <span className="ml-1 text-gray-500 dark:text-gray-400">({printing.set.toUpperCase()})</span>}
           {current && (
-            <span className="ml-2 rounded bg-gray-700 px-1.5 py-0.5 text-xs font-semibold text-gray-200">
+            <span className="ml-2 rounded bg-gray-200 px-1.5 py-0.5 text-xs font-semibold text-gray-800 dark:bg-gray-700 dark:text-gray-200">
               This printing
             </span>
           )}
         </span>
-        {details && <span className="text-sm text-gray-400">{details}</span>}
+        {details && <span className="text-sm text-gray-500 dark:text-gray-400">{details}</span>}
       </span>
       <FinishPriceList prices={printingPrices(printing.price?.prices, printing.finishes)} />
     </>
@@ -293,7 +293,7 @@ function PrintingRow({
           {body}
         </div>
       ) : (
-        <Link href={`/card/${printing.id}`} className="flex items-center gap-3 py-2 hover:text-pink-300">
+        <Link href={`/card/${printing.id}`} className="flex items-center gap-3 py-2 hover:text-pink-600 dark:hover:text-pink-300">
           {body}
         </Link>
       )}
@@ -309,13 +309,13 @@ function Printings({ card }: { card: CardDetailData }) {
       <h2 id="printings-heading" className="text-lg font-semibold">
         Printings and prices
       </h2>
-      <ul className="flex flex-col divide-y divide-gray-800">
+      <ul className="flex flex-col divide-y divide-gray-200 dark:divide-gray-800">
         <PrintingRow printing={card} current />
         {card.printings.map((printing) => (
           <PrintingRow key={printing.id} printing={printing} />
         ))}
       </ul>
-      <p className="text-xs text-gray-400">TCGplayer market price per copy, via Scryfall.</p>
+      <p className="text-xs text-gray-500 dark:text-gray-400">TCGplayer market price per copy, via Scryfall.</p>
       {card.hasMorePrintings && card.oracle_id && (
         <a
           href={`https://scryfall.com/search?unique=prints&q=${encodeURIComponent(`oracleid:${card.oracle_id}`)}`}

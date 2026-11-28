@@ -21,8 +21,8 @@ export interface ChartSeries {
 }
 
 /**
- * Series colors, validated for color blindness and contrast on the page's
- * dark gray (gray-900) background. Always used in this order.
+ * Series colors, validated for color blindness and contrast on both the
+ * light (white) and dark (gray-900) page. Always used in this order.
  */
 export const SERIES_COLORS = ["#338ced", "#e76624", "#00a888"] as const;
 
@@ -105,7 +105,7 @@ export default function PriceChart({
   return (
     <div className="flex flex-col gap-2">
       {shown.length > 1 && (
-        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-300" aria-hidden="true">
+        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-700 dark:text-gray-300" aria-hidden="true">
           {shown.map((s) => (
             <li key={s.key} className="flex items-center gap-2">
               <span className="inline-block h-0.5 w-4 rounded" style={{ backgroundColor: s.color }} />
@@ -128,8 +128,8 @@ export default function PriceChart({
         >
           {ticks.map((tick) => (
             <g key={tick}>
-              <line x1={PAD.left} x2={width - PAD.right} y1={y(tick)} y2={y(tick)} stroke="#1f2937" strokeWidth={1} />
-              <text x={PAD.left - 8} y={y(tick)} dy="0.32em" textAnchor="end" fontSize={12} fill="#9ca3af">
+              <line x1={PAD.left} x2={width - PAD.right} y1={y(tick)} y2={y(tick)} className="stroke-gray-200 dark:stroke-gray-800" strokeWidth={1} />
+              <text x={PAD.left - 8} y={y(tick)} dy="0.32em" textAnchor="end" fontSize={12} className="fill-gray-500 dark:fill-gray-400">
                 {formatAxisUsd(tick)}
               </text>
             </g>
@@ -141,7 +141,7 @@ export default function PriceChart({
               y={HEIGHT - 8}
               textAnchor={xLabels.length === 1 ? "middle" : index === 0 ? "start" : "end"}
               fontSize={12}
-              fill="#9ca3af"
+              className="fill-gray-500 dark:fill-gray-400"
             >
               {formatShortDay(day)}
             </text>
@@ -169,14 +169,14 @@ export default function PriceChart({
                 cy={y(last.cents)}
                 r={4}
                 fill={s.color}
-                stroke="#111827"
+                className="stroke-white dark:stroke-gray-900"
                 strokeWidth={2}
               />
             );
           })}
           {hoverDay && hoverX !== null && (
             <g pointerEvents="none">
-              <line x1={hoverX} x2={hoverX} y1={PAD.top} y2={PAD.top + plotH} stroke="#6b7280" strokeWidth={1} />
+              <line x1={hoverX} x2={hoverX} y1={PAD.top} y2={PAD.top + plotH} className="stroke-gray-400 dark:stroke-gray-500" strokeWidth={1} />
               {shown.map((s) => {
                 const value = valueAt(s.points, hoverDay, step);
                 return value === null ? null : (
@@ -186,7 +186,7 @@ export default function PriceChart({
                     cy={y(value)}
                     r={4}
                     fill={s.color}
-                    stroke="#111827"
+                    className="stroke-white dark:stroke-gray-900"
                     strokeWidth={2}
                   />
                 );
@@ -196,7 +196,7 @@ export default function PriceChart({
         </svg>
         {hoverDay && hoverX !== null && (
           <div
-            className="pointer-events-none absolute top-0 z-10 rounded border border-gray-700 bg-gray-950 px-2 py-1 text-xs shadow"
+            className="pointer-events-none absolute top-0 z-10 rounded border border-gray-300 bg-white px-2 py-1 text-xs shadow dark:border-gray-700 dark:bg-gray-950"
             style={
               hoverX > width / 2
                 ? { right: `${((width - hoverX + 8) / width) * 100}%` }
@@ -210,7 +210,7 @@ export default function PriceChart({
               return (
                 <p key={s.key} className="flex items-center gap-2 whitespace-nowrap">
                   <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: s.color }} />
-                  {shown.length > 1 && <span className="text-gray-400">{s.label}</span>}
+                  {shown.length > 1 && <span className="text-gray-500 dark:text-gray-400">{s.label}</span>}
                   <span>{value === null ? "no price" : formatUsd(value)}</span>
                 </p>
               );
@@ -218,13 +218,13 @@ export default function PriceChart({
           </div>
         )}
       </div>
-      {note && <p className="text-sm text-gray-400">{note}</p>}
+      {note && <p className="text-sm text-gray-500 dark:text-gray-400">{note}</p>}
       <details className="text-sm">
-        <summary className="cursor-pointer text-gray-400 hover:text-pink-300">Show as a table</summary>
+        <summary className="cursor-pointer text-gray-500 hover:text-pink-600 dark:text-gray-400 dark:hover:text-pink-300">Show as a table</summary>
         <div className="max-h-64 overflow-y-auto">
           <table className="mt-2 w-full text-left">
             <caption className="sr-only">{title}</caption>
-            <thead className="text-gray-400">
+            <thead className="text-gray-500 dark:text-gray-400">
               <tr>
                 <th scope="col" className="py-1 pr-4 font-normal">
                   Day
@@ -238,7 +238,7 @@ export default function PriceChart({
             </thead>
             <tbody>
               {[...days].reverse().map((day) => (
-                <tr key={day} className="border-t border-gray-800">
+                <tr key={day} className="border-t border-gray-200 dark:border-gray-800">
                   <td className="py-1 pr-4">{formatLongDay(day)}</td>
                   {shown.map((s) => {
                     const value = valueAt(s.points, day, step);

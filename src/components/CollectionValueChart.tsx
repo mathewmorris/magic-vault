@@ -36,7 +36,7 @@ export default function CollectionValueChart({
 
   return (
     <div className="flex max-w-2xl flex-col gap-2">
-      <h3 className="text-sm font-semibold text-gray-300">Value over time</h3>
+      <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Value over time</h3>
       <PriceChart
         title="Collection value over time"
         series={[{ key: "value", label: "Value", color: SERIES_COLORS[0], points }]}
