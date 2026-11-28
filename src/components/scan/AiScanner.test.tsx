@@ -13,6 +13,9 @@ import { LOCK_VIBRATION_MS } from "~/utils/scan/lockSignal";
 import type { CardOcrResult } from "~/utils/recognition/ocr";
 import type { ScanCollection } from "~/utils/scan/useScanCollection";
 import AiScanner, { type ScannerTiming } from "./AiScanner";
+import { KNOBS_KEY } from "./ScoringTuner";
+import { readScanLog } from "~/utils/recognition/scanLog";
+import { DEFAULT_KNOBS, knobs, setKnobs } from "~/utils/recognition/scoringConfig";
 
 // ---- Mocks for everything heavy: camera, models, OCR, server. ----
 
@@ -297,6 +300,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockTones.length = 0;
   window.localStorage.clear();
+  window.sessionStorage.clear();
+  setKnobs({});
   (navigator as unknown as { vibrate?: unknown }).vibrate = mockVibrate;
   (window as unknown as { AudioContext?: unknown }).AudioContext = FakeAudioContext;
   mockState.status = readyStatus;
@@ -702,5 +707,53 @@ describe("AiScanner", () => {
     const collectorRow = rows.find((cells) => cells[0] === "collector")!;
     expect(collectorRow[1]).toBe("1.00");
     expect(collectorRow[3]).toMatch(/m11 #149 matches/);
+  });
+});
+
+describe("training log (debug view only)", () => {
+  const log = () => readScanLog();
+
+  test("a card picked from the list is logged once, with what each candidate scored", async () => {
+    makeUnsure();
+    cardInView();
+    render(<Harness debug />);
+    await screen.findByText(/Not sure about this one/);
+
+    fireEvent.click(screen.getByRole("button", { name: /Lightning Bolt M11 #149/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Lightning Bolt to Burn" }));
+    expect(log()).toHaveLength(1);
+    expect(log()[0]).toMatchObject({ how: "picked", chosen: "bolt-m11", confident: false });
+    expect(log()[0]!.candidates.map((c) => c.id)).toContain("bolt-2xm");
+    expect(log()[0]!.candidates[0]!.cues).toHaveProperty("name");
+  });
+
+  test("an added card that's undone is marked, so it doesn't teach anything", async () => {
+    cardInView();
+    render(<Harness debug />);
+    await waitFor(() => expect(mockAdd).toHaveBeenCalledTimes(1));
+    expect(log()[0]).toMatchObject({ how: "auto", chosen: "bolt-m11", confident: true });
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(log()[0]!.undone).toBe(true);
+  });
+
+  test("nothing is logged outside the debug view", async () => {
+    cardInView();
+    render(<Harness />);
+    await waitFor(() => expect(mockAdd).toHaveBeenCalledTimes(1));
+    expect(log()).toEqual([]);
+  });
+
+  test("the tuning panel changes a knob for this tab only, and puts it back", async () => {
+    render(<Harness debug />);
+    const margin = await screen.findByLabelText("Lead over the next card it needs");
+    fireEvent.change(margin, { target: { value: "0.2" } });
+    expect(knobs.CONFIDENT_MARGIN).toBe(0.2);
+    expect(JSON.parse(window.sessionStorage.getItem(KNOBS_KEY) ?? "{}")).toEqual({ CONFIDENT_MARGIN: 0.2 });
+    expect(screen.getByText(/Tune the scorecard \(1 changed\)/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Put them all back" }));
+    expect(knobs.CONFIDENT_MARGIN).toBe(DEFAULT_KNOBS.CONFIDENT_MARGIN);
+    expect(window.sessionStorage.getItem(KNOBS_KEY)).toBeNull();
   });
 });

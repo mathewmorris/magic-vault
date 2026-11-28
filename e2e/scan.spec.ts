@@ -294,7 +294,7 @@ function defineScanTest(user: ScanCase) {
         }
         const says = (await page.locator("main").innerText().catch(() => ""))
           .replace(/\s+/g, " ")
-          .replace(/Debug: what the scanner saw.*/, "")
+          .replace(/(Tune the scorecard|Debug: what the scanner saw).*/, "")
           .slice(-400);
         if (says !== lastSays) mark(`page says: ${says}`);
         lastSays = says;
@@ -312,7 +312,7 @@ function defineScanTest(user: ScanCase) {
       // textContent reads the debug panel even while it's folded shut.
       const debugTexts = await withTimeout(
         page
-          .locator("details")
+          .locator("details:not([data-testid=scoring-tuner])")
           .allTextContents()
           .then((texts) => texts.join("\n").replace(/[ \t]+/g, " ").slice(0, 3000))
           .catch(() => ""),

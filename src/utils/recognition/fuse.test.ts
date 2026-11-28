@@ -4,7 +4,9 @@ import {
   faceName,
   FINISH_DEFAULT_CONFIDENCE,
   MAX_CANDIDATES,
+  knobs,
   rankRecognition,
+  setKnobs,
   suggestFinish,
   type EmbeddingMatch,
   type RecognitionCandidate,
@@ -861,5 +863,43 @@ describe("cards with no set code (before 2015), no card pictures indexed", () =>
     expect(result.candidates[0]!.card.id).toBe("only");
     expect(result.candidates[0]!.reasons).toContain("year doesn't match");
     expect(result.confident).toBe(false);
+  });
+});
+
+describe("changing knobs for a session (the tuning panel)", () => {
+  const released = (date: string) => ({ released_at: date }) as Partial<ScanCard>;
+  const named = [
+    card("gg-j22", "Goblin Grenade", "j22", "542", released("2022-12-02")),
+    card("gg-m12", "Goblin Grenade", "m12", "140", released("2011-07-15")),
+  ];
+  const input: RecognitionInput = {
+    matches: [],
+    printing: null,
+    named,
+    ocrName: "Goblin Grenade",
+    collector: null,
+    printedYear: 2011,
+  };
+
+  afterEach(() => setKnobs({}));
+
+  test("a knob set to 0 stops counting, and the scanner asks", () => {
+    expect(rankRecognition(input).confident).toBe(true);
+    setKnobs({ YEAR_BONUS: 0 });
+    expect(rankRecognition(input).confident).toBe(false);
+  });
+
+  test("an empty change puts every knob back, the ones worked out from others too", () => {
+    const before = { ...knobs };
+    setKnobs({ CONFIDENT_MARGIN: 0.2, CONFIDENT_SIMILARITY: 0.7 });
+    expect(knobs.IMAGE_ALONE_MARGIN).toBeCloseTo(0.4);
+    expect(knobs.IMAGE_FULL).toBeCloseTo(2 * 0.7 - knobs.IMAGE_ZERO);
+    setKnobs({});
+    expect(knobs).toEqual(before);
+  });
+
+  test("a value that isn't a number is ignored", () => {
+    setKnobs({ NAME_WEIGHT: Number.NaN });
+    expect(knobs.NAME_WEIGHT).toBe(0.15);
   });
 });

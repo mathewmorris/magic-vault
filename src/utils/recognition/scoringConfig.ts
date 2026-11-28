@@ -159,3 +159,89 @@ export const FINISH_FROM_MARK_CONFIDENCE = 0.7;
 export const FINISH_MARK_UNCHECKED_CONFIDENCE = 0.5;
 /** Nothing to go on: a guess. */
 export const FINISH_DEFAULT_CONFIDENCE = 0.2;
+
+// ===== Changing knobs for one session (the tuning panel on /scan) =====
+
+/**
+ * The knobs the tuning panel can change, at their defaults above. The two
+ * that follow from others (IMAGE_FULL, IMAGE_ALONE_MARGIN) are worked out
+ * again whenever these change.
+ */
+export const DEFAULT_KNOBS = {
+  IMAGE_ZERO,
+  CONFIDENT_SIMILARITY,
+  IMAGE_BORROWED_QUALITY,
+  PRINTING_ONLY_SIMILARITY,
+  NAMED_ONLY_SIMILARITY,
+  NAME_WEIGHT,
+  NAME_FLOOR,
+  NAME_AGREES,
+  NAME_DEFAULT_QUALITY,
+  EXACT_PRINTING_BONUS,
+  SET_BONUS,
+  LANG_BONUS,
+  COLLECTOR_QUALITY_FULL,
+  COLLECTOR_QUALITY_SET,
+  COLLECTOR_QUALITY_UNVERIFIED,
+  COLLECTOR_SET_AGREEMENT,
+  COLLECTOR_NUMBER_MISMATCH_AGREEMENT,
+  COLLECTOR_CONTRADICTION,
+  NUMBER_ONLY_BONUS,
+  NUMBER_ONLY_AGREEMENT,
+  NUMBER_ONLY_QUALITY,
+  YEAR_BONUS,
+  YEAR_AGREEMENT,
+  YEAR_QUALITY,
+  YEAR_PENALTY,
+  YEAR_MISMATCH_AGREEMENT,
+  YEAR_MISMATCH_QUALITY,
+  RARITY_BONUS,
+  RARITY_PENALTY,
+  RARITY_LETTER_QUALITY,
+  RARITY_NEAR_MISS,
+  BORDER_BONUS,
+  BORDER_PENALTY,
+  FOIL_BONUS,
+  FOIL_PENALTY,
+  FOIL_MARK_QUALITY,
+  FOIL_ALLOWED_AGREEMENT,
+  SIGNAL_AGREES,
+  SIGNAL_CONTRADICTS,
+  SIGNAL_QUALITY,
+  CONFIDENT_MARGIN,
+  CONFIDENT_SIGNALS,
+  IMAGE_ALONE_SIMILARITY,
+  NAME_ALONE_SCORE,
+} as const;
+
+export type KnobName = keyof typeof DEFAULT_KNOBS;
+export type KnobOverrides = Partial<Record<KnobName, number>>;
+type ActiveKnobs = Record<KnobName, number> & { IMAGE_FULL: number; IMAGE_ALONE_MARGIN: number };
+
+function withDerived(values: Record<KnobName, number>): ActiveKnobs {
+  return {
+    ...values,
+    IMAGE_FULL: 2 * values.CONFIDENT_SIMILARITY - values.IMAGE_ZERO,
+    IMAGE_ALONE_MARGIN: 2 * values.CONFIDENT_MARGIN,
+  };
+}
+
+/**
+ * What the ranking uses right now: the defaults plus this session's changes.
+ * Read it at scoring time (knobs.NAME_WEIGHT), never copy it, so a change in
+ * the panel shows on the next scan.
+ */
+export const knobs: ActiveKnobs = withDerived({ ...DEFAULT_KNOBS });
+
+/**
+ * Use these values instead of the defaults (anything left out goes back to
+ * its default). Values that aren't finite numbers are ignored.
+ */
+export function setKnobs(overrides: KnobOverrides): void {
+  const next: Record<KnobName, number> = { ...DEFAULT_KNOBS };
+  for (const name of Object.keys(DEFAULT_KNOBS) as KnobName[]) {
+    const value = overrides[name];
+    if (typeof value === "number" && Number.isFinite(value)) next[name] = value;
+  }
+  Object.assign(knobs, withDerived(next));
+}

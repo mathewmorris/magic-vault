@@ -41,6 +41,8 @@ import { api } from "~/utils/api";
 import { isFeatureEnabled } from "~/utils/featureFlags";
 import { faceImageUrl, printingDetail } from "~/utils/recognition/display";
 import type { RecognitionCandidate } from "~/utils/recognition/fuse";
+import { logScan, markLastUndone } from "~/utils/recognition/scanLog";
+import ScoringTuner from "./ScoringTuner";
 import type { Quad } from "~/utils/recognition/geometry";
 import { FocusSampler, quadBounds, regionSharpness } from "~/utils/recognition/focus";
 import { focusAt } from "~/utils/scan/cameraFocus";
@@ -466,6 +468,10 @@ export default function AiScanner({
   const [noCardLong, setNoCardLong] = useState(false);
   /** The scan on screen: a lock, or the matches of an unsure one. */
   const [view, setView] = useState<KeptScan | null>(null);
+  /** The scan and card last written to the training log ("scanId:cardId"). */
+  const loggedRef = useRef<string | null>(null);
+  const debugRef = useRef(debug);
+  debugRef.current = debug;
   /** The latest scan, for the debug panel. */
   const [lastScan, setLastScan] = useState<KeptScan | null>(null);
   const [lock, setLock] = useState<Lock | null>(null);
@@ -572,7 +578,15 @@ export default function AiScanner({
       setFlashId(kept.id);
       signalRef.current?.play({ sound: soundRef.current });
       current.clearAdded();
-      if (autoAdded) current.add(option);
+      if (autoAdded) {
+        current.add(option);
+        // Training log (debug only, this device only): what each candidate
+        // scored, and that the scanner's pick was kept.
+        if (debugRef.current) {
+          loggedRef.current = `${kept.id}:${option.id}`;
+          logScan({ how: "auto", chosen: option.id, confident: true, candidates: kept.result?.candidates ?? [] });
+        }
+      }
     },
     [updateLock],
   );
@@ -768,6 +782,10 @@ export default function AiScanner({
     const current = lockRef.current;
     if (!current || !lockOwnsLastAdd(current)) return;
     scan.undo();
+    if (debug && loggedRef.current?.startsWith(`${current.scanId}:`)) {
+      markLastUndone();
+      loggedRef.current = null;
+    }
     currentCardRef.current = null;
     updateLock({ ...current, undone: true });
     setListOpen(true);
@@ -980,6 +998,18 @@ export default function AiScanner({
                 updateLock({ ...lockRef.current, option: match, autoAdded: false, undone: false });
               }
               scan.add(match);
+              // Training log: the card picked from this list (once per scan
+              // and card, so "Add another copy" doesn't count twice).
+              const key = `${view?.id ?? 0}:${match.id}`;
+              if (debug && view && loggedRef.current !== key) {
+                loggedRef.current = key;
+                logScan({
+                  how: "picked",
+                  chosen: match.id,
+                  confident: view.result?.confident ?? false,
+                  candidates: view.result?.candidates ?? [],
+                });
+              }
             }}
             adding={scan.adding}
             addedName={lock?.autoAdded && !lock.undone ? null : scan.addedName}
@@ -988,6 +1018,8 @@ export default function AiScanner({
           />
         </>
       )}
+
+      {debug && <ScoringTuner />}
 
       {debug && lastScan && (
         <details className="text-sm text-gray-400">

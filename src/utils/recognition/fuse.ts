@@ -83,58 +83,14 @@ import type { CollectorInfo, FoilMark } from "./collectorLine";
 // does in plain words; docs/scanner-scoring.md explains how they combine.
 export * from "./scoringConfig";
 import {
-  NAME_WEIGHT,
-  NAME_FLOOR,
-  NAME_AGREES,
-  EXACT_PRINTING_BONUS,
-  SET_BONUS,
-  LANG_BONUS,
-  PRINTING_ONLY_SIMILARITY,
-  CONFIDENT_MARGIN,
   MAX_CANDIDATES,
-  SIGNAL_AGREES,
-  SIGNAL_CONTRADICTS,
-  SIGNAL_QUALITY,
   COUNTED_SIGNALS,
-  CONFIDENT_SIGNALS,
-  IMAGE_ALONE_SIMILARITY,
-  IMAGE_ALONE_MARGIN,
-  IMAGE_ZERO,
-  IMAGE_FULL,
-  IMAGE_BORROWED_QUALITY,
-  NAME_DEFAULT_QUALITY,
-  COLLECTOR_QUALITY_FULL,
-  COLLECTOR_QUALITY_SET,
-  COLLECTOR_QUALITY_UNVERIFIED,
-  COLLECTOR_SET_AGREEMENT,
-  COLLECTOR_NUMBER_MISMATCH_AGREEMENT,
-  COLLECTOR_CONTRADICTION,
-  RARITY_BONUS,
-  RARITY_PENALTY,
-  RARITY_LETTER_QUALITY,
-  RARITY_NEAR_MISS,
-  BORDER_BONUS,
-  BORDER_PENALTY,
-  FOIL_BONUS,
-  FOIL_PENALTY,
-  FOIL_MARK_QUALITY,
-  FOIL_ALLOWED_AGREEMENT,
   FINISH_ONLY_OPTION_CONFIDENCE,
   FINISH_FROM_MARK_CONFIDENCE,
   FINISH_MARK_UNCHECKED_CONFIDENCE,
   FINISH_DEFAULT_CONFIDENCE,
-  NAMED_ONLY_SIMILARITY,
-  NUMBER_ONLY_BONUS,
-  NUMBER_ONLY_AGREEMENT,
-  NUMBER_ONLY_QUALITY,
-  YEAR_BONUS,
-  YEAR_AGREEMENT,
-  YEAR_QUALITY,
-  YEAR_PENALTY,
-  YEAR_MISMATCH_AGREEMENT,
-  YEAR_MISMATCH_QUALITY,
-  NAME_ALONE_SCORE,
   type SignalName,
+  knobs,
 } from "./scoringConfig";
 
 export type SignalEvidence = {
@@ -269,23 +225,23 @@ function evidence(signal: SignalName, agreement: number, quality: number, detail
 
 /** Agrees at good quality. */
 export function signalAgrees(e: SignalEvidence): boolean {
-  return e.agreement >= SIGNAL_AGREES && e.quality >= SIGNAL_QUALITY;
+  return e.agreement >= knobs.SIGNAL_AGREES && e.quality >= knobs.SIGNAL_QUALITY;
 }
 
 /** Contradicts at good quality. */
 export function signalContradicts(e: SignalEvidence): boolean {
-  return e.agreement <= SIGNAL_CONTRADICTS && e.quality >= SIGNAL_QUALITY;
+  return e.agreement <= knobs.SIGNAL_CONTRADICTS && e.quality >= knobs.SIGNAL_QUALITY;
 }
 
 /** Score change from a small cue (rarity, border, foil). */
 function cueAdjustment(e: SignalEvidence, bonus: number, penalty: number): number {
   if (e.agreement > 0) return bonus * e.agreement * e.quality;
-  if (e.agreement < 0 && e.quality >= SIGNAL_QUALITY) return -penalty * -e.agreement * e.quality;
+  if (e.agreement < 0 && e.quality >= knobs.SIGNAL_QUALITY) return -penalty * -e.agreement * e.quality;
   return 0;
 }
 
 export function imageAgreement(similarity: number): number {
-  return clamp((similarity - IMAGE_ZERO) / (IMAGE_FULL - IMAGE_ZERO), 0, 1);
+  return clamp((similarity - knobs.IMAGE_ZERO) / (knobs.IMAGE_FULL - knobs.IMAGE_ZERO), 0, 1);
 }
 
 // ---- Rarity ----
@@ -321,7 +277,7 @@ function rarityEvidence(card: ScanCard, input: RecognitionInput): SignalEvidence
       evidence(
         "rarity",
         agrees ? 1 : -1,
-        RARITY_LETTER_QUALITY,
+        knobs.RARITY_LETTER_QUALITY,
         `letter ${letter} ${agrees ? "matches" : "but card is"} ${actual}`,
       ),
     );
@@ -334,7 +290,7 @@ function rarityEvidence(card: ScanCard, input: RecognitionInput): SignalEvidence
   const colour = OLD_FRAMES.has((card as ScanCard & CueFields).frame ?? "") ? null : input.rarityColour;
   if (colour && RARITY_LADDER.includes(actual)) {
     const steps = Math.abs(RARITY_LADDER.indexOf(colour.value) - RARITY_LADDER.indexOf(actual));
-    const agreement = steps === 0 ? 1 : steps === 1 ? RARITY_NEAR_MISS : -1;
+    const agreement = steps === 0 ? 1 : steps === 1 ? knobs.RARITY_NEAR_MISS : -1;
     out.push(
       evidence(
         "rarity",
@@ -390,8 +346,8 @@ function foilEvidence(card: ScanCard, collector: CollectorInfo | null): SignalEv
   const glyph = mark === "foil" ? "star" : "dot";
   const finish = finishForMark(mark, finishes);
   return finish
-    ? [evidence("foil", FOIL_ALLOWED_AGREEMENT, FOIL_MARK_QUALITY, `${glyph}, comes in ${finish}`)]
-    : [evidence("foil", -1, FOIL_MARK_QUALITY, `${glyph}, but only ${finishes.join("/")}`)];
+    ? [evidence("foil", knobs.FOIL_ALLOWED_AGREEMENT, knobs.FOIL_MARK_QUALITY, `${glyph}, comes in ${finish}`)]
+    : [evidence("foil", -1, knobs.FOIL_MARK_QUALITY, `${glyph}, but only ${finishes.join("/")}`)];
 }
 
 /**
@@ -435,7 +391,7 @@ function collectorEvidence(
     // An older card's "140/249": no set, but the number still tells reprints apart.
     const readNumber = normalizeNumber(collector?.collectorNumber);
     if (readNumber && readNumber === normalizeNumber(card.collector_number)) {
-      return [evidence("collector", NUMBER_ONLY_AGREEMENT, NUMBER_ONLY_QUALITY, `#${readNumber} matches`)];
+      return [evidence("collector", knobs.NUMBER_ONLY_AGREEMENT, knobs.NUMBER_ONLY_QUALITY, `#${readNumber} matches`)];
     }
     return [];
   }
@@ -445,7 +401,7 @@ function collectorEvidence(
   const lang = collector.lang && sameCode(card.lang, collector.lang) ? `, ${collector.lang}` : "";
 
   if (isExactPrinting(card, collector)) {
-    return [evidence("collector", 1, COLLECTOR_QUALITY_FULL, `${read} matches${lang}`)];
+    return [evidence("collector", 1, knobs.COLLECTOR_QUALITY_FULL, `${read} matches${lang}`)];
   }
   if (sameCode(card.set, setCode)) {
     // OCR drops thin edge digits ("87" off "187") but doesn't add any, so a
@@ -456,8 +412,8 @@ function collectorEvidence(
       return [
         evidence(
           "collector",
-          COLLECTOR_SET_AGREEMENT,
-          COLLECTOR_QUALITY_SET,
+          knobs.COLLECTOR_SET_AGREEMENT,
+          knobs.COLLECTOR_QUALITY_SET,
           `${read}: set matches, number partly read (${cardNumber})${lang}`,
         ),
       ];
@@ -466,21 +422,21 @@ function collectorEvidence(
       ? [
           evidence(
             "collector",
-            COLLECTOR_NUMBER_MISMATCH_AGREEMENT,
-            COLLECTOR_QUALITY_FULL,
+            knobs.COLLECTOR_NUMBER_MISMATCH_AGREEMENT,
+            knobs.COLLECTOR_QUALITY_FULL,
             `${read}: set matches, number doesn't${lang}`,
           ),
         ]
-      : [evidence("collector", COLLECTOR_SET_AGREEMENT, COLLECTOR_QUALITY_SET, `set ${read} matches${lang}`)];
+      : [evidence("collector", knobs.COLLECTOR_SET_AGREEMENT, knobs.COLLECTOR_QUALITY_SET, `set ${read} matches${lang}`)];
   }
   // A set code nothing else confirms is more likely a misread than a
   // printing we've never heard of, so it barely counts against this card.
   const quality = !setVerified
-    ? COLLECTOR_QUALITY_UNVERIFIED
+    ? knobs.COLLECTOR_QUALITY_UNVERIFIED
     : hasNumber
-      ? COLLECTOR_QUALITY_FULL
-      : COLLECTOR_QUALITY_SET;
-  return [evidence("collector", COLLECTOR_CONTRADICTION, quality, `read ${read}, card is ${card.set}`)];
+      ? knobs.COLLECTOR_QUALITY_FULL
+      : knobs.COLLECTOR_QUALITY_SET;
+  return [evidence("collector", knobs.COLLECTOR_CONTRADICTION, quality, `read ${read}, card is ${card.set}`)];
 }
 
 // ---- Copyright year ----
@@ -497,10 +453,10 @@ function yearEvidence(card: ScanCard, printedYear: number | null | undefined): S
   if (released === null) return [];
   // Sets print the year before they come out, so © 2011 fits a 2011 or 2012 release.
   if (released === printedYear || released === printedYear + 1) {
-    return [evidence("year", YEAR_AGREEMENT, YEAR_QUALITY, `© ${printedYear}, released ${released}`)];
+    return [evidence("year", knobs.YEAR_AGREEMENT, knobs.YEAR_QUALITY, `© ${printedYear}, released ${released}`)];
   }
   return [
-    evidence("year", YEAR_MISMATCH_AGREEMENT, YEAR_MISMATCH_QUALITY, `© ${printedYear}, but released ${released}`),
+    evidence("year", knobs.YEAR_MISMATCH_AGREEMENT, knobs.YEAR_MISMATCH_QUALITY, `© ${printedYear}, but released ${released}`),
   ];
 }
 
@@ -529,7 +485,7 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
     if (ocrName !== null) {
       let bestFaceScore = -1;
       for (let face = 0; face < faceCount(printing); face++) {
-        if (ocrNameScore(ocrName, printing, face) < NAME_AGREES) continue;
+        if (ocrNameScore(ocrName, printing, face) < knobs.NAME_AGREES) continue;
         const own = nameSimilarity(ocrName, faceName(printing, face));
         if (own > bestFaceScore) {
           bestFaceScore = own;
@@ -553,7 +509,7 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
       let bestScore = -1;
       for (let face = 0; face < faceCount(card); face++) {
         const score = ocrNameScore(ocrName, card, face);
-        if (score >= NAME_AGREES && score > bestScore) {
+        if (score >= knobs.NAME_AGREES && score > bestScore) {
           bestScore = score;
           bestFace = face;
         }
@@ -574,9 +530,9 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
     ((printing !== null && sameCode(printing.set, collector.setCode)) ||
       entries.some(({ card }) => sameCode(card.set, collector.setCode)));
 
-  const nameQuality = clamp(input.ocrNameConfidence ?? NAME_DEFAULT_QUALITY, 0, 1);
-  const nameWeight = Math.min(1, nameQuality / NAME_DEFAULT_QUALITY);
-  const ramp = (score: number) => clamp((score - NAME_FLOOR) / (1 - NAME_FLOOR), 0, 1);
+  const nameQuality = clamp(input.ocrNameConfidence ?? knobs.NAME_DEFAULT_QUALITY, 0, 1);
+  const nameWeight = Math.min(1, nameQuality / knobs.NAME_DEFAULT_QUALITY);
+  const ramp = (score: number) => clamp((score - knobs.NAME_FLOOR) / (1 - knobs.NAME_FLOOR), 0, 1);
 
   const candidates: RecognitionCandidate[] = [];
   for (const { card, face, similarity, foundBy } of entries) {
@@ -593,7 +549,7 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
       const sibling = input.matches
         .filter((match) => sameName(match.card, card))
         .reduce<number | null>((best, match) => Math.max(best ?? -1, match.similarity), null);
-      base = sibling ?? (foundBy === "name" ? NAMED_ONLY_SIMILARITY : PRINTING_ONLY_SIMILARITY);
+      base = sibling ?? (foundBy === "name" ? knobs.NAMED_ONLY_SIMILARITY : knobs.PRINTING_ONLY_SIMILARITY);
       reasons.push(foundBy === "name" ? "found by name" : "found by set and number");
       signals.push(
         sibling === null
@@ -601,7 +557,7 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
           : evidence(
               "image",
               imageAgreement(sibling),
-              IMAGE_BORROWED_QUALITY,
+              knobs.IMAGE_BORROWED_QUALITY,
               `same art as another printing, ${percent(sibling)}`,
             ),
       );
@@ -612,14 +568,14 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
     if (ocrName) {
       nameScore = nameScores.get(card.id) ?? 0;
       const agreement = ramp(nameScore);
-      nameBonus = NAME_WEIGHT * agreement * nameWeight;
-      if (nameScore >= NAME_AGREES) reasons.push(`name read ${percent(nameScore)}`);
+      nameBonus = knobs.NAME_WEIGHT * agreement * nameWeight;
+      if (nameScore >= knobs.NAME_AGREES) reasons.push(`name read ${percent(nameScore)}`);
 
       // The OCR clearly read some other candidate's name, and not this one's.
       const other = entries
         .filter((entry) => entry.card.id !== card.id && !sameName(entry.card, card))
         .reduce((best, entry) => Math.max(best, nameScores.get(entry.card.id) ?? 0), 0);
-      if (nameScore < NAME_AGREES && other >= NAME_AGREES) {
+      if (nameScore < knobs.NAME_AGREES && other >= knobs.NAME_AGREES) {
         signals.push(evidence("name", -ramp(other), nameQuality, `"${ocrName}" is another card's name`));
       } else {
         signals.push(evidence("name", agreement, nameQuality, `"${ocrName}" ${percent(nameScore)}`));
@@ -628,33 +584,33 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
 
     let printingBonus = 0;
     if (isExactPrinting(card, collector)) {
-      printingBonus = EXACT_PRINTING_BONUS;
+      printingBonus = knobs.EXACT_PRINTING_BONUS;
       reasons.push("set and number match");
     } else if (collector?.setCode && sameCode(card.set, collector.setCode)) {
-      printingBonus = SET_BONUS;
+      printingBonus = knobs.SET_BONUS;
       reasons.push("set matches");
     }
     if (collector?.lang && sameCode(card.lang, collector.lang)) {
-      printingBonus += LANG_BONUS;
+      printingBonus += knobs.LANG_BONUS;
     }
     const collectorSignals = collectorEvidence(card, collector, setVerified);
     if (!collector?.setCode && collectorSignals.some(signalAgrees)) {
-      printingBonus += NUMBER_ONLY_BONUS;
+      printingBonus += knobs.NUMBER_ONLY_BONUS;
       reasons.push("number matches");
     }
     signals.push(...collectorSignals);
 
     for (const e of yearEvidence(card, input.printedYear)) {
-      printingBonus += signalAgrees(e) ? YEAR_BONUS : -YEAR_PENALTY;
+      printingBonus += signalAgrees(e) ? knobs.YEAR_BONUS : -knobs.YEAR_PENALTY;
       reasons.push(signalAgrees(e) ? "year matches" : "year doesn't match");
       signals.push(e);
     }
 
     let cueBonus = 0;
     const cues: [SignalEvidence[], number, number][] = [
-      [rarityEvidence(card, input), RARITY_BONUS, RARITY_PENALTY],
-      [borderEvidence(card, input), BORDER_BONUS, BORDER_PENALTY],
-      [foilEvidence(card, collector), FOIL_BONUS, FOIL_PENALTY],
+      [rarityEvidence(card, input), knobs.RARITY_BONUS, knobs.RARITY_PENALTY],
+      [borderEvidence(card, input), knobs.BORDER_BONUS, knobs.BORDER_PENALTY],
+      [foilEvidence(card, collector), knobs.FOIL_BONUS, knobs.FOIL_PENALTY],
     ];
     for (const [found, bonus, penalty] of cues) {
       for (const e of found) {
@@ -696,15 +652,15 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
     const agreeing = new Set(
       top.signals.filter((e) => COUNTED_SIGNALS.includes(e.signal) && signalAgrees(e)).map((e) => e.signal),
     );
-    const signalsSure = margin >= CONFIDENT_MARGIN && agreeing.size >= CONFIDENT_SIGNALS;
+    const signalsSure = margin >= knobs.CONFIDENT_MARGIN && agreeing.size >= knobs.CONFIDENT_SIGNALS;
 
     const nameAgrees =
-      (top.nameScore ?? 0) >= NAME_AGREES || (topMatch !== null && sameName(topMatch.card, top.card));
+      (top.nameScore ?? 0) >= knobs.NAME_AGREES || (topMatch !== null && sameName(topMatch.card, top.card));
     const printingSure = isExactPrinting(top.card, collector) && nameAgrees;
 
     const imageAloneSure =
-      margin >= IMAGE_ALONE_MARGIN &&
-      (top.similarity ?? 0) >= IMAGE_ALONE_SIMILARITY &&
+      margin >= knobs.IMAGE_ALONE_MARGIN &&
+      (top.similarity ?? 0) >= knobs.IMAGE_ALONE_SIMILARITY &&
       !candidates.slice(1).some((other) => sameName(other.card, top.card));
 
     // d: a near-perfect name read of a card with only one printing, when
@@ -712,11 +668,11 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
     // pictures, the image has to have its say (a, c).
     const nameAloneSure =
       input.matches.length === 0 &&
-      (top.nameScore ?? 0) >= NAME_ALONE_SCORE &&
-      top.signals.some((e) => e.signal === "name" && e.quality >= SIGNAL_QUALITY) &&
+      (top.nameScore ?? 0) >= knobs.NAME_ALONE_SCORE &&
+      top.signals.some((e) => e.signal === "name" && e.quality >= knobs.SIGNAL_QUALITY) &&
       // Anything else read off the card (set, number, year) has to fit too.
       !top.signals.some((e) => (e.signal === "collector" || e.signal === "year") && !signalAgrees(e)) &&
-      !candidates.slice(1).some((other) => sameName(other.card, top.card) || (other.nameScore ?? 0) >= NAME_AGREES);
+      !candidates.slice(1).some((other) => sameName(other.card, top.card) || (other.nameScore ?? 0) >= knobs.NAME_AGREES);
 
     confident = !contradicted && (signalsSure || printingSure || imageAloneSure || nameAloneSure);
   }

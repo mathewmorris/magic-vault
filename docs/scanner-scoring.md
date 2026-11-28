@@ -116,6 +116,23 @@ easy to read:
 3. Plot its predicted chance of being right against how often it actually was.
    Pick the confidence line where that's, say, 98% right.
 
+How to do it here (all on your own device, nothing is sent anywhere):
+
+1. On /scan with the debug view on, scan cards and keep them. When the top
+   card is wrong, pick the right one from the list (or Undo and pick).
+2. Open **Tune the scorecard** at the bottom of /scan and press
+   **Download for training**.
+3. Run `npm run scan:fit -- ~/Downloads/magic-vault-scans.json`.
+
+It prints how often the scanner's own pick was right, how often the learned
+weights would be, what each cue is worth next to the picture, and how sure
+the learned weights were against how often they were right. Try the numbers
+it suggests in the tuning panel first (they last until you close the tab),
+and only copy them into `scoringConfig.ts` once rescans agree.
+
+The tuning panel itself changes knobs for your tab only. A changed knob has a
+pink outline and shows its usual value; **Put them all back** resets them.
+
 Rough size: about 10 corrections per cue, so around 100 corrections, which is
 roughly 1,000 scans if one in ten gets corrected. Re-check after any change to
 the text reader or the picture model, since the cues shift.
