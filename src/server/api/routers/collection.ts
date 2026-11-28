@@ -11,7 +11,7 @@ import {
 } from "~/server/api/trpc";
 import { affiliateConfig } from "~/server/affiliate";
 import { verifyCollectionOwnership } from "~/server/api/util";
-import { importUpsertSql, matchImportRows } from "~/server/collectionImport";
+import { importUpsertSql, matchImportRows, smallImage } from "~/server/collectionImport";
 import { artCrop, collectionCardSelect, collectionCardView, colorIdentity } from "~/server/collectionCardView";
 import {
   CONDITIONS,
