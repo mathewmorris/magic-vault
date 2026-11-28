@@ -240,8 +240,8 @@ export default function Page() {
 
   return (
     <div className={`flex flex-col gap-6 ${adding ? "pb-[70vh] lg:pb-0" : ""}`}>
-      <header className="sticky top-0 z-30 -mx-4 flex flex-col gap-3 border-b border-gray-200 bg-white/95 px-4 py-3 backdrop-blur sm:flex-row sm:items-center sm:justify-between dark:border-gray-800 dark:bg-gray-900/95">
-        <div className="flex min-w-0 flex-col gap-1">
+      <header className="sticky top-0 z-30 -mx-4 flex flex-col gap-3 border-b border-gray-200 bg-white/95 px-4 py-3 backdrop-blur lg:flex-row lg:items-center lg:justify-between lg:gap-6 dark:border-gray-800 dark:bg-gray-900/95">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
           <Link href="/collections" className={`text-xs font-semibold ${mutedText} hover:text-pink-600`}>
             &larr; Your collections
           </Link>
@@ -268,7 +268,7 @@ export default function Page() {
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           {editable && (
             <>
               <button
@@ -278,7 +278,7 @@ export default function Page() {
                 onClick={() => (importing ? setImporting(false) : openImport())}
               >
                 Import
-                <span className="sr-only xl:not-sr-only">from Moxfield, Archidekt, ManaBox or Deckbox</span>
+                <span className="sr-only"> from Moxfield, Archidekt, ManaBox or Deckbox</span>
               </button>
               <button
                 type="button"
