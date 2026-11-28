@@ -127,7 +127,8 @@ export default function AddToPicker({
     };
     const onPointer = (event: PointerEvent) => {
       const target = event.target as Node;
-      if (panelRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
+      const inside = Boolean(panelRef.current?.contains(target)) || Boolean(triggerRef.current?.contains(target));
+      if (inside) return;
       close(false);
     };
     document.addEventListener("keydown", onKey);
