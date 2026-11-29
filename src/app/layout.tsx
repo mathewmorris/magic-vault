@@ -4,6 +4,8 @@ import Image from "next/image";
 import { Analytics } from "@vercel/analytics/react";
 
 import AuthButton from "~/components/AuthButton";
+import JudgeCall from "~/components/judgeCall/JudgeCall";
+import { githubConfigFor } from "~/server/judgeCall/config";
 import SupportLink from "~/components/SupportLink";
 import { env } from "~/env";
 import { getServerAuthSession } from "~/server/auth";
@@ -98,6 +100,8 @@ export default async function RootLayout({
                 </div>
               </footer>
             )}
+            {/* Signed-in only: reports come with who sent them. */}
+            {session && <JudgeCall filesToGitHub={githubConfigFor(session.user.id) !== null} />}
             <Analytics />
           </main>
         </Providers>
