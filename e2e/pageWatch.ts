@@ -26,6 +26,10 @@ export function watchPage(page: Page): string[] {
     if (msg.type() !== "error") return;
     const where = msg.location().url;
     if (isOffVercelOnly(where)) return;
+    // tRPC logs a request the page dropped on its way to the next page as
+    // "Failed to fetch". The request itself is still checked below, where a
+    // real network failure shows up as anything other than ERR_ABORTED.
+    if (msg.text().includes("TRPCClientError: Failed to fetch")) return;
     problems.push(`console: ${msg.text()} (${where})`);
   });
   page.on("requestfailed", (request) => {

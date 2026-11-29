@@ -22,6 +22,11 @@ export type CardSearchRow = {
   rarity: string | null;
   image_uris: Prisma.JsonValue | null;
   card_faces: Prisma.JsonValue | null;
+  oracle_id: string | null;
+  collector_number: string | null;
+  finishes: Prisma.JsonValue | null;
+  /** This printing's Scryfall prices (CardPrice.prices), or null when it has none. */
+  prices: Prisma.JsonValue | null;
 };
 
 export type CardSearchOptions = {
@@ -154,10 +159,11 @@ export function buildCardSearch(
 ): Prisma.Sql {
   const offset = (Math.max(1, Math.floor(page)) - 1) * pageSize;
 
-  return Prisma.sql`SELECT "id", "name", "scryfall_uri", "mana_cost", "type_line", "set", "set_name", "rarity", "image_uris", "card_faces"
+  return Prisma.sql`SELECT "id", "name", "scryfall_uri", "mana_cost", "type_line", "set", "set_name", "rarity", "image_uris", "card_faces", "oracle_id", "collector_number", "finishes",
+  (SELECT "CardPrice"."prices" FROM "CardPrice" WHERE "CardPrice"."cardId" = "printing"."id") AS "prices"
 FROM (
   SELECT DISTINCT ON (COALESCE("oracle_id", "id"))
-    "id", "name", "scryfall_uri", "mana_cost", "type_line", "set", "set_name", "rarity", "image_uris", "card_faces", "cmc", "released_at"
+    "id", "name", "scryfall_uri", "mana_cost", "type_line", "set", "set_name", "rarity", "image_uris", "card_faces", "oracle_id", "collector_number", "finishes", "cmc", "released_at"
   FROM "Card"
   WHERE ${buildSearchConditions(terms)}
   ORDER BY COALESCE("oracle_id", "id"), "released_at" DESC NULLS LAST, "id" ASC

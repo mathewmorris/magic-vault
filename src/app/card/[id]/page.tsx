@@ -3,6 +3,7 @@ import { type Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import CardDetail from "~/components/CardDetail";
+import YourCopies from "~/components/YourCopies";
 import { appRouter } from "~/server/api/root";
 import { createInnerTRPCContext } from "~/server/api/trpc";
 import { prisma } from "~/server/db";
@@ -66,5 +67,13 @@ export default async function CardPage({ params }: CardPageProps) {
   // Keyed so moving to another printing starts fresh (front face, rulings list).
   // The share buttons use the same address the link preview names (og:url).
   const shareUrl = new URL(`/card/${card.id}`, siteUrl()).toString();
-  return <CardDetail key={card.id} card={card} rulings={rulings} shareUrl={shareUrl} />;
+  return (
+    <CardDetail
+      key={card.id}
+      card={card}
+      rulings={rulings}
+      shareUrl={shareUrl}
+      yourCopies={<YourCopies cardId={card.id} cardName={card.name} />}
+    />
+  );
 }

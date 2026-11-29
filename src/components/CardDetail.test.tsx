@@ -164,3 +164,10 @@ describe("prices", () => {
     expect(screen.getByText(/Price history started Dec 1, 2026/)).toBeTruthy();
   });
 });
+
+test("shows the copies panel it's given right after the market price", () => {
+  render(<CardDetail card={card} rulings={[]} yourCopies={<p>Copies go here</p>} />);
+
+  const price = screen.getByRole("region", { name: "Market price" });
+  expect(price.nextElementSibling?.textContent).toBe("Copies go here");
+});

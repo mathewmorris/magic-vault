@@ -133,6 +133,7 @@ describe("deck procedures", () => {
             });
             expect(prismaMock.card.findMany).toHaveBeenCalledWith({
                 where: { id: { in: ["atraxa", "ring", "gone"] } },
+                include: { price: { select: { prices: true } } },
             });
         });
 

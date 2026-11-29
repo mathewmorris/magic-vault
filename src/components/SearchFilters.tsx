@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import Button from "~/components/Button";
+import { chip, COLOR_SWATCH, selectInput, textInput } from "~/components/collection/ui";
+import { mutedText, primaryAction, secondaryAction } from "~/components/home/styles";
 import {
   EMPTY_FILTERS,
   filterTerms,
@@ -24,35 +25,36 @@ const COLOR_MODE_LABELS: Record<ColorMode, string> = {
   atMost: "At most these colors",
 };
 
-const inputClass = "rounded border border-gray-600 px-2 py-1 text-black";
+const legendClass = `mb-1.5 text-xs font-semibold uppercase tracking-wide ${mutedText}`;
+
+const capitalize = (word: string) => `${word[0]?.toUpperCase() ?? ""}${word.slice(1)}`;
 
 type ColorPickerProps = {
   legend: string;
-  name: string;
   value: Color[];
   onChange: (colors: Color[]) => void;
 };
 
-function ColorPicker({ legend, name, value, onChange }: ColorPickerProps) {
+function ColorPicker({ legend, value, onChange }: ColorPickerProps) {
   return (
     <fieldset>
-      <legend className="mb-1 font-semibold">{legend}</legend>
-      <div className="flex flex-wrap gap-3">
-        {COLOR_ORDER.map((color) => (
-          <label key={color} className="flex items-center gap-1">
-            <input
-              type="checkbox"
-              name={name}
-              checked={value.includes(color)}
-              onChange={(e) =>
-                onChange(
-                  e.target.checked ? [...value, color] : value.filter((picked) => picked !== color),
-                )
-              }
-            />
-            {COLOR_LABELS[color]}
-          </label>
-        ))}
+      <legend className={legendClass}>{legend}</legend>
+      <div className="flex flex-wrap gap-2">
+        {COLOR_ORDER.map((color) => {
+          const on = value.includes(color);
+          return (
+            <button
+              key={color}
+              type="button"
+              aria-pressed={on}
+              className={chip(on)}
+              onClick={() => onChange(on ? value.filter((picked) => picked !== color) : [...value, color])}
+            >
+              <span className={`h-3 w-3 rounded-full ring-1 ring-black/10 ${COLOR_SWATCH[color]}`} aria-hidden />
+              {COLOR_LABELS[color]}
+            </button>
+          );
+        })}
       </div>
     </fieldset>
   );
@@ -71,7 +73,8 @@ export default function SearchFilters({ onApply }: SearchFiltersProps) {
 
   return (
     <form
-      className="grid gap-4 rounded-lg border border-gray-700 p-4 sm:grid-cols-2"
+      aria-label="Search filters"
+      className="grid gap-5 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:grid-cols-2 sm:p-5 dark:border-gray-800 dark:bg-gray-950/60 dark:shadow-none"
       onSubmit={(e) => {
         e.preventDefault();
         if (terms.length === 0) return;
@@ -79,16 +82,11 @@ export default function SearchFilters({ onApply }: SearchFiltersProps) {
         setFilters(EMPTY_FILTERS);
       }}
     >
-      <div className="grid gap-2">
-        <ColorPicker
-          legend="Colors"
-          name="colors"
-          value={filters.colors}
-          onChange={(colors) => update({ colors })}
-        />
+      <div className="flex flex-col gap-2">
+        <ColorPicker legend="Colors" value={filters.colors} onChange={(colors) => update({ colors })} />
         <select
           aria-label="How to match colors"
-          className={inputClass}
+          className={`${selectInput} self-start`}
           value={filters.colorMode}
           onChange={(e) => update({ colorMode: e.target.value as ColorMode })}
         >
@@ -102,100 +100,108 @@ export default function SearchFilters({ onApply }: SearchFiltersProps) {
 
       <ColorPicker
         legend="Color identity (within)"
-        name="identity"
         value={filters.identity}
         onChange={(identity) => update({ identity })}
       />
 
-      <label className="grid gap-1">
-        <span className="font-semibold">Type</span>
+      <fieldset className="sm:col-span-2">
+        <legend className={legendClass}>Rarity</legend>
+        <div className="flex flex-wrap gap-2">
+          {RARITY_ORDER.map((rarity) => {
+            const on = filters.rarity === rarity;
+            return (
+              <button
+                key={rarity}
+                type="button"
+                aria-pressed={on}
+                className={chip(on)}
+                onClick={() => update({ rarity: on ? "" : rarity })}
+              >
+                {capitalize(rarity)}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+
+      <label className="flex flex-col gap-1.5">
+        <span className={legendClass}>Type</span>
         <input
           type="text"
-          className={inputClass}
+          className={textInput}
           placeholder="creature, goblin, legendary..."
           value={filters.type}
           onChange={(e) => update({ type: e.target.value })}
         />
       </label>
 
-      <label className="grid gap-1">
-        <span className="font-semibold">Rarity</span>
-        <select
-          className={inputClass}
-          value={filters.rarity}
-          onChange={(e) => update({ rarity: e.target.value as Filters["rarity"] })}
-        >
-          <option value="">Any</option>
-          {RARITY_ORDER.map((rarity) => (
-            <option key={rarity} value={rarity}>
-              {rarity[0]?.toUpperCase()}
-              {rarity.slice(1)}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      <label className="grid gap-1">
-        <span className="font-semibold">Set code</span>
+      <label className="flex flex-col gap-1.5">
+        <span className={legendClass}>Set code</span>
         <input
           type="text"
-          className={inputClass}
+          className={textInput}
           placeholder="e.g. lea, dmu"
           value={filters.set}
           onChange={(e) => update({ set: e.target.value })}
         />
       </label>
 
-      <label className="grid gap-1">
-        <span className="font-semibold">Legal in format</span>
+      <label className="flex flex-col gap-1.5">
+        <span className={legendClass}>Legal in format</span>
         <select
-          className={inputClass}
+          className={`${selectInput} self-start`}
           value={filters.format}
           onChange={(e) => update({ format: e.target.value as Filters["format"] })}
         >
-          <option value="">Any</option>
+          <option value="">Any format</option>
           {FORMATS.map((format) => (
             <option key={format} value={format}>
-              {format}
+              {capitalize(format)}
             </option>
           ))}
         </select>
       </label>
 
-      <fieldset className="grid gap-1">
-        <legend className="mb-1 font-semibold">Mana value</legend>
+      <fieldset>
+        <legend className={legendClass}>Mana value</legend>
         <div className="flex items-center gap-2">
-          <input
-            type="number"
-            min={0}
-            aria-label="Lowest mana value"
-            placeholder="min"
-            className={`${inputClass} w-20`}
-            value={filters.mvMin}
-            onChange={(e) => update({ mvMin: e.target.value })}
-          />
-          <span>to</span>
-          <input
-            type="number"
-            min={0}
-            aria-label="Highest mana value"
-            placeholder="max"
-            className={`${inputClass} w-20`}
-            value={filters.mvMax}
-            onChange={(e) => update({ mvMax: e.target.value })}
-          />
+          <span className="block w-24">
+            <input
+              type="number"
+              min={0}
+              aria-label="Lowest mana value"
+              placeholder="min"
+              className={textInput}
+              value={filters.mvMin}
+              onChange={(e) => update({ mvMin: e.target.value })}
+            />
+          </span>
+          <span className={mutedText}>to</span>
+          <span className="block w-24">
+            <input
+              type="number"
+              min={0}
+              aria-label="Highest mana value"
+              placeholder="max"
+              className={textInput}
+              value={filters.mvMax}
+              onChange={(e) => update({ mvMax: e.target.value })}
+            />
+          </span>
         </div>
       </fieldset>
 
-      <div className="flex flex-wrap items-end gap-3 sm:col-span-2">
-        <Button type="submit" disabled={terms.length === 0}>
+      <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+        <button type="submit" className={`${primaryAction} disabled:opacity-50`} disabled={terms.length === 0}>
           Add to search
-        </Button>
-        <Button type="button" onClick={() => setFilters(EMPTY_FILTERS)}>
+        </button>
+        <button type="button" className={secondaryAction} onClick={() => setFilters(EMPTY_FILTERS)}>
           Clear filters
-        </Button>
+        </button>
         {terms.length > 0 && (
-          <code className="text-sm text-gray-400">{terms.join(" ")}</code>
+          <code className="rounded-lg bg-gray-100 px-2 py-1 text-sm text-gray-800 dark:bg-gray-900 dark:text-gray-200">
+            {terms.join(" ")}
+          </code>
         )}
       </div>
     </form>

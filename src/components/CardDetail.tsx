@@ -28,16 +28,16 @@ import {
 } from "~/utils/price";
 import { cardShareText } from "~/utils/share";
 import BuyLinks from "./BuyLinks";
-import Button from "./Button";
 import ManaSymbols, { SymbolText } from "./ManaSymbols";
 import PriceChart, { SERIES_COLORS, type ChartSeries } from "./PriceChart";
 import ShareButtons from "./share/ShareButtons";
+import { mutedText, secondaryAction } from "./home/styles";
 
 export type CardDetailData = RouterOutputs["card"]["byId"];
 
 const LEGALITY_CLASS: Record<Legality, string> = {
   legal: "bg-green-700 text-white",
-  not_legal: "bg-gray-700 text-gray-300",
+  not_legal: "bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300",
   banned: "bg-red-700 text-white",
   restricted: "bg-blue-700 text-white",
 };
@@ -64,16 +64,16 @@ function FaceDetails({ face, titleAs = "h2" }: { face: FaceText; titleAs?: "h1" 
         : null;
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-gray-700 p-4">
+    <div className="flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-950/60 dark:shadow-none">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Title className={titleAs === "h1" ? "text-3xl font-semibold" : "text-xl font-semibold"}>
           {face.name}
         </Title>
         {face.mana_cost && <ManaSymbols cost={face.mana_cost} />}
       </div>
-      {face.type_line && <p className="border-t border-gray-700 pt-3">{face.type_line}</p>}
+      {face.type_line && <p className="border-t border-gray-200 pt-3 dark:border-gray-700">{face.type_line}</p>}
       {face.oracle_text && (
-        <div className="flex flex-col gap-2 border-t border-gray-700 pt-3">
+        <div className="flex flex-col gap-2 border-t border-gray-200 pt-3 dark:border-gray-700">
           {splitOracleText(face.oracle_text).map((line, index) => (
             <p key={index}>
               <SymbolText segments={line} />
@@ -82,7 +82,7 @@ function FaceDetails({ face, titleAs = "h2" }: { face: FaceText; titleAs?: "h1" 
         </div>
       )}
       {face.flavor_text && (
-        <p className="whitespace-pre-line italic text-gray-300">{face.flavor_text}</p>
+        <p className="whitespace-pre-line italic text-gray-600 dark:text-gray-300">{face.flavor_text}</p>
       )}
       {stats && <p className="self-end font-semibold">{stats}</p>}
     </div>
@@ -120,13 +120,13 @@ function RulingList({ rulings }: { rulings: CardRuling[] }) {
 
   return (
     <>
-      <ul className="flex flex-col divide-y divide-gray-800">
+      <ul className="flex flex-col divide-y divide-gray-200 dark:divide-gray-800">
         {shown.map((ruling, index) => (
           <li key={index} className="flex flex-col gap-1 py-3 first:pt-0">
             <p>
               <SymbolText segments={splitSymbols(ruling.comment)} />
             </p>
-            <p className="text-xs text-gray-400">
+            <p className={`text-xs ${mutedText}`}>
               {formatRulingDate(ruling.published_at)} · {rulingSourceLabel(ruling.source)}
             </p>
           </li>
@@ -135,7 +135,7 @@ function RulingList({ rulings }: { rulings: CardRuling[] }) {
       {rulings.length > RULINGS_SHOWN && (
         <button
           type="button"
-          className="self-start text-sm font-semibold text-pink-300 underline"
+          className="self-start text-sm font-semibold text-pink-600 underline dark:text-pink-300"
           aria-expanded={showAll}
           onClick={() => setShowAll((current) => !current)}
         >
@@ -163,28 +163,28 @@ function Rulings({ id, initial }: { id: string; initial: CardRuling[] | null }) 
       <h2 id="rulings-heading" className="text-lg font-semibold">
         Rulings
         {rulings && rulings.length > 0 && (
-          <span className="ml-2 text-sm font-normal text-gray-400">{rulings.length}</span>
+          <span className={`ml-2 text-sm font-normal ${mutedText}`}>{rulings.length}</span>
         )}
       </h2>
       {rulings ? (
         rulings.length === 0 ? (
-          <p className="text-gray-400">No rulings for this card.</p>
+          <p className={mutedText}>No rulings for this card.</p>
         ) : (
           <RulingList rulings={rulings} />
         )
       ) : query.isError ? (
         <div className="flex flex-wrap items-center gap-3">
-          <p className="text-gray-400">Couldn&apos;t load rulings right now.</p>
+          <p className={mutedText}>Couldn&apos;t load rulings right now.</p>
           <button
             type="button"
-            className="text-sm font-semibold text-pink-300 underline"
+            className="text-sm font-semibold text-pink-600 underline dark:text-pink-300"
             onClick={() => void query.refetch()}
           >
             Try again
           </button>
         </div>
       ) : (
-        <p className="text-gray-400">Loading rulings...</p>
+        <p className={mutedText}>Loading rulings...</p>
       )}
     </section>
   );
@@ -197,7 +197,7 @@ function FinishPriceList({ prices }: { prices: FinishPrice[] }) {
       {prices.map(({ finish, cents }) => (
         <span key={finish} className="whitespace-nowrap">
           <span className="text-gray-500 dark:text-gray-400">{finishLabel(finish)}</span>{" "}
-          {cents === null ? <span className="text-gray-500">no price</span> : formatUsd(cents)}
+          {cents === null ? <span className={mutedText}>no price</span> : formatUsd(cents)}
         </span>
       ))}
     </span>
@@ -266,7 +266,7 @@ function PrintingRow({
   const body = (
     <>
       {thumb ? (
-        <Image src={thumb} width={36} height={50} alt="" className="rounded" />
+        <Image src={thumb} width={36} height={50} alt="" className="rounded" unoptimized />
       ) : (
         <span className="h-[50px] w-[36px] shrink-0 rounded bg-gray-200 dark:bg-gray-800" />
       )}
@@ -334,8 +334,11 @@ export default function CardDetail({
   card,
   rulings = null,
   shareUrl,
+  yourCopies,
 }: {
   card: CardDetailData;
+  /** Shown under the market price: the signed-in user's copies (see YourCopies). */
+  yourCopies?: React.ReactNode;
   /** The card page's public address, for the share buttons. None, no buttons. */
   shareUrl?: string;
   /** From the server when the synced table has them; null to fetch them here. */
@@ -369,17 +372,23 @@ export default function CardDetail({
             alt={imageAlt}
             priority
             sizes="(min-width: 768px) 400px, 100vw"
-            className="h-auto w-full max-w-[400px] rounded-xl"
+            className="h-auto w-full max-w-[400px] rounded-xl shadow-md"
+            // Straight from Scryfall's CDN, like the collection tiles.
+            unoptimized
           />
         ) : (
-          <div className="flex aspect-[5/7] w-full max-w-[400px] items-center justify-center rounded-xl bg-gray-800 p-4 text-center">
+          <div className="flex aspect-[5/7] w-full max-w-[400px] items-center justify-center rounded-xl bg-gray-200 p-4 text-center font-semibold dark:bg-gray-800">
             {card.name}
           </div>
         )}
         {images.length > 1 && (
-          <Button type="button" onClick={() => setSide((current) => (current + 1) % images.length)}>
+          <button
+            type="button"
+            className={secondaryAction}
+            onClick={() => setSide((current) => (current + 1) % images.length)}
+          >
             Flip to {faces[(side + 1) % images.length]?.name ?? "other side"}
-          </Button>
+          </button>
         )}
         {shareUrl && (
           <ShareButtons url={shareUrl} text={cardShareText(card.name)} heading="Share this card" />
@@ -398,12 +407,12 @@ export default function CardDetail({
           <FaceDetails face={card} titleAs="h1" />
         )}
 
-        <div className="flex flex-col gap-1 text-sm text-gray-300">
+        <div className={`flex flex-col gap-1 text-sm ${mutedText}`}>
           {card.artist && <p>Illustrated by {card.artist}</p>}
           {setLine && <p>{setLine}</p>}
           <a
             href={card.scryfall_uri}
-            className="font-semibold text-pink-300 underline"
+            className="font-semibold text-pink-600 underline dark:text-pink-300"
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -412,6 +421,7 @@ export default function CardDetail({
         </div>
 
         <MarketPrice card={card} />
+        {yourCopies}
         <BuyLinks links={card.buyLinks} cardName={card.name} />
         <LegalityGrid legalities={card.legalities} />
         <Rulings id={card.id} initial={rulings} />

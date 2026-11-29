@@ -56,8 +56,8 @@ export default function BuyLinks({
               }
               className={
                 compact
-                  ? "text-gray-300 underline hover:text-pink-300"
-                  : "inline-block rounded border border-gray-600 px-3 py-1.5 font-semibold hover:border-pink-300 hover:text-pink-300"
+                  ? "text-gray-600 underline hover:text-pink-600 dark:text-gray-300 dark:hover:text-pink-300"
+                  : "inline-block rounded-full border border-gray-300 px-3 py-1.5 font-semibold hover:border-pink-500 hover:text-pink-600 dark:border-gray-600 dark:hover:border-pink-300 dark:hover:text-pink-300"
               }
             >
               <span className="sr-only">Buy {cardName} on </span>
@@ -76,7 +76,7 @@ export default function BuyLinks({
 export function AffiliateDisclosure({ className }: { className?: string }) {
   return (
     <p
-      className={["text-xs text-gray-400", className].filter(Boolean).join(" ")}
+      className={["text-xs text-gray-600 dark:text-gray-400", className].filter(Boolean).join(" ")}
     >
       {AFFILIATE_DISCLOSURE}
     </p>
