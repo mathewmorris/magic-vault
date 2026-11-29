@@ -456,6 +456,15 @@ function defineScanTest(user: ScanCase) {
         mark(`one snap took ${(ms / 1000).toFixed(1)} s to work out; pace line: ${(await page.getByTestId("snap-pace").textContent()) ?? ""}`);
         const queueShot = await snapQueue.screenshot({ type: "png" }).catch(() => null);
         if (queueShot) console.log(`E2E_IMAGE snap-queue ${user.id} data:image/png;base64,${queueShot.toString("base64")}`);
+        // And says on the camera why it isn't snapping it again.
+        const waitReason = page.getByTestId("scan-wait-reason");
+        await expect(waitReason, "says why the card in view isn't snapped").toHaveAttribute("data-reason", "done");
+        mark(`camera says: ${(await waitReason.textContent()) ?? ""}`);
+        const debugLabel = page.getByTestId("debug-detector");
+        if ((await debugLabel.count()) > 0) mark(`debug label: ${(await debugLabel.textContent()) ?? ""}`);
+        const camera = page.locator("video").first().locator("xpath=..");
+        const cameraShot = await camera.screenshot({ type: "png" }).catch(() => null);
+        if (cameraShot) console.log(`E2E_IMAGE snap-camera ${user.id} data:image/png;base64,${cameraShot.toString("base64")}`);
       }
       if (user.deckRun) {
         await expect(page.getByTestId("deck-run-count"), "the run counted the card").toHaveText("1 of 100");
