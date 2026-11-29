@@ -87,7 +87,7 @@ Want to follow along or pitch in? Start with [CONTRIBUTING.md](./CONTRIBUTING.md
 
 Previews have no OAuth or email credentials, so real sign-in is off there. Instead, **Sign in** on a preview opens `/preview-login`, where you pick one of four test users (new, collector, deckbuilder, vintage) and land on their dashboard. Each test user and their collections and decks are created the first time they're picked, on whatever database the preview uses (the Neon `preview` branch).
 
-The page and its API (`/api/preview-login`) only exist when `VERCEL_ENV` is `preview`. Production, local dev, local production builds and the homelab all get a 404, and only the four fixed test accounts in `src/server/previewLogin/testUsers.ts` can be signed in this way.
+The page and its API (`/api/preview-login`) only exist when `VERCEL_ENV` is `preview` **and** `PREVIEW_LOGIN` is `on` (set only on Vercel's Preview environment and in the e2e workflows), and never on a production host (`PRODUCTION_HOSTS` in `src/server/previewLogin/enabled.ts`). Production, local dev, local production builds and the homelab all get a 404, even with a `.env` copied from a preview. Only the four fixed test accounts in `src/server/previewLogin/testUsers.ts` can be signed in this way, and only from the preview's own page (a form posted from another site gets a 403). The `Preview login guard` workflow starts a real build as production, as a preview without the flag and as a real preview, and checks each over HTTP.
 
 Self-hosted on the homelab (tailnet only, for testing before v1): see [docs/homelab.md](docs/homelab.md).
 

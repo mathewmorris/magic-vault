@@ -6,30 +6,50 @@ jest.mock("next/navigation", () => ({
   },
 }));
 
+let host = "magic-vault-git-x-magicians.vercel.app";
+jest.mock("next/headers", () => ({
+  headers: () => Promise.resolve(new Headers({ host })),
+}));
+
 import PreviewLoginPage from "./page";
 
 const env = process.env as Record<string, string | undefined>;
-const originalVercelEnv = env.VERCEL_ENV;
+const original = { VERCEL_ENV: env.VERCEL_ENV, PREVIEW_LOGIN: env.PREVIEW_LOGIN };
+
+function setEnv(key: keyof typeof original, value: string | undefined) {
+  if (value === undefined) delete env[key];
+  else env[key] = value;
+}
 
 afterEach(() => {
-  if (originalVercelEnv === undefined) delete env.VERCEL_ENV;
-  else env.VERCEL_ENV = originalVercelEnv;
+  setEnv("VERCEL_ENV", original.VERCEL_ENV);
+  setEnv("PREVIEW_LOGIN", original.PREVIEW_LOGIN);
+  host = "magic-vault-git-x-magicians.vercel.app";
 });
 
 describe("Preview login page", () => {
-  test("is a 404 on the production deploy", () => {
-    env.VERCEL_ENV = "production";
-    expect(() => PreviewLoginPage()).toThrow("NEXT_NOT_FOUND");
+  test.each([
+    ["the production deploy", "production", "on"],
+    ["a local production build", undefined, undefined],
+    ["the homelab with a copied preview .env", "preview", undefined],
+    ["a preview with the flag set to something else", "preview", "true"],
+  ])("is a 404 on %s", async (_label, vercelEnv, flag) => {
+    setEnv("VERCEL_ENV", vercelEnv);
+    setEnv("PREVIEW_LOGIN", flag);
+    await expect(PreviewLoginPage()).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
-  test("is a 404 on local production builds", () => {
-    delete env.VERCEL_ENV;
-    expect(() => PreviewLoginPage()).toThrow("NEXT_NOT_FOUND");
+  test("is a 404 on the production domain even if the env says preview", async () => {
+    setEnv("VERCEL_ENV", "preview");
+    setEnv("PREVIEW_LOGIN", "on");
+    host = "magic-vault.mathewmorris.com";
+    await expect(PreviewLoginPage()).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
-  test("lists the four test users on previews", () => {
-    env.VERCEL_ENV = "preview";
-    const html = renderToStaticMarkup(PreviewLoginPage());
+  test("lists the four test users on previews", async () => {
+    setEnv("VERCEL_ENV", "preview");
+    setEnv("PREVIEW_LOGIN", "on");
+    const html = renderToStaticMarkup(await PreviewLoginPage());
 
     for (const name of ["Nova", "Casey", "Dana", "Vic"]) {
       expect(html).toContain(`Sign in as ${name}`);

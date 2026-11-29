@@ -41,6 +41,7 @@ jobs:
       NEXTAUTH_URL: "http://localhost:3000"
       # Turns on the test-user sign-in (src/server/previewLogin/enabled.ts).
       VERCEL_ENV: "preview"
+      PREVIEW_LOGIN: "on"
       E2E_PREVIEW_LOGIN: "on"
       E2E_SHOTS: ${{ github.workspace }}/e2e-out
     steps:

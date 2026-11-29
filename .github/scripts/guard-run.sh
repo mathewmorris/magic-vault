@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Starts the built app with the current env, runs the preview login guard
+# spec against it, then stops it. Used by preview-login-guard.yml.
+set -euo pipefail
+mkdir -p e2e-out
+node_modules/.bin/next start > e2e-out/server.log 2>&1 &
+pid=$!
+trap 'kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true' EXIT
+for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:3000 && break; sleep 1; done
+curl -sf -o /dev/null http://localhost:3000 || { cat e2e-out/server.log; exit 1; }
+npx playwright test e2e/preview-login-guard.spec.ts --reporter=list --retries=0
