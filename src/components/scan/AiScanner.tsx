@@ -39,7 +39,7 @@
  *      sure ones are added, unsure ones offer their best guesses in the list
  *      (and go in a deck run's check later pile), and ones with no card found
  *      say to put it back down or find it by hand. The live loop keeps
- *      running meanwhile, but slowed to about once a second
+ *      running meanwhile, but slowed to about twice a second
  *      (timing.snapLiveGapMs) so the identifying gets the machine; the
  *      detector takes one frame at a time (see useCardRecognizer), there's a
  *      short rest between snaps, and at most MAX_WAITING_SNAPS wait at once.
@@ -153,7 +153,7 @@ export const DEFAULT_TIMING: ScannerTiming = {
   missesToLeave: 4,
   noCardMs: 3000,
   flashMs: 700,
-  snapLiveGapMs: 1000,
+  snapLiveGapMs: 500,
   snapRestMs: 250,
 };
 
@@ -199,7 +199,19 @@ type Props = {
 };
 
 /** One live detection as the detector reported it, in frame pixels. */
-type RawDetection = { quad: Quad; source: Detection["source"]; score: number };
+type RawDetection = { quad: Quad; source: Detection["source"]; score: number; fit?: number };
+
+/**
+ * Why a card in view isn't being snapped right now, shown on screen:
+ * "steady" (the outline is still moving), "done" (this card was already
+ * taken; it waits for it to leave or be swapped) or null.
+ */
+type WaitReason = "steady" | "done" | null;
+
+const WAIT_TEXT: Record<Exclude<WaitReason, null>, string> = {
+  steady: "Hold it still",
+  done: "Got this one. Take it away or swap in the next card",
+};
 
 /**
  * What's kept of a scan: the reads and the ranking, no pixels (the debug
@@ -398,10 +410,13 @@ function QuadOverlay({
   locked,
   raw,
   orientation,
+  wait = null,
 }: {
   frame: { width: number; height: number };
   quad: Quad | null;
   locked: boolean;
+  /** Why it isn't snapping the card in view, if it isn't. */
+  wait?: WaitReason;
   /** Which way up the last scan found the card, for the debug labels. */
   orientation?: number | null;
   /** Debug only: the detector's raw output, guide fallback included. */
@@ -468,9 +483,29 @@ function QuadOverlay({
             strokeWidth={font / 10}
             paintOrder="stroke"
           >
-            {raw ? `${raw.source} ${raw.score.toFixed(2)}${locked ? " locked" : ""}` : "no card"}
+            {raw
+              ? `${raw.source} ${raw.score.toFixed(2)}${raw.fit !== undefined ? `, shape ${raw.fit.toFixed(2)}` : ""}${
+                  locked ? " locked" : ""
+                }${wait === "done" ? ", already taken" : ""}`
+              : "no card"}
           </text>
         </g>
+      )}
+      {quad && wait && (
+        <text
+          data-testid="scan-wait-reason"
+          data-reason={wait}
+          x={frame.width / 2}
+          y={font * 2.6}
+          fontSize={font}
+          textAnchor="middle"
+          fill="white"
+          stroke="black"
+          strokeWidth={font / 10}
+          paintOrder="stroke"
+        >
+          {WAIT_TEXT[wait]}
+        </text>
       )}
     </svg>
   );
@@ -582,6 +617,7 @@ export default function AiScanner({
   const [liveQuad, setLiveQuad] = useState<Quad | null>(null);
   const [liveRaw, setLiveRaw] = useState<RawDetection | null>(null);
   const [outlineStill, setOutlineStill] = useState(false);
+  const [waitReason, setWaitReason] = useState<WaitReason>(null);
   /** The live outline in video pixels, for sizing the next capture. */
   const lastQuadRef = useRef<Quad | null>(null);
   /** The camera's video track, for focus hints. */
@@ -1196,6 +1232,7 @@ export default function AiScanner({
           setLiveQuad(quad);
           setLiveRaw(null);
           setOutlineStill(false);
+          setWaitReason(null);
           return;
         }
         const update = trackerRef.current!.update(quad, video.width, video.height, now);
@@ -1214,6 +1251,7 @@ export default function AiScanner({
             quad: scaleQuad(detection.quad, toVideo),
             source: detection.source,
             score: detection.score,
+            fit: detection.fit,
           },
         );
         setOutlineStill(update.locked);
@@ -1232,9 +1270,13 @@ export default function AiScanner({
         if (update.fire) {
           swapWatchRef.current.reset(liveQuad ? signatureOf(frame, liveQuad) : null);
           void startCaptureRef.current("auto");
-        } else if (!tracker.isArmed && update.locked && liveQuad) {
-          if (swapWatchRef.current.check(signatureOf(frame, liveQuad))) tracker.arm("swap");
+        } else if (!tracker.isArmed) {
+          // Gone from view or moving since the capture: a hand may be
+          // swapping it, so a smaller change in look counts as a new card.
+          if (!liveQuad || !update.locked) swapWatchRef.current.disturb();
+          else if (swapWatchRef.current.check(signatureOf(frame, liveQuad))) tracker.arm("swap");
         }
+        setWaitReason(!quad || update.fire ? null : !update.locked ? "steady" : tracker.isArmed ? null : "done");
       } catch (error) {
         console.error("Live card detection failed", error);
       } finally {
@@ -1482,6 +1524,7 @@ export default function AiScanner({
                     quad={liveQuad}
                     locked={outlineStill}
                     raw={debug ? liveRaw : undefined}
+                    wait={reading ? null : waitReason}
                     orientation={outlineStill ? view?.orientation : null}
                   />
                   {flashId !== null && (
@@ -1541,7 +1584,8 @@ export default function AiScanner({
       {reading && <p>{snapMode ? "Taking the picture..." : "Reading the card..."}</p>}
       {snapMode && backlog && (
         <p className="text-sm text-gray-400" data-testid="snap-backlog">
-          Hang on, still working out the last few cards. It snaps the next one in a moment.
+          Holding off: {waitingCount(snaps)} cards still being worked out. It snaps the next one when one of them is
+          done.
         </p>
       )}
       {!reading && pileNote && run?.phase === "running" && (

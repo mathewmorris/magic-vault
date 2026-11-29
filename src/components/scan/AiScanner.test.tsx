@@ -1080,6 +1080,23 @@ describe("snap mode", () => {
     expect(mockAdd).toHaveBeenLastCalledWith(expect.objectContaining({ id: "shock-m21" }));
   });
 
+  test("says on screen why the card in view isn't snapped: already taken, waiting for the next", async () => {
+    // Arrange
+    snapOn();
+    cardInView();
+    render(<Harness />);
+    await waitFor(() => expect(statuses()).toEqual(["added"]));
+
+    // Act: it sits there after the snap.
+    const reason = await screen.findByTestId("scan-wait-reason");
+
+    // Assert
+    expect(reason.getAttribute("data-reason")).toBe("done");
+    expect(reason.textContent).toMatch(/swap in the next card/);
+    cardGone();
+    await waitFor(() => expect(screen.queryByTestId("scan-wait-reason")).toBeNull());
+  });
+
   test("snapping the next card while the last is still being worked out", async () => {
     // Arrange
     snapOn();
@@ -1255,7 +1272,9 @@ describe("snap mode", () => {
     cardInView();
 
     // Assert: the last one waits its turn, and is snapped once there's room.
-    await screen.findByTestId("snap-backlog");
+    expect((await screen.findByTestId("snap-backlog")).textContent).toContain(
+      `${MAX_WAITING_SNAPS} cards still being worked out`,
+    );
     await wait(60);
     expect(items()).toHaveLength(MAX_WAITING_SNAPS);
     await release();

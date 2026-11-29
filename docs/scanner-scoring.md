@@ -35,6 +35,23 @@ outline is flat, darker than inside and much smoother than what lies past it,
 the outline is grown by the border's width (`outerBorder.ts`), so the bottom
 line printed on the border isn't cut off.
 
+Every outline then goes through three more checks:
+
+- **Square corners** (`squareCard.ts`): every Magic card is the same 63 x 88
+  mm rectangle. A skewed outline (one corner guessed inside the name bar) is
+  replaced by the best card-shaped rectangle around it, snapped to the card's
+  edges, unless the skewed one fits the edges clearly better
+  (`SQUARE_CARD_PREFERENCE`, 0.9: the rectangle needs 90% of its edge score).
+  The debug label shows a shape score next to the detector's own: 1.00 for
+  square corners and a card's proportions.
+- **Sleeves** (`sleeve.ts`): a coloured sleeve shows as a colourful band just
+  inside the outline that stops at the card's own black or white border. When
+  3 or 4 sides show it, the outline moves in to the card's edge.
+- **Is there a card here** (`cardContent.ts`): a card face is busy; a blank
+  sheet of paper or a table isn't. The inside of the outline needs at least
+  `CARD_MIN_DETAIL` (8) of detail, or it isn't a card and nothing is snapped.
+  Mat's blank paper measured about 2, card faces 22 to 28.
+
 ## Getting a sharp picture
 
 Phones refocus the moment the picture holds still, which is exactly when a

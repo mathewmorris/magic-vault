@@ -69,6 +69,16 @@ export const SWAP_SIGNATURE_DISTANCE = 0.45;
 export const SWAP_LOOKS = 3;
 
 /**
+ * Once the card has been out of sight or moved since the capture (a hand
+ * swapping it), a smaller difference is enough. Cards of one deck can look a
+ * lot alike: Mat's green elves (Imperious Perfect, Immaculate Magistrate,
+ * Wood Elves) are 0.35 to 0.46 apart, under SWAP_SIGNATURE_DISTANCE, while
+ * one card's outline wobbling by 8 px stays under 0.28.
+ */
+export const DISTURBED_SWAP_DISTANCE = 0.32;
+export const DISTURBED_SWAP_LOOKS = 2;
+
+/**
  * Watches the card in view after a capture and says when it's been replaced.
  *
  * A single look past the line is usually the outline wobbling or the lens
@@ -79,6 +89,7 @@ export const SWAP_LOOKS = 3;
 export class SwapWatch {
   private reference: Float32Array | null = null;
   private strikes = 0;
+  private disturbed = false;
 
   constructor(
     private readonly looks = SWAP_LOOKS,
@@ -89,20 +100,28 @@ export class SwapWatch {
   reset(signature: Float32Array | null): void {
     this.reference = signature;
     this.strikes = 0;
+    this.disturbed = false;
+  }
+
+  /** The card was out of sight or moved since the capture: a hand may have swapped it. */
+  disturb(): void {
+    if (this.reference) this.disturbed = true;
   }
 
   /** One live look. True once the card has looked different `looks` times in a row. */
   check(signature: Float32Array | null): boolean {
     if (!this.reference || !signature) return false;
     const distance = signatureDistance(this.reference, signature);
-    if (distance >= this.distance) {
+    const line = this.disturbed ? Math.min(this.distance, DISTURBED_SWAP_DISTANCE) : this.distance;
+    const looks = this.disturbed ? Math.min(this.looks, DISTURBED_SWAP_LOOKS) : this.looks;
+    if (distance >= line) {
       this.strikes += 1;
-      if (this.strikes < this.looks) return false;
+      if (this.strikes < looks) return false;
       this.reset(null);
       return true;
     }
     this.strikes = 0;
-    if (distance < this.distance / 2) this.reference = signature;
+    if (distance < line / 2) this.reference = signature;
     return false;
   }
 }

@@ -81,6 +81,26 @@ describe("SwapWatch", () => {
     expect(watch.check(other)).toBe(true);
   });
 
+  it("after the card was out of sight, a look-alike card (0.35 to 0.46 apart, like Mat's elves) counts in two looks", () => {
+    // Distance 0.4: under the usual line, over the disturbed one.
+    const alike = new Float32Array([1, -1, 1, 0.6]);
+    const still = new SwapWatch();
+    still.reset(first);
+    expect([still.check(alike), still.check(alike), still.check(alike), still.check(alike)]).toEqual([false, false, false, false]);
+
+    const swapped = new SwapWatch();
+    swapped.reset(first);
+    swapped.disturb();
+    expect([swapped.check(alike), swapped.check(alike)]).toEqual([false, true]);
+  });
+
+  it("a disturbed card that comes back the same is still the same card", () => {
+    const watch = new SwapWatch();
+    watch.reset(first);
+    watch.disturb();
+    for (let i = 0; i < 5; i++) expect(watch.check(close)).toBe(false);
+  });
+
   it("does nothing before a capture or without a look", () => {
     const watch = new SwapWatch(1);
     expect(watch.check(other)).toBe(false);

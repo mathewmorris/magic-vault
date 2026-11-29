@@ -246,6 +246,20 @@ export const DETECT_MIN_SCORE = 0.5;
 export const CARD_MIN_CORNER_ANGLE = 65;
 /** ...and each side at least this fraction of the side across from it. */
 export const CARD_MIN_SIDE_BALANCE = 0.7;
+/**
+ * How much detail (average brightness change between neighbouring pixels,
+ * 0 to 255) the inside of an outline needs to count as a card. Mat's blank
+ * sheet of paper measured about 2; every card face measured 22 to 28.
+ * See cardContent.ts.
+ */
+export const CARD_MIN_DETAIL = 8;
+/**
+ * A card-shaped rectangle (square corners, 63 x 88) replaces the outline as
+ * found unless the outline as found sits on the card's edges clearly better:
+ * the rectangle needs at least this fraction of its edge score. See
+ * squareCard.ts.
+ */
+export const SQUARE_CARD_PREFERENCE = 0.9;
 
 /** How many candidates to keep for the pick list. */
 export const MAX_CANDIDATES = 10;
@@ -272,6 +286,8 @@ export const DEFAULT_KNOBS = {
   DETECT_MIN_SCORE,
   CARD_MIN_CORNER_ANGLE,
   CARD_MIN_SIDE_BALANCE,
+  CARD_MIN_DETAIL,
+  SQUARE_CARD_PREFERENCE,
   TEXT_SHARPNESS_MIN,
   IMAGE_ZERO,
   CONFIDENT_SIMILARITY,

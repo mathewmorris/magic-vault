@@ -7,7 +7,11 @@
  * (under POSE_TRUSTED), OpenCV looks too and the outermost of the two wins:
  * a card is the outermost rectangle, while a half-seen card's guess tends to
  * fall inside it. Either way an outline that stopped at a black border's
- * inner edge is grown out to the card's edge (../outerBorder.ts).
+ * inner edge is grown out to the card's edge (../outerBorder.ts), every
+ * outline is squared into a card's rectangle (../squareCard.ts), a sleeve's
+ * edge is moved in to the card's (../sleeve.ts), and an
+ * outline with nothing card-like inside (a blank sheet of paper) is dropped
+ * (../cardContent.ts).
  * Each one that fails to load is
  * logged once and skipped, so the detector always works with whatever's
  * left. When nothing finds a card, callers fall back to `guideDetection`,
@@ -21,6 +25,10 @@ import { decodePoseOutputs } from "../poseDecode";
 import { pickCardQuad, rotatedRectPoints, type ContourCandidate } from "../contourPick";
 import { refineQuad } from "../refineQuad";
 import { growToOuterBorder } from "../outerBorder";
+import { squareCard } from "../squareCard";
+import { stripSleeve } from "../sleeve";
+import { cardDetail, cardShapeFit } from "../cardContent";
+import { knobs } from "../scoringConfig";
 import { cardGuideRect } from "../../scan/cardGuide";
 import { createSession, loadOrt, type Ort, type OrtSession } from "./ort";
 import {
@@ -33,7 +41,29 @@ import {
 } from "./tensorData";
 import type { Cv, CvMat } from "./opencv";
 
-export type Detection = { quad: Quad; score: number; source: "pose" | "opencv" | "guide" };
+export type Detection = {
+  quad: Quad;
+  score: number;
+  source: "pose" | "opencv" | "guide";
+  /** How card-shaped the final outline is, 0 to 1 (../cardContent.ts). */
+  fit?: number;
+  /** How much detail is inside it (../cardContent.ts). */
+  detail?: number;
+};
+
+/**
+ * The last steps for any outline found: square it into a card's rectangle
+ * (../squareCard.ts), find the card inside a coloured sleeve
+ * (../sleeve.ts), grow it past a black border (../outerBorder.ts), and
+ * drop it when there's no card inside, only something flat like a sheet of
+ * paper (../cardContent.ts).
+ */
+export function finishDetection(frame: RgbaImage, found: Detection): Detection | null {
+  const quad = growToOuterBorder(frame, stripSleeve(frame, squareCard(frame, found.quad).quad));
+  const detail = cardDetail(frame, quad);
+  if (detail < knobs.CARD_MIN_DETAIL) return null;
+  return { ...found, quad, fit: cardShapeFit(quad), detail };
+}
 
 export type CardDetector = {
   readonly kinds: ("pose" | "opencv")[];
@@ -272,7 +302,7 @@ export async function createCardDetector(
         try {
           const found = await pose.run(frame);
           // The model's corners can be several percent off; snap them to the card's edges.
-          if (found) fromPose = { ...found, quad: growToOuterBorder(frame, refineQuad(frame, found.quad)) };
+          if (found) fromPose = finishDetection(frame, { ...found, quad: refineQuad(frame, found.quad) });
         } catch (error) {
           warnOnce("pose-run", "Card corner model failed on a frame.", error);
         }
@@ -282,7 +312,7 @@ export async function createCardDetector(
       if (cv) {
         try {
           const found = opencvDetect(cv, frame);
-          if (found) fromOpenCv = { ...found, quad: growToOuterBorder(frame, found.quad) };
+          if (found) fromOpenCv = finishDetection(frame, found);
         } catch (error) {
           warnOnce("opencv-run", "OpenCV card detection failed on a frame.", error);
         }

@@ -24,6 +24,8 @@ const GROUPS: { title: string; knobs: [KnobName, string][] }[] = [
       ["DETECT_MIN_SCORE", "How sure of the outline before it locks"],
       ["CARD_MIN_CORNER_ANGLE", "Sharpest corner it allows (degrees, 90 is square)"],
       ["CARD_MIN_SIDE_BALANCE", "Each side vs the side across from it"],
+      ["CARD_MIN_DETAIL", "Detail inside it needs to be a card (blank paper is about 2, cards 20+)"],
+      ["SQUARE_CARD_PREFERENCE", "How readily it squares the outline into a card rectangle (lower, more often)"],
     ],
   },
   {
@@ -214,7 +216,7 @@ export default function ScoringTuner() {
                   <input
                     type="number"
                     step={
-                      name === "CONFIDENT_SIGNALS" || name === "CARD_MIN_CORNER_ANGLE"
+                      name === "CONFIDENT_SIGNALS" || name === "CARD_MIN_CORNER_ANGLE" || name === "CARD_MIN_DETAIL"
                         ? 1
                         : name === "TEXT_SHARPNESS_MIN"
                           ? 50

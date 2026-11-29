@@ -100,7 +100,7 @@ export function orderCorners(points: Point[]): Quad {
 }
 
 /** Interior angles of a convex quad in degrees, at TL, TR, BR, BL. */
-function interiorAngles(quad: Quad): number[] {
+export function interiorAngles(quad: Quad): number[] {
   return quad.map((p, i) => {
     const prev = quad[(i + 3) % 4]!;
     const next = quad[(i + 1) % 4]!;
