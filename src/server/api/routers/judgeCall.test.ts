@@ -54,6 +54,11 @@ afterEach(() => {
   process.env = { ...env };
 });
 
+beforeEach(() => {
+  delete process.env.VERCEL_ENV;
+  delete process.env.JUDGE_CALL_GITHUB_ON_PREVIEW;
+});
+
 describe("judgeCall.send", () => {
   test("signed-out visitors can't call a judge", async () => {
     await expect(unauthedCaller().judgeCall.send(input)).rejects.toBeInstanceOf(TRPCError);
@@ -100,6 +105,26 @@ describe("judgeCall.send", () => {
     expect(sent.body).toContain("/api/judge-call/screenshot/jc_1?key=k");
     expect(sent.body).toContain("Reid (user `user123`)");
     expect(prismaMock.judgeCall.update.mock.calls[0]?.[0].data).toMatchObject({ issueNumber: 42 });
+  });
+
+  test("previews keep reports in the app even with a token, unless filing is turned on there", async () => {
+    process.env.JUDGE_CALL_GITHUB_TOKEN = "secret";
+    process.env.VERCEL_ENV = "preview";
+    prismaMock.judgeCall.count.mockResolvedValue(0);
+    prismaMock.judgeCall.create.mockResolvedValue(savedRow());
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: () => Promise.resolve({ number: 7, html_url: "https://github.com/mathewmorris/magic-vault/issues/7" }),
+    });
+    global.fetch = fetchMock;
+
+    expect((await authedCaller().judgeCall.send(input)).filed).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    process.env.JUDGE_CALL_GITHUB_ON_PREVIEW = "on";
+    expect((await authedCaller().judgeCall.send(input)).filed).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   test("keeps the report when GitHub fails", async () => {

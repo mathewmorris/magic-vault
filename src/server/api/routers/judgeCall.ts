@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
-import { githubConfig } from "~/server/judgeCall/config";
+import { githubConfigFor } from "~/server/judgeCall/config";
 import { createIssue, issueStatus } from "~/server/judgeCall/github";
 import { ISSUE_LABELS, issueBody, issueTitle } from "~/server/judgeCall/issue";
 import { JUDGE_CALL_LIMITS, rateLimitMessage } from "~/server/judgeCall/limits";
@@ -56,7 +56,7 @@ export const judgeCallRouter = createTRPCRouter({
       },
     });
 
-    const config = githubConfig();
+    const config = githubConfigFor(userId);
     if (!config) return { id: report.id, filed: false as const, issueNumber: null, issueUrl: null };
 
     const screenshotUrl = report.screenshotKey
@@ -104,7 +104,7 @@ export const judgeCallRouter = createTRPCRouter({
       select,
     });
 
-    const config = githubConfig();
+    const config = githubConfigFor(userId);
     const stale = config
       ? reports
           .filter(

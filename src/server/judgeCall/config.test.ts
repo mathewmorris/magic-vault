@@ -1,4 +1,4 @@
-import { githubConfig } from "./config";
+import { githubConfig, githubConfigFor } from "./config";
 import { rateLimitMessage } from "./limits";
 
 describe("githubConfig", () => {
@@ -22,6 +22,32 @@ describe("githubConfig", () => {
       repo: "b",
     });
     expect(githubConfig({ JUDGE_CALL_GITHUB_TOKEN: "t", JUDGE_CALL_GITHUB_REPO: "a/b/c" })).toBeNull();
+  });
+});
+
+describe("githubConfigFor", () => {
+  const token = { JUDGE_CALL_GITHUB_TOKEN: "t" };
+
+  test("real users in production file issues", () => {
+    expect(githubConfigFor("user123", { ...token, VERCEL_ENV: "production" })).not.toBeNull();
+    expect(githubConfigFor("user123", token)).not.toBeNull();
+  });
+
+  test("previews file nothing unless filing is turned on there", () => {
+    const preview = { ...token, VERCEL_ENV: "preview" };
+    expect(githubConfigFor("user123", preview)).toBeNull();
+    expect(githubConfigFor("preview-user-collector", preview)).toBeNull();
+    expect(githubConfigFor("preview-user-collector", { ...preview, JUDGE_CALL_GITHUB_ON_PREVIEW: "on" })).not.toBeNull();
+  });
+
+  test("test users file nothing anywhere unless filing is turned on", () => {
+    for (const id of ["preview-user-newcomer", "preview-user-collector", "preview-user-deckbuilder", "preview-user-vintage"]) {
+      expect(githubConfigFor(id, { ...token, VERCEL_ENV: "production" })).toBeNull();
+    }
+  });
+
+  test("no token, nothing filed, flag or not", () => {
+    expect(githubConfigFor("user123", { JUDGE_CALL_GITHUB_ON_PREVIEW: "on" })).toBeNull();
   });
 });
 
