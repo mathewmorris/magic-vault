@@ -92,33 +92,37 @@ export function useScanCollection(requestedCollection: string | null) {
     return creatingRef.current;
   };
 
-  const add = (match: { id: string; name: string }) => {
+  /**
+   * Add one copy. Resolves true once it's in, false if it couldn't be added
+   * (the error shows in addError). Each call settles on its own, so adds
+   * made close together are all counted.
+   */
+  const add = (match: { id: string; name: string }): Promise<boolean> => {
     if (!collection) {
-      if (!needsDefault) return;
-      void makeDefaultCollection()
+      if (!needsDefault) return Promise.resolve(false);
+      return makeDefaultCollection()
         .then((created) => addTo(match, { collectionId: created.id, collectionName: collectionLabel(created.name) }))
-        .catch(() => undefined); // createCollection.error shows it
-      return;
+        .catch(() => false); // createCollection.error shows it
     }
-    addTo(match, { collectionId: collection.id, collectionName: collectionName ?? "" });
+    return addTo(match, { collectionId: collection.id, collectionName: collectionName ?? "" });
   };
 
   const addTo = (
     match: { id: string; name: string },
     target: { collectionId: string; collectionName: string },
-  ) => {
-    addCard.mutate(
-      { collectionId: target.collectionId, cardId: match.id },
-      {
-        onSuccess: () => {
-          setAdded((list) => [...list, { cardId: match.id, name: match.name, ...target }]);
-          setAddedName(match.name);
-          saveLastCollectionId(target.collectionId);
-          void utils.collection.cards.invalidate({ collectionId: target.collectionId });
-        },
-      },
-    );
-  };
+  ): Promise<boolean> =>
+    // mutateAsync, not mutate: mutate's own callbacks only run for the
+    // latest call, so a second add before the first finished lost the first.
+    addCard
+      .mutateAsync({ collectionId: target.collectionId, cardId: match.id })
+      .then(() => {
+        setAdded((list) => [...list, { cardId: match.id, name: match.name, ...target }]);
+        setAddedName(match.name);
+        saveLastCollectionId(target.collectionId);
+        void utils.collection.cards.invalidate({ collectionId: target.collectionId });
+        return true;
+      })
+      .catch(() => false); // addCard.error shows it
 
   const undo = () => {
     const last = added[added.length - 1];

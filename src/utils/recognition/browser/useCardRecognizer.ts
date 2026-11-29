@@ -166,12 +166,29 @@ export function useCardRecognizer() {
     };
   }, []);
 
-  /** Find the card in one live frame, or null (also null until loaded). */
-  const detect = useCallback(async (frame: RgbaImage): Promise<Detection | null> => {
-    const engine = engineRef.current;
-    if (!engine) return null;
-    return engine.detector.detect(frame);
+  /**
+   * The detector runs one frame at a time. Snap mode identifies a card in
+   * the background (which runs the detector on each frame of its burst)
+   * while the live loop keeps looking for the next card, and the corner
+   * model's ONNX session isn't safe to run twice at once. So every detector
+   * call waits its turn here: the live loop waits for one frame at most.
+   */
+  const detectorTurnRef = useRef<Promise<unknown>>(Promise.resolve());
+  const detectInTurn = useCallback((detector: CardDetector, frame: RgbaImage): Promise<Detection | null> => {
+    const run = detectorTurnRef.current.then(() => detector.detect(frame));
+    detectorTurnRef.current = run.catch(() => undefined);
+    return run;
   }, []);
+
+  /** Find the card in one live frame, or null (also null until loaded). */
+  const detect = useCallback(
+    async (frame: RgbaImage): Promise<Detection | null> => {
+      const engine = engineRef.current;
+      if (!engine) return null;
+      return detectInTurn(engine.detector, frame);
+    },
+    [detectInTurn],
+  );
 
   /**
    * Burst of frames -> flat card -> embedding + OCR -> server match ->
@@ -183,7 +200,12 @@ export function useCardRecognizer() {
       const engine = engineRef.current;
       if (!engine) throw new Error("The card scanner isn't loaded yet");
 
-      const capture = await captureCard(frames, engine.detector, {
+      const detector: CardDetector = {
+        kinds: engine.detector.kinds,
+        detect: (frame) => detectInTurn(engine.detector, frame),
+        dispose: () => engine.detector.dispose(),
+      };
+      const capture = await captureCard(frames, detector, {
         allowGuideFallback: options.allowGuideFallback,
       });
       if (!capture) {
@@ -238,7 +260,7 @@ export function useCardRecognizer() {
         setSymbol: oriented.setSymbol ?? null,
       };
     },
-    [utils],
+    [utils, detectInTurn],
   );
 
   return { state, load, detect, recognize };

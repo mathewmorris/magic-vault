@@ -10,7 +10,7 @@ jest.mock("next-auth/react", () => ({
 }));
 
 let collectionsData: { id: string; name: string | null }[] | undefined = [];
-const addCardMutate = jest.fn<void, [{ collectionId: string; cardId: string }]>();
+const addCardMutate = jest.fn<Promise<unknown>, [{ collectionId: string; cardId: string }]>(() => Promise.resolve({}));
 const createMutateAsync = jest.fn();
 const invalidateAll = jest.fn();
 
@@ -22,7 +22,7 @@ jest.mock("~/utils/api", () => ({
     collection: {
       getAll: { useQuery: () => ({ data: collectionsData, isError: false }) },
       addCard: {
-        useMutation: () => ({ mutate: addCardMutate, reset: jest.fn(), isLoading: false, error: null }),
+        useMutation: () => ({ mutateAsync: addCardMutate, reset: jest.fn(), isLoading: false, error: null }),
       },
       removeCard: { useMutation: () => ({ mutate: jest.fn(), isLoading: false, error: null }) },
       create: { useMutation: () => ({ mutateAsync: createMutateAsync, isLoading: false, error: null }) },
@@ -33,6 +33,7 @@ jest.mock("~/utils/api", () => ({
 beforeEach(() => {
   collectionsData = [];
   addCardMutate.mockReset();
+  addCardMutate.mockImplementation(() => Promise.resolve({}));
   createMutateAsync.mockReset();
   invalidateAll.mockReset();
   window.localStorage.clear();
@@ -45,13 +46,16 @@ describe("useScanCollection with no collections yet", () => {
 
     expect(result.current.collectionName).toBe("My collection");
 
-    act(() => result.current.add({ id: "bolt", name: "Lightning Bolt" }));
+    act(() => {
+      void result.current.add({ id: "bolt", name: "Lightning Bolt" });
+    });
 
     await waitFor(() => expect(addCardMutate).toHaveBeenCalled());
     expect(createMutateAsync).toHaveBeenCalledTimes(1);
     expect(createMutateAsync).toHaveBeenCalledWith({ name: "My collection", cards: [] });
     expect(addCardMutate.mock.calls[0]![0]).toEqual({ collectionId: "new-1", cardId: "bolt" });
     expect(invalidateAll).toHaveBeenCalled();
+    await waitFor(() => expect(result.current.added).toHaveLength(1));
   });
 
   test("two quick adds make only one collection", async () => {
@@ -60,8 +64,8 @@ describe("useScanCollection with no collections yet", () => {
     const { result } = renderHook(() => useScanCollection(null));
 
     act(() => {
-      result.current.add({ id: "bolt", name: "Lightning Bolt" });
-      result.current.add({ id: "shock", name: "Shock" });
+      void result.current.add({ id: "bolt", name: "Lightning Bolt" });
+      void result.current.add({ id: "shock", name: "Shock" });
     });
     await act(() => {
       resolve({ id: "new-1", name: "My collection" });
@@ -70,6 +74,7 @@ describe("useScanCollection with no collections yet", () => {
 
     await waitFor(() => expect(addCardMutate).toHaveBeenCalledTimes(2));
     expect(createMutateAsync).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(result.current.added).toHaveLength(2));
   });
 
   test("uses an existing collection and makes none", async () => {
@@ -77,9 +82,60 @@ describe("useScanCollection with no collections yet", () => {
     const { result } = renderHook(() => useScanCollection(null));
 
     await waitFor(() => expect(result.current.collectionName).toBe("Burn"));
-    act(() => result.current.add({ id: "bolt", name: "Lightning Bolt" }));
+    act(() => {
+      void result.current.add({ id: "bolt", name: "Lightning Bolt" });
+    });
 
     expect(createMutateAsync).not.toHaveBeenCalled();
     expect(addCardMutate.mock.calls[0]![0]).toEqual({ collectionId: "burn", cardId: "bolt" });
+    await waitFor(() => expect(result.current.added).toHaveLength(1));
+  });
+});
+
+describe("useScanCollection adds", () => {
+  test("two adds made close together both land in the session list", async () => {
+    // Arrange: the first add is still on its way when the second is made.
+    collectionsData = [{ id: "burn", name: "Burn" }];
+    let finishFirst: (value: unknown) => void = () => undefined;
+    addCardMutate
+      .mockImplementationOnce(() => new Promise((resolve) => (finishFirst = resolve)))
+      .mockImplementationOnce(() => Promise.resolve({}));
+    const { result } = renderHook(() => useScanCollection(null));
+    await waitFor(() => expect(result.current.collectionName).toBe("Burn"));
+
+    // Act
+    let first: Promise<boolean> = Promise.resolve(false);
+    let second: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      first = result.current.add({ id: "bolt", name: "Lightning Bolt" });
+      second = result.current.add({ id: "shock", name: "Shock" });
+    });
+    await act(async () => {
+      finishFirst({});
+      await Promise.all([first, second]);
+    });
+
+    // Assert
+    await expect(first).resolves.toBe(true);
+    await expect(second).resolves.toBe(true);
+    expect(result.current.added.map((entry) => entry.cardId).sort()).toEqual(["bolt", "shock"]);
+  });
+
+  test("a failed add resolves false", async () => {
+    // Arrange
+    collectionsData = [{ id: "burn", name: "Burn" }];
+    addCardMutate.mockImplementationOnce(() => Promise.reject(new Error("nope")));
+    const { result } = renderHook(() => useScanCollection(null));
+    await waitFor(() => expect(result.current.collectionName).toBe("Burn"));
+
+    // Act
+    let outcome: Promise<boolean> = Promise.resolve(true);
+    act(() => {
+      outcome = result.current.add({ id: "bolt", name: "Lightning Bolt" });
+    });
+
+    // Assert
+    await expect(outcome).resolves.toBe(false);
+    expect(result.current.added).toEqual([]);
   });
 });

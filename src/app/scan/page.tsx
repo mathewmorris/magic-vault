@@ -306,7 +306,7 @@ function TitleOcrScanner({ scan }: { scan: ScanCollection }) {
 
   const handleAdd = () => {
     const match = matchOptions.find((option) => option.id === selectedCardId);
-    if (match) scan.add(match);
+    if (match) void scan.add(match);
   };
 
   // Clear the last result; the camera stays on, ready for the next card.
