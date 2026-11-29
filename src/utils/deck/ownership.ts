@@ -10,7 +10,11 @@ export type OwnershipEntry = {
   name: string;
   /** The deck's card ids (printings) that share this key. */
   cardIds: string[];
-  /** Copies the deck uses, across every board and printing. */
+  /**
+   * Copies the deck uses in the main deck and commander board, across every
+   * printing. Sideboard copies don't count: the sideboard is a maybe pile, same
+   * as for the deck's value and colors.
+   */
   needed: number;
   /** Copies the user owns in any printing, in any collection. */
   owned: number;
@@ -31,13 +35,14 @@ export function ownershipKey(card: KeyedCard): string {
 }
 
 /**
- * @param deckEntries the deck's rows (any board)
+ * @param deckEntries the deck's rows (any board; sideboard rows get an entry so
+ *   their owned count shows, but add nothing to needed)
  * @param deckCards Card rows for those entries; entries without one are skipped
  * @param collectionEntries the user's rows from their non-deleted collections
  * @param collectionCards Card rows for those collection entries
  */
 export function computeOwnership(
-  deckEntries: { cardId: string; count: number }[],
+  deckEntries: { cardId: string; count: number; board?: string }[],
   deckCards: (KeyedCard & { name: string })[],
   collectionEntries: { cardId: string; count: number }[],
   collectionCards: KeyedCard[],
@@ -50,12 +55,13 @@ export function computeOwnership(
     if (!card) continue;
 
     const key = ownershipKey(card);
+    const needed = entry.board === "side" ? 0 : entry.count;
     const existing = byKey.get(key);
     if (existing) {
-      existing.needed += entry.count;
+      existing.needed += needed;
       if (!existing.cardIds.includes(card.id)) existing.cardIds.push(card.id);
     } else {
-      byKey.set(key, { key, name: card.name, cardIds: [card.id], needed: entry.count, owned: 0, missing: 0 });
+      byKey.set(key, { key, name: card.name, cardIds: [card.id], needed, owned: 0, missing: 0 });
     }
   }
 

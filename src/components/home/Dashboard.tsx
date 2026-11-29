@@ -1,13 +1,15 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useMemo } from "react";
 
+import { FormatBadge, LegalityChip } from "~/components/deck/DeckTile";
 import Spinner from "~/components/Spinner";
 import { api } from "~/utils/api";
-import { FORMAT_LABELS, isDeckFormat } from "~/utils/deck/checkDeck";
 import { formatUsd } from "~/utils/price";
 import { usePrefetchCollection } from "~/utils/usePrefetchCollection";
+import { usePrefetchDeck } from "~/utils/usePrefetchDeck";
 
 import FeatureIcon from "./FeatureIcon";
 import QuickSearch from "./QuickSearch";
@@ -18,14 +20,10 @@ const LIST_LIMIT = 5;
 
 const QUICK_ACTIONS = [
   { href: "/collection/create", label: "New collection", icon: "collections" },
-  { href: "/decks", label: "New deck", icon: "decks" },
+  { href: "/deck/create", label: "New deck", icon: "decks" },
   { href: "/scan", label: "Scan cards", icon: "scan" },
   { href: "/search", label: "Advanced search", icon: "search" },
 ] as const;
-
-function formatLabel(format: string) {
-  return isDeckFormat(format) ? FORMAT_LABELS[format] : format;
-}
 
 function byNewest<T extends { updatedAt: Date }>(items: T[]): T[] {
   return [...items].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
@@ -78,6 +76,8 @@ export default function Dashboard({ name }: { name?: string | null }) {
   const collections = api.collection.getAll.useQuery();
   const values = api.collection.values.useQuery();
   const decks = api.deck.getAll.useQuery();
+  const deckSummaries = api.deck.summaries.useQuery();
+  const prefetchDeck = usePrefetchDeck();
   const newestCollections = useMemo(
     () => (collections.data ? byNewest(collections.data).slice(0, LIST_LIMIT) : undefined),
     [collections.data],
@@ -159,22 +159,50 @@ export default function Dashboard({ name }: { name?: string | null }) {
           ) : decks.isError ? (
             <p className="text-red-500">Couldn&apos;t load your decks. Try again in a bit.</p>
           ) : decks.data.length === 0 ? (
-            <EmptyState text="No decks yet." href="/decks" action="Build your first deck" />
+            <EmptyState text="No decks yet." href="/deck/create" action="Build your first deck" />
           ) : (
             <ul className="divide-y divide-purple-100 dark:divide-purple-900/60">
-              {decks.data.slice(0, LIST_LIMIT).map((deck) => (
-                <li key={deck.id}>
-                  <Link
-                    href={`/deck/${deck.id}`}
-                    className="flex items-center justify-between gap-4 py-3 hover:text-pink-600 dark:hover:text-pink-300"
-                  >
-                    <span className="truncate font-medium">{deck.name}</span>
-                    <span className={`shrink-0 text-sm ${mutedText}`}>
-                      {formatLabel(deck.format)} · {deck.cardCount} {deck.cardCount === 1 ? "card" : "cards"}
-                    </span>
-                  </Link>
-                </li>
-              ))}
+              {decks.data.slice(0, LIST_LIMIT).map((deck) => {
+                const summary = deckSummaries.data?.[deck.id];
+                const count = summary?.cardCount ?? deck.cardCount;
+                return (
+                  <li key={deck.id}>
+                    <Link
+                      href={`/deck/${deck.id}`}
+                      onPointerEnter={() => prefetchDeck(deck.id)}
+                      onFocus={() => prefetchDeck(deck.id)}
+                      className="flex items-center gap-3 py-3 hover:text-pink-600 dark:hover:text-pink-300"
+                    >
+                      <span className="relative h-10 w-14 shrink-0 overflow-hidden rounded-md bg-gradient-to-br from-purple-200 to-pink-100 dark:from-purple-950 dark:to-pink-950">
+                        {summary?.cover && (
+                          <Image
+                            src={summary.cover.art}
+                            alt=""
+                            title={`${summary.cover.name}${summary.cover.artist ? `, art by ${summary.cover.artist}` : ""}, © Wizards of the Coast`}
+                            fill
+                            sizes="56px"
+                            className="object-cover"
+                            unoptimized
+                          />
+                        )}
+                      </span>
+                      <span className="flex min-w-0 flex-1 flex-col gap-1">
+                        <span className="truncate font-medium">{deck.name}</span>
+                        <span className={`flex flex-wrap items-center gap-2 text-xs ${mutedText}`}>
+                          <FormatBadge format={deck.format} />
+                          <span>
+                            {count} {count === 1 ? "card" : "cards"}
+                          </span>
+                          {summary && count > 0 && <LegalityChip problemCount={summary.problemCount} />}
+                        </span>
+                      </span>
+                      <span className={`shrink-0 text-sm ${mutedText}`}>
+                        {summary && count > 0 ? formatUsd(summary.totalCents) : ""}
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </ListPanel>

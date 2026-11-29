@@ -16,6 +16,7 @@ import {
     type ScryfallRuling,
 } from "~/server/scryfall/client";
 import { rulingOracleIds, rulingsFromDb } from "~/server/rulings/cardRulings";
+import { ownedProcedures } from "~/server/api/routers/card/owned";
 import { buyLinks } from "~/utils/buyLinks";
 import { isoDay, type PriceHistoryRow } from "~/utils/price";
 
@@ -48,6 +49,7 @@ import {
 } from "~/utils/search/searchOptions";
 
 export const cardRouter = createTRPCRouter({
+    ...ownedProcedures,
     byId: publicProcedure
         .meta({ description: "One card with its other printings, for the card page." })
         .input(z.object({ id: z.string().min(1) }))

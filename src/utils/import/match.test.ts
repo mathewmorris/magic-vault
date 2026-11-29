@@ -112,6 +112,36 @@ describe("resolveRows", () => {
     expect(matched[0]).not.toHaveProperty("note");
   });
 
+  test("by name, picks the cheapest priced printing over a newer pricey one", () => {
+    const promo = card({ id: "ring-promo", name: "Sol Ring", set: "pf25", released_at: "2025-01-01", price: { prices: { usd: "70.00" } } });
+    const plain = card({ id: "ring-cmm", name: "Sol Ring", set: "cmm", released_at: "2023-08-04", price: { prices: { usd: "1.25" } } });
+    const unpriced = card({ id: "ring-arena", name: "Sol Ring", set: "ycmm", released_at: "2026-01-01", price: null });
+
+    const { matched } = resolveRows([row({ name: "Sol Ring" })], [promo, unpriced, plain]);
+
+    expect(matched[0]?.card).toBe(plain);
+  });
+
+  test("by name, compares prices in the row's finish", () => {
+    const cheapFoil = card({ id: "ring-a", name: "Sol Ring", set: "aaa", price: { prices: { usd: "9.00", usd_foil: "2.00" } } });
+    const cheapPlain = card({ id: "ring-b", name: "Sol Ring", set: "bbb", price: { prices: { usd: "1.00", usd_foil: "30.00" } } });
+
+    const nonfoil = resolveRows([row({ name: "Sol Ring" })], [cheapFoil, cheapPlain]);
+    const foil = resolveRows([row({ name: "Sol Ring", finish: "foil" })], [cheapFoil, cheapPlain]);
+
+    expect(nonfoil.matched[0]?.card).toBe(cheapPlain);
+    expect(foil.matched[0]?.card).toBe(cheapFoil);
+  });
+
+  test("by name, still prefers English over a cheaper other language", () => {
+    const english = card({ id: "ring-en", name: "Sol Ring", set: "cmm", price: { prices: { usd: "1.50" } } });
+    const japanese = card({ id: "ring-ja", name: "Sol Ring", set: "cmm", lang: "ja", price: { prices: { usd: "0.50" } } });
+
+    const { matched } = resolveRows([row({ name: "Sol Ring" })], [japanese, english]);
+
+    expect(matched[0]?.card).toBe(english);
+  });
+
   test("by name, prefers the row's set, then its collector number", () => {
     const bySet = resolveRows([row({ name: "Lightning Bolt", setCode: "m10" })], ALL);
     const bySetName = resolveRows([row({ name: "Lightning Bolt", setName: "Unlimited Edition" })], ALL);
