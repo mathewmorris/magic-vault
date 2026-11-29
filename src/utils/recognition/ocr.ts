@@ -171,6 +171,42 @@ export function binarizeRgba(pixels: Uint8ClampedArray): void {
   }
 }
 
+/** Most a dim crop's contrast is stretched by before reading (more just stretches noise). */
+export const MAX_OCR_STRETCH = 3;
+
+/**
+ * Stretch a dim or washed-out crop so its darkest and lightest bits (2nd and
+ * 98th percentile) span black to white, at most MAX_OCR_STRETCH times. A
+ * webcam picture in lamp light often has the letters at 60 and the bar at
+ * 150, which the reader takes for smudges. A crop that already has full
+ * contrast is left as it is. Works on grey pixels (r = g = b).
+ */
+export function stretchContrast(pixels: Uint8ClampedArray): void {
+  const n = pixels.length / 4;
+  if (n === 0) return;
+  const counts = new Uint32Array(256);
+  for (let i = 0; i < n; i++) counts[pixels[i * 4]!]! += 1;
+  const percentile = (p: number) => {
+    let seen = 0;
+    for (let v = 0; v < 256; v++) {
+      seen += counts[v]!;
+      if (seen >= p * n) return v;
+    }
+    return 255;
+  };
+  const low = percentile(0.02);
+  const high = percentile(0.98);
+  const spread = high - low;
+  if (spread <= 0 || spread >= 255) return;
+  const gain = Math.min(MAX_OCR_STRETCH, 255 / spread);
+  // Centre the stretch on the crop's own middle, so a capped stretch stays balanced.
+  const mid = (low + high) / 2;
+  for (let i = 0; i < n; i++) {
+    const v = Math.max(0, Math.min(255, Math.round(128 + (pixels[i * 4]! - mid) * gain)));
+    pixels[i * 4] = pixels[i * 4 + 1] = pixels[i * 4 + 2] = v;
+  }
+}
+
 /** Below this Tesseract confidence (0-100) a name read is tried again on black-and-white text. */
 export const TITLE_RETRY_CONFIDENCE = 70;
 
@@ -184,12 +220,20 @@ function cropForOcr(source: HTMLCanvasElement, plan: CropPlan, blackAndWhite = f
   ctx.filter = "grayscale(1) contrast(1.4)";
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(source, plan.sx, plan.sy, plan.sw, plan.sh, 0, 0, plan.width, plan.height);
+  ctx.filter = "none";
+  const image = ctx.getImageData(0, 0, plan.width, plan.height);
   if (blackAndWhite) {
-    ctx.filter = "none";
-    const image = ctx.getImageData(0, 0, plan.width, plan.height);
     binarizeRgba(image.data);
-    ctx.putImageData(image, 0, 0);
+  } else {
+    // Grey it here too: not every browser applies the canvas filter.
+    const px = image.data;
+    for (let i = 0; i < px.length; i += 4) {
+      const grey = Math.round(0.299 * px[i]! + 0.587 * px[i + 1]! + 0.114 * px[i + 2]!);
+      px[i] = px[i + 1] = px[i + 2] = grey;
+    }
+    stretchContrast(px);
   }
+  ctx.putImageData(image, 0, 0);
   return canvas;
 }
 

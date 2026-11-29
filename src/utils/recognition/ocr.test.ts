@@ -1,6 +1,6 @@
 import { CARD_REGIONS } from "./cardRegions";
 import { CARD_HEIGHT, CARD_WIDTH } from "./model";
-import { binarizeRgba, COLLECTOR_WHITELIST, interpretOcr, otsuThreshold, planCrop } from "./ocr";
+import { binarizeRgba, COLLECTOR_WHITELIST, interpretOcr, otsuThreshold, planCrop, stretchContrast } from "./ocr";
 
 describe("planCrop", () => {
   test("crops the region and upscales it between 2x and 3x", () => {
@@ -61,5 +61,35 @@ describe("black-and-white text for the reader", () => {
     const pixels = new Uint8ClampedArray([10, 10, 10, 255, 170, 60, 50, 255, 25, 20, 20, 255, 200, 90, 80, 255]);
     binarizeRgba(pixels);
     expect([pixels[0], pixels[4], pixels[8], pixels[12]]).toEqual([0, 255, 0, 255]);
+  });
+});
+
+describe("stretchContrast", () => {
+  const grey = (values: number[]) => {
+    const px = new Uint8ClampedArray(values.length * 4);
+    values.forEach((v, i) => px.set([v, v, v, 255], i * 4));
+    return px;
+  };
+  const values = (px: Uint8ClampedArray) => Array.from({ length: px.length / 4 }, (_, i) => px[i * 4]!);
+
+  it("spreads dim letters on a dim bar apart", () => {
+    // Letters at 60, bar at 150: a lamp-lit webcam crop.
+    const px = grey([...Array<number>(50).fill(60), ...Array<number>(50).fill(150)]);
+    stretchContrast(px);
+    const [letters, bar] = [values(px)[0]!, values(px)[99]!];
+    expect(bar - letters).toBeGreaterThan(200);
+    expect(px[3]).toBe(255);
+  });
+
+  it("caps the stretch on a nearly flat crop", () => {
+    const px = grey([...Array<number>(50).fill(120), ...Array<number>(50).fill(130)]);
+    stretchContrast(px);
+    expect(values(px)[99]! - values(px)[0]!).toBe(30);
+  });
+
+  it("leaves a crop with full contrast alone", () => {
+    const px = grey([...Array<number>(50).fill(0), ...Array<number>(50).fill(255)]);
+    stretchContrast(px);
+    expect(values(px)).toEqual([...Array<number>(50).fill(0), ...Array<number>(50).fill(255)]);
   });
 });

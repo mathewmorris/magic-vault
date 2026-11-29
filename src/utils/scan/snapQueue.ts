@@ -36,6 +36,8 @@ export type SnapItem = {
   reason: RearmReason | "manual";
   /** Order of adds, so Undo can reach the last one. */
   addSeq?: number;
+  /** Snapped from a soft picture: worked out as usual, but added only on a tap. */
+  soft?: boolean;
   /** A short line to show with it: couldn't add, taken back out. */
   note?: string;
 };

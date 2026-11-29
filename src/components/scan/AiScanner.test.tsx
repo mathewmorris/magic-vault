@@ -126,6 +126,7 @@ jest.mock("~/utils/recognition/geometry", () => ({
 jest.mock("~/utils/recognition/focus", () => ({
   ...jest.requireActual<object>("~/utils/recognition/focus"),
   textSharpness: () => mockLook.sharpness,
+  cardTextSharpness: () => mockLook.sharpness,
 }));
 jest.mock("~/utils/recognition/cardSignature", () => ({
   ...jest.requireActual<object>("~/utils/recognition/cardSignature"),
@@ -992,7 +993,7 @@ describe("snap mode", () => {
     expect(screen.queryByTestId("lock-banner")).toBeNull();
   });
 
-  test("a blurry card isn't snapped: it says hold still, and snaps once the picture is sharp", async () => {
+  test("a blurry card: it says hold still with the numbers, then snaps the sharpest picture but waits for a tap", async () => {
     // Arrange
     snapOn();
     mockLook.sharpness = 120;
@@ -1001,16 +1002,36 @@ describe("snap mode", () => {
     // Act
     render(<Harness />);
 
-    // Assert
-    expect((await screen.findByTestId("scan-soft")).textContent).toBe("Hold still, getting a sharper picture.");
-    // A few blurry looks, then it leaves this card be until it's moved or rescanned.
-    await screen.findByText(/Couldn't get a sharp picture of that one/);
-    expect(items()).toHaveLength(0);
-    expect(mockCaptureCard).not.toHaveBeenCalled();
-    expect(mockVibrate).not.toHaveBeenCalled();
+    // Assert: it tells you why it's waiting.
+    expect((await screen.findByTestId("scan-soft")).textContent).toBe(
+      "Hold still, getting a sharper picture (text sharpness 120, needs 400).",
+    );
+    // A couple of soft looks, then it snaps anyway and moves on.
+    await waitFor(() => expect(statuses()).toEqual(["unsure"]));
+    expect(mockVibrate).toHaveBeenCalled();
+    // The match was sure, but a soft picture is never added without a look.
+    expect(mockAdd).not.toHaveBeenCalled();
+    const item = items()[0]!;
+    expect(within(item).getByText("The picture was a bit soft, so tap it to add.")).toBeTruthy();
+    expect(screen.queryByTestId("scan-soft")).toBeNull();
 
+    fireEvent.click(within(item).getByRole("button", { name: /Lightning Bolt M11 #149/ }));
+    await waitFor(() => expect(statuses()).toEqual(["added"]));
+    expect(mockAdd).toHaveBeenCalledWith(expect.objectContaining({ id: "bolt-m11" }));
+  });
+
+  test("a card that sharpens up after a soft look is snapped and added on its own", async () => {
+    // Arrange
+    snapOn();
+    mockLook.sharpness = 120;
+    cardInView();
+    render(<Harness />);
+    await screen.findByTestId("scan-soft");
+
+    // Act
     mockLook.sharpness = 1500;
-    fireEvent.click(screen.getByRole("button", { name: "Rescan" }));
+
+    // Assert
     await waitFor(() => expect(statuses()).toEqual(["added"]));
     expect(mockAdd).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId("scan-soft")).toBeNull();

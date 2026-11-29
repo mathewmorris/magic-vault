@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@jest/globals";
 
-import { FocusSampler, quadBounds, regionSharpness, textSharpness } from "./focus";
+import { cardTextSharpness, FocusSampler, lumaSpread, quadBounds, regionSharpness, textSharpness } from "./focus";
 import type { RgbaImage } from "./preprocess";
 
 /** w x h grey image; `sharp` draws a 1px checkerboard (lots of edges), else flat. */
@@ -87,5 +87,60 @@ describe("textSharpness", () => {
   it("ignores sharp art in the middle of the card", () => {
     const card = image(W, H, (_x, y) => !inTop(y) && !inBottom(y) && y > H * 0.15 && y < H * 0.85);
     expect(textSharpness(card)).toBeLessThan(1);
+  });
+});
+
+/** Like `image`, but the checkerboard only swings `contrast` either side of mid grey. */
+function dimImage(width: number, height: number, contrast: number, sharp: (x: number, y: number) => boolean): RgbaImage {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const v = sharp(x, y) ? 128 + ((x + y) % 2 ? contrast : -contrast) : 128;
+      data.set([v, v, v, 255], (y * width + x) * 4);
+    }
+  }
+  return { data, width, height };
+}
+
+describe("textSharpness in dim light", () => {
+  const W = 120;
+  const H = 168;
+  const inText = (y: number) => (y >= H * 0.03 && y < H * 0.11) || (y >= H * 0.89 && y < H * 0.97);
+
+  it("measures the spread of brightness in a band", () => {
+    const card = dimImage(W, H, 40, (_x, y) => inText(y));
+    expect(lumaSpread(card, { x: 0, y: 6, width: W, height: 12 })).toBe(80);
+  });
+
+  it("scores crisp but low-contrast letters as if they had full contrast", () => {
+    const dim = dimImage(W, H, 40, (_x, y) => inText(y));
+    const raw = Math.min(
+      regionSharpness(dim, { x: 6, y: 5, width: 108, height: 13 }, 1),
+      regionSharpness(dim, { x: 6, y: 150, width: 108, height: 13 }, 1),
+    );
+    // 200 / 80 = 2.5x the contrast, so 6.25x the score.
+    expect(textSharpness(dim)).toBeCloseTo(raw * 6.25, 0);
+  });
+
+  it("caps the boost, so faint noise doesn't pass for letters", () => {
+    const faint = dimImage(W, H, 2, (_x, y) => inText(y));
+    const raw = regionSharpness(faint, { x: 6, y: 5, width: 108, height: 13 }, 1);
+    expect(textSharpness(faint)).toBeLessThanOrEqual(raw * 2.5 * 2.5 + 1e-6);
+  });
+});
+
+describe("cardTextSharpness", () => {
+  it("doesn't blow a small card up before scoring it, so crisp letters stay crisp", () => {
+    // A 1px checkerboard card 120x168 in a 300x300 frame.
+    const frame = image(300, 300, (x, y) => x >= 50 && x < 170 && y >= 50 && y < 218);
+    const quad = [
+      { x: 50, y: 50 },
+      { x: 170, y: 50 },
+      { x: 170, y: 218 },
+      { x: 50, y: 218 },
+    ] as const;
+    const native = cardTextSharpness(frame, [...quad] as never, 488, 680);
+    // Scored at its own size, the checkerboard is as sharp as it gets.
+    expect(native).toBeGreaterThan(1000);
   });
 });

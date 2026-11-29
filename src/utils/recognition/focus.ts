@@ -9,7 +9,7 @@
  * the sharpest frames.
  */
 
-import type { Quad } from "./geometry";
+import { warpQuad, type Quad } from "./geometry";
 import type { RgbaImage } from "./preprocess";
 
 export type Rect = { x: number; y: number; width: number; height: number };
@@ -134,24 +134,87 @@ export const TEXT_BANDS = [
 ] as const;
 
 /**
+ * Spread of brightness that counts as full contrast for a text band: dark
+ * letters on a light bar (or light on dark) in good light span about this
+ * much between their 2nd and 98th percentile.
+ */
+export const FULL_CONTRAST_SPREAD = 200;
+
+/**
+ * Most a dim or washed-out band's sharpness is scaled up by. Capped, so
+ * sensor noise in a dark picture doesn't pass for sharp letters.
+ */
+export const MAX_CONTRAST_GAIN = 2.5;
+
+/** The 2nd to 98th percentile spread of brightness inside `rect`. */
+export function lumaSpread(image: RgbaImage, rect: Rect): number {
+  const { width, data } = image;
+  const counts = new Uint32Array(256);
+  let n = 0;
+  const x1 = Math.min(image.width, rect.x + rect.width);
+  const y1 = Math.min(image.height, rect.y + rect.height);
+  for (let y = Math.max(0, rect.y); y < y1; y++) {
+    for (let x = Math.max(0, rect.x); x < x1; x++) {
+      const i = (y * width + x) * 4;
+      counts[Math.round(0.299 * data[i]! + 0.587 * data[i + 1]! + 0.114 * data[i + 2]!)]! += 1;
+      n++;
+    }
+  }
+  if (n === 0) return 0;
+  const percentile = (p: number) => {
+    const target = p * n;
+    let seen = 0;
+    for (let v = 0; v < 256; v++) {
+      seen += counts[v]!;
+      if (seen >= target) return v;
+    }
+    return 255;
+  };
+  return percentile(0.98) - percentile(0.02);
+}
+
+/**
  * How sharp a flat card's text is: the Laplacian variance of the blurrier of
  * its two text bands. Art is busy enough to look sharp when the letters
  * aren't, so only the text counts. On a 488x680 card, about 1,500 is crisp
  * and under 400 the collector line stops reading (see TEXT_SHARPNESS_MIN).
+ *
+ * Each band is scored as if it had full contrast (up to MAX_CONTRAST_GAIN),
+ * so dim light or a washed-out webcam picture isn't mistaken for blur: the
+ * Laplacian grows with contrast as much as with focus.
  */
 export function textSharpness(card: RgbaImage): number {
   return Math.min(
-    ...TEXT_BANDS.map((band) =>
-      regionSharpness(
-        card,
-        {
-          x: Math.round(band.left * card.width),
-          y: Math.round(band.top * card.height),
-          width: Math.round(band.width * card.width),
-          height: Math.round(band.height * card.height),
-        },
-        1,
-      ),
-    ),
+    ...TEXT_BANDS.map((band) => {
+      const rect = {
+        x: Math.round(band.left * card.width),
+        y: Math.round(band.top * card.height),
+        width: Math.round(band.width * card.width),
+        height: Math.round(band.height * card.height),
+      };
+      const spread = lumaSpread(card, rect);
+      const gain = spread > 0 ? Math.min(MAX_CONTRAST_GAIN, Math.max(1, FULL_CONTRAST_SPREAD / spread)) : 1;
+      return regionSharpness(card, rect, 1) * gain * gain;
+    }),
   );
+}
+
+/**
+ * The text sharpness of the card outlined by `quad` in a camera frame. The
+ * card is flattened at no more than its size in the frame: a card lying a
+ * little way from the camera covers fewer pixels than CARD_WIDTH, and
+ * blowing it up first would smear crisp letters and score them as blurry.
+ */
+export function cardTextSharpness(
+  frame: RgbaImage,
+  quad: Quad,
+  cardWidth: number,
+  cardHeight: number,
+): number {
+  const across = (Math.hypot(quad[1].x - quad[0].x, quad[1].y - quad[0].y) +
+    Math.hypot(quad[2].x - quad[3].x, quad[2].y - quad[3].y)) / 2;
+  const scale = Math.min(1, across / cardWidth);
+  const width = Math.max(24, Math.round(cardWidth * scale));
+  const height = Math.max(34, Math.round(cardHeight * scale));
+  return textSharpness(warpQuad(frame, quad, width, height));
 }

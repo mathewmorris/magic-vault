@@ -70,7 +70,7 @@ import SnapQueue from "./SnapQueue";
 import FocusCalibration, { type FocusReading } from "./FocusCalibration";
 import ScoringTuner from "./ScoringTuner";
 import type { Quad } from "~/utils/recognition/geometry";
-import { FocusSampler, quadBounds, regionSharpness, textSharpness } from "~/utils/recognition/focus";
+import { cardTextSharpness, FocusSampler, quadBounds, regionSharpness } from "~/utils/recognition/focus";
 import { cardSignature, SwapWatch } from "~/utils/recognition/cardSignature";
 import { warpQuad } from "~/utils/recognition/geometry";
 import { knobs } from "~/utils/recognition/scoringConfig";
@@ -154,10 +154,17 @@ const LIVE_MAX_SIDE = 640;
 /** Blurry looks at one card (refocusing between each) before showing the pick list anyway. */
 export const MAX_SOFT_LOOKS = 4;
 
+/**
+ * Snap mode's blurry looks before it snaps the sharpest picture anyway. The
+ * card is then worked out like any other, but never added on its own: a soft
+ * picture's best guess waits for a tap.
+ */
+export const SNAP_SOFT_LOOKS = 2;
+
 /** The card's text sharpness in this frame, or null if it couldn't be measured. */
 function measureText(frame: RgbaImage, quad: Quad): number | null {
   try {
-    const score = textSharpness(warpQuad(frame, quad, CARD_WIDTH, CARD_HEIGHT));
+    const score = cardTextSharpness(frame, quad, CARD_WIDTH, CARD_HEIGHT);
     return Number.isFinite(score) ? score : null;
   } catch {
     return null;
@@ -234,8 +241,6 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const NO_CARD_NOTICE =
   "Couldn't find a card in the picture. Hold it flat inside the frame with some background around it, and try again.";
 const NO_LOOK_NOTICE = "Couldn't get a good look at that card. Move it a little, or press Rescan.";
-const SNAP_SOFT_NOTICE =
-  "Couldn't get a sharp picture of that one. Move it a little closer or further away, or press Rescan.";
 
 /** Snap mode's thumbnail of each card: a quarter of the flat card. */
 const THUMB_WIDTH = CARD_WIDTH / 4;
@@ -640,6 +645,8 @@ export default function AiScanner({
   const [attempt, setAttempt] = useState(0);
   /** The last look was too blurry to trust: refocusing and looking again. */
   const [soft, setSoft] = useState(false);
+  /** Snap mode: the text sharpness of the last look, shown while it waits for a sharper one. */
+  const [softScore, setSoftScore] = useState<number | null>(null);
   /** Blurry looks in a row at this card (they don't count as attempts, up to MAX_SOFT_LOOKS). */
   const softLooksRef = useRef(0);
   /** What the card looked like when it was last captured, to spot another card put down in its place. */
@@ -894,6 +901,23 @@ export default function AiScanner({
         return;
       }
       const sure = sureMatch(outcome.result);
+      if (sure && item.soft) {
+        // Sure, but from a soft picture: never added without a look.
+        const option = toOption(sure);
+        const others = candidates.filter((candidate) => candidate.id !== option.id);
+        dispatchSnap({
+          type: "unsure",
+          id: item.id,
+          candidates: [option, ...others],
+          ocrName,
+          note: "The picture was a bit soft, so tap it to add.",
+        });
+        if (runRef.current?.phase === "running") {
+          const pileItem = { id: item.id, ocrName, options: [option, ...others] };
+          setRun((run) => (run ? { ...run, checkLater: [...run.checkLater, pileItem] } : run));
+        }
+        return;
+      }
       if (sure) {
         const option = toOption(sure);
         // Like lockOnto: the outline jumped but it's the card snapped just
@@ -964,11 +988,11 @@ export default function AiScanner({
 
   /** Snap mode: the picture is good. Say so, queue it, and start working on it. */
   const snap = useCallback(
-    (frames: RgbaImage[], thumb: string | null, reason: RearmReason | "manual") => {
+    (frames: RgbaImage[], thumb: string | null, reason: RearmReason | "manual", soft = false) => {
       const id = ++scanIdRef.current;
       dispatchSnap({
         type: "snap",
-        item: { id, at: Date.now(), frames, thumb, status: "queued", attempts: 0, reason },
+        item: { id, at: Date.now(), frames, thumb, status: "queued", attempts: 0, reason, ...(soft ? { soft } : {}) },
       });
       setFlashId(id);
       signalRef.current?.play({ sound: soundRef.current });
@@ -1046,25 +1070,21 @@ export default function AiScanner({
           // Snap mode only checks the picture here; the card is worked out
           // in the background (identifySnap).
           const blurry = sharpness !== null && sharpness < knobs.TEXT_SHARPNESS_MIN;
-          if (!quad || blurry) {
-            if (softLooksRef.current < MAX_SOFT_LOOKS) {
-              softLooksRef.current += 1;
-              setSoft(true);
-              await refocusOnCard(quad);
-              await sleep(timing.burstGapMs * 3);
-              trackerRef.current?.arm("retry");
-              return;
-            }
-            // Never got sharp: leave it until it's moved, swapped or rescanned.
-            softLooksRef.current = 0;
-            setSoft(false);
-            setNotice(SNAP_SOFT_NOTICE);
+          setSoftScore(sharpness);
+          if ((!quad || blurry) && softLooksRef.current < SNAP_SOFT_LOOKS) {
+            softLooksRef.current += 1;
+            setSoft(true);
+            await refocusOnCard(quad);
+            await sleep(timing.burstGapMs * 3);
+            trackerRef.current?.arm("retry");
             return;
           }
+          // Sharp, or as sharp as it's going to get: snap it and move on.
+          // A soft one is still worked out, but waits for a tap to add.
           softLooksRef.current = 0;
           setSoft(false);
           const best = sharpest as { frame: RgbaImage; quad: Quad | null } | null;
-          snap(frames, best ? snapThumb(best.frame, best.quad) : null, seriesReasonRef.current);
+          snap(frames, best ? snapThumb(best.frame, best.quad) : null, seriesReasonRef.current, !quad || blurry);
           return;
         }
         const outcome = await recognize(frames, { allowGuideFallback: mode === "manual" });
@@ -1512,7 +1532,11 @@ export default function AiScanner({
       {!reading && soft && (
         <p className="text-sm text-gray-400" data-testid="scan-soft">
           {snapMode
-            ? "Hold still, getting a sharper picture."
+            ? `Hold still, getting a sharper picture${
+                softScore !== null
+                  ? ` (text sharpness ${Math.round(softScore)}, needs ${knobs.TEXT_SHARPNESS_MIN})`
+                  : ""
+              }.`
             : focusLocked
               ? "The text is too blurry to trust, and focus is held. Put the card where you calibrated, or open Focus and find it again."
               : "The text is too blurry to trust, refocusing. If it stays blurry, move the card a little closer or further away."}
