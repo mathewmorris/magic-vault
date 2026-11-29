@@ -31,13 +31,18 @@ const mockState = {
   detectorLoad: null as (() => Promise<unknown>) | null,
 };
 const mockFetch = jest.fn();
+/** What scan.runCards returns for a deck run's stats. */
+const mockRunCards: unknown[] = [];
 const mockCaptureCard = jest.fn();
 const mockOcrRead = jest.fn();
 
 jest.mock("~/utils/api", () => ({
   api: {
     useUtils: () => ({ scan: { match: { fetch: mockFetch } } }),
-    scan: { status: { useQuery: () => mockState.status } },
+    scan: {
+      status: { useQuery: () => mockState.status },
+      runCards: { useQuery: () => ({ data: mockRunCards }) },
+    },
   },
 }));
 
@@ -809,6 +814,76 @@ describe("AiScanner", () => {
     const collectorRow = rows.find((cells) => cells[0] === "collector")!;
     expect(collectorRow[1]).toBe("1.00");
     expect(collectorRow[3]).toMatch(/m11 #149 matches/);
+  });
+});
+
+describe("deck run", () => {
+  test("times the run, adds sure cards even with Auto add off, and piles up unsure ones to check later", async () => {
+    mockRunCards.length = 0;
+    mockRunCards.push({
+      id: "bolt-m11",
+      name: "Lightning Bolt",
+      mana_cost: "{R}",
+      cmc: 1,
+      type_line: "Instant",
+      colors: ["R"],
+      artist: "Christopher Moeller",
+      rarity: "common",
+      finishes: ["nonfoil"],
+      frame_effects: [],
+      promo_types: [],
+      border_color: "black",
+      card_faces: null,
+      prices: { usd: "1.50" },
+    });
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Auto add when sure" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start deck run" }));
+    expect(screen.getByTestId("deck-run-timer").textContent).toBe("0:00");
+
+    // A sure card is added though Auto add is off.
+    cardInView();
+    await waitFor(() => expect(mockAdd).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId("deck-run-count").textContent).toBe("1 of 100"));
+    expect(screen.getByTestId("deck-run-value").textContent).toBe("$1.50");
+
+    // An unsure card goes to the pile: no pick list, and the run keeps going.
+    cardGone();
+    await wait(100);
+    makeUnsure();
+    cardInView();
+    await screen.findByTestId("deck-run-pile-note");
+    expect(screen.queryByText(/Not sure about this one/)).toBeNull();
+    expect(screen.getByTestId("deck-run-check-later").textContent).toBe("1");
+    expect(mockAdd).toHaveBeenCalledTimes(1);
+
+    // At the end, the pile is sorted out by tapping the right printing.
+    fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+    expect(screen.getByTestId("deck-run-summary").textContent).toMatch(/^1 card in 0:0\d$/);
+    expect(screen.getByTestId("deck-run-pips").textContent).toBe("Pips: 1 red");
+    fireEvent.click(within(screen.getByTestId("deck-run-pile")).getByRole("button", { name: /Lightning Bolt M11 #149/ }));
+    expect(mockAdd).toHaveBeenLastCalledWith(expect.objectContaining({ id: "bolt-m11" }));
+    await waitFor(() => expect(screen.getByTestId("deck-run-count").textContent).toBe("2 of 100"));
+    expect(screen.queryByTestId("deck-run-pile")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("button", { name: "Start deck run" })).toBeTruthy();
+  });
+
+  test("Undo during a run takes the card off the count", async () => {
+    mockRunCards.length = 0;
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("button", { name: "Start deck run" }));
+    cardInView();
+    await waitFor(() => expect(screen.getByTestId("deck-run-count").textContent).toBe("1 of 100"));
+    fireEvent.click(within(screen.getByTestId("lock-banner")).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(screen.getByTestId("deck-run-count").textContent).toBe("0 of 100"));
+  });
+
+  test("signed out, a deck run can't start", async () => {
+    render(<Harness auth="signed-out" />);
+    expect((await screen.findByRole("button", { name: "Start deck run" })).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText("Sign in to start a deck run.")).toBeTruthy();
   });
 });
 

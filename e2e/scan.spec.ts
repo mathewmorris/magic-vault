@@ -238,6 +238,8 @@ type ScanCase = {
   staysQuiet?: boolean;
   /** Calibrate focus first, on a webcam whose lens can be set (focusWebcamStub). */
   calibrate?: boolean;
+  /** Scan it in a deck run: start the run, scan, finish, check the end screen. */
+  deckRun?: boolean;
 };
 
 const CASES: ScanCase[] = [
@@ -250,6 +252,7 @@ const CASES: ScanCase[] = [
   { id: "preview-user-vintage", label: "Vic, older card", video: oldVideoFile, card: oldTarget, mayAsk: true },
   { id: "preview-user-collector", label: "Casey, focus calibrated first", video: videoFile, calibrate: true },
   { id: "preview-user-vintage", label: "Vic, Mat's Goblin Piledriver (ONS 205)", video: onsVideoFile, card: onsTarget, mayAsk: true },
+  { id: "preview-user-deckbuilder", label: "Dana, in a deck run", video: videoFile, deckRun: true },
 ];
 
 // Each case needs its own camera video (a browser launch flag), so each
@@ -370,6 +373,13 @@ function defineScanTest(user: ScanCase) {
         await focusDone.click();
       }
 
+      const deckRun = page.getByTestId("deck-run");
+      if (user.deckRun) {
+        await page.getByRole("button", { name: "Start deck run" }).click();
+        await expect(page.getByTestId("deck-run-timer"), "the run's clock is going").toBeVisible();
+        mark("deck run started");
+      }
+
       // What the scanner says while it works, so a miss shows where it gave up.
       const added = page.getByText(`Added ${card!.name}`).first();
       // When the scanner isn't sure, the right printing must be on its list.
@@ -408,6 +418,18 @@ function defineScanTest(user: ScanCase) {
         .catch(() => []);
       if (corners.length) mark(`debug corner labels: ${corners.join(" ")}`);
       await expect(page.getByText(/Added this session: 1 card/)).toBeVisible();
+      if (user.deckRun) {
+        await expect(page.getByTestId("deck-run-count"), "the run counted the card").toHaveText("1 of 100");
+        // The card's details come from scan.runCards (a real query here).
+        await expect(page.getByTestId("deck-run-value")).toBeVisible();
+        mark(`deck run live: ${(await deckRun.innerText()).replace(/\s+/g, " ")}`);
+        await page.getByRole("button", { name: "Finish" }).click();
+        await expect(page.getByTestId("deck-run-summary"), "the end screen").toHaveText(/^1 card in \d+:\d\d/);
+        await expect(page.getByTestId("deck-run-pips"), "pips from the card's mana cost").toBeVisible({ timeout: 10_000 });
+        mark(`deck run end screen: ${(await deckRun.innerText()).replace(/\s+/g, " ")}`);
+        const runShot = await deckRun.screenshot({ type: "png" }).catch(() => null);
+        if (runShot) console.log(`E2E_IMAGE deck-run ${user.id} data:image/png;base64,${runShot.toString("base64")}`);
+      }
       if (user.calibrate) {
         // Held focus stays held: nothing during the scan asked for autofocus
         // or a new focus point.

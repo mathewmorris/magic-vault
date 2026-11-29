@@ -22,6 +22,10 @@
  *      Rescan does that too and looks at the card again.
  *      Not sure: it looks again, up to MAX_SCAN_ATTEMPTS bursts on the same
  *      card, then shows the matches for a manual pick.
+ *   5. Deck run (./DeckRun): a timed run through a whole deck. Sure cards
+ *      are added even with "Auto add when sure" off, and a card it isn't sure
+ *      about goes into a "check later" pile instead of the pick list, so the
+ *      run keeps moving.
  *
  * Nothing captured is kept: frames and crops live only for the scan, and the
  * result shows Scryfall's image of the match. Only the embedding and the OCR
@@ -44,6 +48,7 @@ import type { RecognitionCandidate } from "~/utils/recognition/fuse";
 import { logScan, markLastUndone } from "~/utils/recognition/scanLog";
 import { encodeSymbol, SYMBOL_SIZE } from "~/utils/recognition/setSymbol";
 import type { SetSymbolOutcome } from "~/utils/recognition/orientation";
+import DeckRun, { type DeckRunState } from "./DeckRun";
 import FocusCalibration, { type FocusReading } from "./FocusCalibration";
 import ScoringTuner from "./ScoringTuner";
 import type { Quad } from "~/utils/recognition/geometry";
@@ -603,6 +608,12 @@ export default function AiScanner({
   const [lock, setLock] = useState<Lock | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+  /** The deck run, if one is going or just finished. */
+  const [run, setRun] = useState<DeckRunState | null>(null);
+  const runRef = useRef<DeckRunState | null>(null);
+  runRef.current = run;
+  /** Said once when an unsure card goes into the check later pile. */
+  const [pileNote, setPileNote] = useState<string | null>(null);
 
   const capturingRef = useRef(false);
   const scanIdRef = useRef(0);
@@ -694,13 +705,14 @@ export default function AiScanner({
       if (reason === "swap" && currentCardRef.current === option.id) return;
 
       const current = scanRef.current;
-      const autoAdded = autoAddRef.current && canAdd(current);
+      const autoAdded = (autoAddRef.current || runRef.current?.phase === "running") && canAdd(current);
       currentCardRef.current = option.id;
       updateLock({ scanId: kept.id, option, autoAdded, undone: false });
       setView(kept);
       setSelectedCardId(option.id);
       setListOpen(!autoAdded);
       setNotice(null);
+      setPileNote(null);
       setFlashId(kept.id);
       signalRef.current?.play({ sound: soundRef.current });
       current.clearAdded();
@@ -745,6 +757,18 @@ export default function AiScanner({
       updateLock(null);
       currentCardRef.current = null;
       setNotice(null);
+      // In a deck run, an unsure card goes in the pile and the run goes on.
+      const candidates = shown.result?.candidates ?? [];
+      if (runRef.current?.phase === "running" && candidates.length > 0) {
+        const item = { id: shown.id, ocrName: shown.ocr?.name ?? null, options: candidates.map(toOption) };
+        setRun((current) => (current ? { ...current, checkLater: [...current.checkLater, item] } : current));
+        setView(null);
+        setListOpen(false);
+        setSelectedCardId(null);
+        setPileNote(`Not sure about ${item.ocrName ?? "that one"}, so it's in check later. Next card.`);
+        scanRef.current.clearAdded();
+        return;
+      }
       setView(shown);
       setListOpen(true);
       setSelectedCardId(shown.result?.candidates[0]?.card.id ?? null);
@@ -1001,6 +1025,42 @@ export default function AiScanner({
     scan.clearAdded();
   };
 
+  // A deck run counts each copy added while it's open, with the time
+  // (Undo takes the last one off again).
+  const addedCountRef = useRef(scan.added.length);
+  useEffect(() => {
+    const previous = addedCountRef.current;
+    addedCountRef.current = scan.added.length;
+    if (scan.added.length === previous) return;
+    const fresh = scan.added.slice(previous);
+    setRun((current) => {
+      if (!current) return current;
+      if (fresh.length > 0) {
+        const at = Date.now();
+        return { ...current, adds: [...current.adds, ...fresh.map((entry) => ({ cardId: entry.cardId, at }))] };
+      }
+      return { ...current, adds: current.adds.slice(0, Math.max(0, current.adds.length - (previous - scan.added.length))) };
+    });
+  }, [scan.added]);
+
+  const startRun = () => {
+    setRun({ phase: "running", startedAt: Date.now(), endedAt: null, adds: [], checkLater: [] });
+    setPileNote(null);
+    if (soundOn) signalRef.current?.unlock();
+  };
+  const finishRun = () => {
+    setRun((current) => (current ? { ...current, phase: "done", endedAt: Date.now() } : current));
+    setPileNote(null);
+  };
+  const dropFromPile = (itemId: number) =>
+    setRun((current) =>
+      current ? { ...current, checkLater: current.checkLater.filter((item) => item.id !== itemId) } : current,
+    );
+  const pickFromPile = (itemId: number, option: MatchOption) => {
+    scan.add(option);
+    dropFromPile(itemId);
+  };
+
   const toggleAutoAdd = (on: boolean) => {
     setAutoAdd(on);
     saveToggle(AUTO_ADD_KEY, on);
@@ -1032,6 +1092,16 @@ export default function AiScanner({
           likely printing&apos;s picture. When more than one printing fits, it asks you which.
         </p>
       )}
+      <DeckRun
+        run={run}
+        canAdd={canAdd(scan)}
+        collectionName={scan.collectionName}
+        onStart={startRun}
+        onFinish={finishRun}
+        onClose={() => setRun(null)}
+        onPick={pickFromPile}
+        onSkip={dropFromPile}
+      />
       {(loadState.status === "idle" || loadingProgress !== null) && (
         <div role="status" className="flex flex-col gap-1 text-sm">
           <span>
@@ -1113,6 +1183,11 @@ export default function AiScanner({
       )}
 
       {reading && <p>Reading the card...</p>}
+      {!reading && pileNote && run?.phase === "running" && (
+        <p className="text-sm text-gray-400" data-testid="deck-run-pile-note">
+          {pileNote}
+        </p>
+      )}
       {!reading && soft && (
         <p className="text-sm text-gray-400" data-testid="scan-soft">
           {focusLocked

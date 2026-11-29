@@ -319,4 +319,73 @@ describe("scan procedures", () => {
       expect(prismaMock.$executeRawUnsafe).toHaveBeenCalledWith("SET LOCAL hnsw.ef_search = 100");
     });
   });
+
+  describe("runCards", () => {
+    const runRow = (id: string, prices: unknown) => ({
+      id,
+      name: id,
+      mana_cost: "{G}",
+      cmc: 1,
+      type_line: "Creature — Elf",
+      colors: ["G"],
+      artist: "Kev Walker",
+      rarity: "common",
+      finishes: ["nonfoil", "foil"],
+      frame_effects: [],
+      promo_types: [],
+      border_color: "black",
+      card_faces: null,
+      price: prices === undefined ? null : { prices },
+    });
+
+    test("returns NOT_FOUND when the flag is off", async () => {
+      delete process.env[FLAG];
+
+      await expect(caller().scan.runCards({ ids: ["a"] })).rejects.toMatchObject({
+        code: "NOT_FOUND",
+        message: "AI scan is turned off",
+      });
+      expect(prismaMock.card.findMany).not.toHaveBeenCalled();
+    });
+
+    test("returns nothing for no ids without touching the database", async () => {
+      await expect(caller().scan.runCards({ ids: [] })).resolves.toEqual([]);
+      expect(prismaMock.card.findMany).not.toHaveBeenCalled();
+    });
+
+    test("loads each id once and flattens prices, null when there is no price row", async () => {
+      // Arrange
+      prismaMock.card.findMany.mockResolvedValue([
+        runRow("a", { usd: "1.50" }),
+        runRow("b", undefined),
+      ] as never);
+
+      // Act
+      const result = await caller().scan.runCards({ ids: ["a", "b", "a"] });
+
+      // Assert
+      expect(result).toEqual([
+        { ...runRow("a", { usd: "1.50" }), price: undefined, prices: { usd: "1.50" } },
+        { ...runRow("b", undefined), price: undefined, prices: null },
+      ]);
+      expect(result[0]).not.toHaveProperty("price");
+      expect(prismaMock.card.findMany).toHaveBeenCalledTimes(1);
+      expect(prismaMock.card.findMany).toHaveBeenCalledWith({
+        where: { id: { in: ["a", "b"] } },
+        select: expect.objectContaining({
+          id: true,
+          mana_cost: true,
+          card_faces: true,
+          price: { select: { prices: true } },
+        }) as unknown,
+      });
+    });
+
+    test("rejects more than 250 ids", async () => {
+      const ids = Array.from({ length: 251 }, (_, i) => `id-${i}`);
+
+      await expect(caller().scan.runCards({ ids })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      expect(prismaMock.card.findMany).not.toHaveBeenCalled();
+    });
+  });
 });

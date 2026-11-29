@@ -11,6 +11,7 @@ import {
 } from "~/server/recognition/matchEmbeddings";
 import { prismaExecutor, prismaTransaction } from "~/server/recognition/prismaSql";
 import { isFeatureEnabled } from "~/utils/featureFlags";
+import { type RunCardInfo } from "~/utils/scan/deckRun";
 import { EMBED_MODEL } from "~/utils/recognition/model";
 import { bestVariantIndex, topSimilarity } from "~/utils/recognition/variants";
 
@@ -72,6 +73,9 @@ function assertScanEnabled() {
     throw new TRPCError({ code: "NOT_FOUND", message: "AI scan is turned off" });
   }
 }
+
+/** How many card ids one runCards call takes. */
+export const MAX_RUN_CARDS = 250;
 
 export const scanRouter = createTRPCRouter({
   /** Whether AI scan is on, which model the server expects, and how many card faces it has indexed. */
@@ -175,5 +179,39 @@ export const scanRouter = createTRPCRouter({
       return input.alternates
         ? { matches, printing, ...found, variant, variantSimilarities }
         : { matches, printing, ...found };
+    }),
+
+  /**
+   * The fields a deck run's live stats read (src/utils/scan/deckRun.ts), for
+   * the cards added so far. Ids not in the database are left out.
+   */
+  runCards: publicProcedure
+    .meta({ description: "Load the card fields a deck run's stats need." })
+    .input(z.object({ ids: z.string().array().max(MAX_RUN_CARDS) }))
+    .query(async ({ ctx, input }): Promise<RunCardInfo[]> => {
+      assertScanEnabled();
+      const ids = [...new Set(input.ids)];
+      if (ids.length === 0) return [];
+
+      const cards = await ctx.prisma.card.findMany({
+        where: { id: { in: ids } },
+        select: {
+          id: true,
+          name: true,
+          mana_cost: true,
+          cmc: true,
+          type_line: true,
+          colors: true,
+          artist: true,
+          rarity: true,
+          finishes: true,
+          frame_effects: true,
+          promo_types: true,
+          border_color: true,
+          card_faces: true,
+          price: { select: { prices: true } },
+        },
+      });
+      return cards.map(({ price, ...card }) => ({ ...card, prices: price?.prices ?? null }));
     }),
 });
