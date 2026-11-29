@@ -94,7 +94,8 @@ test.describe("as each test user", () => {
       await expect(preview).toBeVisible({ timeout: 15_000 });
       expect(await preview.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(100);
       await expect(panel.getByLabel(/Include a screenshot/)).toBeChecked();
-      await expect(panel.getByText("Reports go up as public GitHub issues. Your email never goes in.")).toBeVisible();
+      // No token here, and test users never file without the preview switch.
+      await expect(panel.getByText("Reports stay in Magic Vault for now. Nothing goes to GitHub.")).toBeVisible();
       await shot(page, `judge-call-${name.toLowerCase()}-confirm`);
 
       await panel.getByRole("button", { name: "Call the judge" }).click();

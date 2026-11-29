@@ -40,7 +40,12 @@ function Bubble({ from, children }: { from: "judge" | "you"; children: React.Rea
   );
 }
 
-export default function JudgeCall() {
+/**
+ * filesToGitHub: whether this user's reports become public GitHub issues.
+ * Worked out on the server (see githubConfigFor) so the notice under the send
+ * button tells the truth on previews and before a token is set.
+ */
+export default function JudgeCall({ filesToGitHub }: { filesToGitHub: boolean }) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>("call");
   const [step, setStep] = useState<Step>("happened");
@@ -321,7 +326,9 @@ export default function JudgeCall() {
                     <p className="text-gray-500">No screenshot this time. The rest still goes.</p>
                   )}
                   <p className="text-xs text-gray-500">
-                    Reports go up as public GitHub issues. Your email never goes in.
+                    {filesToGitHub
+                      ? "Reports go up as public GitHub issues. Your email never goes in."
+                      : "Reports stay in Magic Vault for now. Nothing goes to GitHub."}
                   </p>
                   {send.error && (
                     <p role="alert" className="text-red-600 dark:text-red-400">
