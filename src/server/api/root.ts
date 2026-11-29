@@ -5,6 +5,7 @@ import { cardRouter } from "~/server/api/routers/card";
 import { deckRouter } from "~/server/api/routers/deck";
 import { scanRouter } from "~/server/api/routers/scan";
 import { achievementRouter } from "~/server/api/routers/achievement";
+import { judgeCallRouter } from "~/server/api/routers/judgeCall";
 
 /**
  * This is the primary router for your server.
@@ -17,6 +18,7 @@ export const appRouter = createTRPCRouter({
   deck: deckRouter,
   scan: scanRouter,
   achievement: achievementRouter,
+  judgeCall: judgeCallRouter,
 });
 
 // export type definition of API

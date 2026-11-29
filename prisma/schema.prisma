@@ -261,6 +261,7 @@ model User {
     collections   Collection[]
     decks         Deck[]
     achievements  UserAchievement[]
+    judgeCalls    JudgeCall[]
 }
 
 // Achievements a user has earned. The keys live in
@@ -280,4 +281,34 @@ model VerificationToken {
     expires    DateTime
 
     @@unique([identifier, token])
+}
+
+// A Judge Call: a problem report a signed-in user sent from the in-app
+// Judge Call button. Filed as a GitHub issue when a token is set
+// (src/server/judgeCall/github.ts), kept here either way so the reporter can
+// see when it's fixed.
+model JudgeCall {
+    id              String    @id @default(cuid())
+    userId          String
+    createdAt       DateTime  @default(now())
+    whatHappened    String
+    expected        String
+    pageUrl         String
+    userAgent       String?
+    viewport        String?
+    // JPEG data URL of the page, when the reporter left the screenshot on.
+    screenshot      String?
+    // Random key in the screenshot's link, so only the issue can show it.
+    screenshotKey   String?
+    issueNumber     Int?
+    issueUrl        String?
+    // "open" until the GitHub issue closes as done, then "fixed".
+    status          String    @default("open")
+    statusCheckedAt DateTime?
+    fixedAt         DateTime?
+    // When the reporter saw the "fixed" note.
+    fixedSeenAt     DateTime?
+    user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@index([userId, createdAt])
 }
