@@ -1,4 +1,3 @@
-import { isPreviewLoginEnabled } from "~/server/previewLogin/enabled";
 import { findTestUser } from "~/server/previewLogin/testUsers";
 
 /**
@@ -42,7 +41,9 @@ export function previewFilingAllowed(env: Env = process.env): boolean {
 export function githubConfigFor(userId: string, env: Env = process.env): GitHubConfig | null {
   const config = githubConfig(env);
   if (!config) return null;
-  const sandboxed = isPreviewLoginEnabled(env) || findTestUser(userId) !== undefined;
+  // Any preview deploy, whether or not its test-user login is on, plus the
+  // test users anywhere.
+  const sandboxed = env.VERCEL_ENV === "preview" || findTestUser(userId) !== undefined;
   if (sandboxed && !previewFilingAllowed(env)) return null;
   return config;
 }
