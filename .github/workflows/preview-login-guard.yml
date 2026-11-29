@@ -1,0 +1,84 @@
+name: Preview login guard
+# Proves the pick-a-test-user login can't be reached outside a real preview.
+# One build, started three ways: production (with the flag set, to show the
+# flag alone isn't enough), a preview without the flag, and a real preview.
+# e2e/preview-login-guard.spec.ts drives each over HTTP in Chromium.
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  guard:
+    name: Test login refused outside previews
+    # Playwright 1.59 has no Chromium build for ubuntu-latest (26.04) yet.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: magicvault_guard
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SKIP_ENV_VALIDATION: "true"
+      DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/magicvault_guard"
+      NEXTAUTH_SECRET: "ci"
+      NEXTAUTH_URL: "http://localhost:3000"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Database
+        run: npx prisma migrate deploy
+
+      # Built without VERCEL_ENV or the flag: the login must be decided when a
+      # request comes in, never baked into the build.
+      - name: Build
+        run: npm run build
+
+      - name: Production, even with the flag set
+        env:
+          VERCEL_ENV: "production"
+          PREVIEW_LOGIN: "on"
+          E2E_EXPECT_PREVIEW_LOGIN: "off"
+        run: bash .github/scripts/guard-run.sh
+
+      - name: Preview without the flag
+        env:
+          VERCEL_ENV: "preview"
+          E2E_EXPECT_PREVIEW_LOGIN: "off"
+        run: bash .github/scripts/guard-run.sh
+
+      - name: Real preview
+        env:
+          VERCEL_ENV: "preview"
+          PREVIEW_LOGIN: "on"
+          E2E_EXPECT_PREVIEW_LOGIN: "on"
+        run: bash .github/scripts/guard-run.sh
+
+      - name: No test users made outside the real preview
+        run: |
+          # Only the "Real preview" step may have created one, and only Vic.
+          count=$(psql "$DATABASE_URL" -tAc "SELECT count(*) FROM \"User\" WHERE id LIKE 'preview-user-%' AND id <> 'preview-user-vintage'")
+          test "$count" = "0" || { echo "unexpected test users: $count"; exit 1; }
+
+      - name: Server log
+        if: failure()
+        run: tail -n 200 e2e-out/server.log || true

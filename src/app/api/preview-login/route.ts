@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { prisma } from "~/server/db";
-import { isPreviewLoginEnabled } from "~/server/previewLogin/enabled";
+import { isPreviewLoginAllowedFor, isSameOriginPost } from "~/server/previewLogin/enabled";
 import { previewSignIn, sessionCookieName } from "~/server/previewLogin/signIn";
 
 // Reads VERCEL_ENV on every request, never at build time.
@@ -11,13 +11,14 @@ const notFound = () => new NextResponse("Not Found", { status: 404 });
 
 /** Visiting the API directly goes to the picker on previews, 404 elsewhere. */
 export function GET(req: Request) {
-  if (!isPreviewLoginEnabled()) return notFound();
+  if (!isPreviewLoginAllowedFor(req)) return notFound();
   return NextResponse.redirect(new URL("/preview-login", req.url), 303);
 }
 
 /** Signs in as the picked test user and lands on their dashboard. */
 export async function POST(req: Request) {
-  if (!isPreviewLoginEnabled()) return notFound();
+  if (!isPreviewLoginAllowedFor(req)) return notFound();
+  if (!isSameOriginPost(req)) return new NextResponse("Forbidden", { status: 403 });
 
   let userId: unknown;
   try {

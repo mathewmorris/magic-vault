@@ -4,7 +4,10 @@ import { appRouter } from "~/server/api/root";
 import { prisma } from "~/server/db";
 
 export async function GET(req: Request) {
-  if (req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
+  // No secret set (previews, the homelab) means nobody gets in, not that
+  // "Bearer undefined" does.
+  const secret = process.env.CRON_SECRET;
+  if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) {
     return new NextResponse("Unauthorized", { status: 401 });
   }
 
