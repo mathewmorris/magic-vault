@@ -298,33 +298,51 @@ function CheckLater({
                 Skip
               </Button>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {item.options.slice(0, CHECK_LATER_OPTIONS).map((option) => (
-                <button
-                  key={option.id}
-                  type="button"
-                  disabled={!canAdd}
-                  onClick={() => onPick(item.id, option)}
-                  className="flex w-28 flex-col items-center gap-1 rounded border border-gray-700 p-1 text-xs hover:border-green-500"
-                >
-                  {option.imageUrl && (
-                    <Image
-                      src={option.imageUrl}
-                      alt=""
-                      width={100}
-                      height={140}
-                      unoptimized
-                      className="h-auto w-full rounded"
-                    />
-                  )}
-                  <span>{option.name}</span>
-                  {option.detail && <span className="text-gray-400">{option.detail}</span>}
-                </button>
-              ))}
-            </div>
+            <OptionPicks options={item.options} disabled={!canAdd} onPick={(option) => onPick(item.id, option)} />
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/**
+ * Up to CHECK_LATER_OPTIONS guesses as buttons with the card's picture, to
+ * tap the right printing. Also used by snap mode's queue.
+ */
+export function OptionPicks({
+  options,
+  disabled = false,
+  onPick,
+}: {
+  options: MatchOption[];
+  disabled?: boolean;
+  onPick: (option: MatchOption) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {options.slice(0, CHECK_LATER_OPTIONS).map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          disabled={disabled}
+          onClick={() => onPick(option)}
+          className="flex w-28 flex-col items-center gap-1 rounded border border-gray-700 p-1 text-xs hover:border-green-500"
+        >
+          {option.imageUrl && (
+            <Image
+              src={option.imageUrl}
+              alt=""
+              width={100}
+              height={140}
+              unoptimized
+              className="h-auto w-full rounded"
+            />
+          )}
+          <span>{option.name}</span>
+          {option.detail && <span className="text-gray-400">{option.detail}</span>}
+        </button>
+      ))}
     </div>
   );
 }

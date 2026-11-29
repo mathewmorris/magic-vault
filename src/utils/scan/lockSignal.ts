@@ -8,13 +8,15 @@
  * call `unlock()` from a tap (the scanner does on any pointer down); until
  * then `play()` only vibrates. iPhones don't vibrate from the web at all.
  *
- * Also the scanner's two remembered settings, "Sound" and "Auto add when
- * sure", kept in localStorage. Storage can be missing or throw (private
+ * Also the scanner's remembered settings, "Sound", "Auto add when sure"
+ * and "Snap mode", kept in localStorage. Storage can be missing or throw (private
  * windows, blocked site data), so every read and write is wrapped.
  */
 
 export const SOUND_KEY = "magic-vault:scan:sound";
 export const AUTO_ADD_KEY = "magic-vault:scan:auto-add";
+/** Snap mode: snap each card once the picture is good and identify it in the background. */
+export const SNAP_KEY = "magic-vault:scan:snap";
 
 /** Vibration pattern on lock, in ms. */
 export const LOCK_VIBRATION_MS = 60;

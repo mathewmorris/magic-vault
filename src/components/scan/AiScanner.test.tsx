@@ -15,6 +15,7 @@ import type { ScanCollection } from "~/utils/scan/useScanCollection";
 import AiScanner, { MAX_SOFT_LOOKS, type ScannerTiming } from "./AiScanner";
 import { KNOBS_KEY } from "./ScoringTuner";
 import { readScanLog } from "~/utils/recognition/scanLog";
+import { MAX_WAITING_SNAPS } from "~/utils/scan/snapQueue";
 import { DEFAULT_KNOBS, knobs, setKnobs } from "~/utils/recognition/scoringConfig";
 
 // ---- Mocks for everything heavy: camera, models, OCR, server. ----
@@ -230,6 +231,7 @@ function Harness({ onUnavailable = jest.fn(), debug, auth = "signed-in", collect
       mockAdd(match);
       setAdded((list) => [...list, { cardId: match.id, name: match.name }]);
       setAddedName(match.name);
+      return Promise.resolve(true);
     },
     undo: () => {
       mockUndo(added[added.length - 1]);
@@ -932,5 +934,305 @@ describe("training log (debug view only)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Put them all back" }));
     expect(knobs.CONFIDENT_MARGIN).toBe(DEFAULT_KNOBS.CONFIDENT_MARGIN);
     expect(window.sessionStorage.getItem(KNOBS_KEY)).toBeNull();
+  });
+});
+
+describe("snap mode", () => {
+  const SNAP_KEY = "magic-vault:scan:snap";
+  const snapOn = () => window.localStorage.setItem(SNAP_KEY, "on");
+  const items = () => screen.queryAllByTestId("snap-item");
+  const statuses = () => items().map((item) => item.getAttribute("data-status"));
+  const queue = () => screen.getByTestId("snap-queue");
+
+  /** Holds every server match until let go, so a snap stays "being worked out". */
+  function holdMatches() {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const answers = {
+      bolt: { matches: [{ card: bolt, face: 0, similarity: 0.9 }], printing: bolt },
+      shock: { matches: [{ card: shock, face: 0, similarity: 0.9 }], printing: shock },
+    };
+    mockFetch.mockImplementation(async (input: { printing?: { name?: string } }) => {
+      await gate;
+      return input.printing?.name === "Shock" ? answers.shock : answers.bolt;
+    });
+    return () =>
+      act(() => {
+        release();
+        return Promise.resolve();
+      });
+  }
+
+  test("snaps a sharp card with the okay signal and queues it before it's worked out", async () => {
+    // Arrange
+    snapOn();
+    const release = holdMatches();
+    cardInView();
+
+    // Act
+    render(<Harness />);
+    await waitFor(() => expect(items()).toHaveLength(1));
+
+    // Assert: signalled and queued, nothing added yet.
+    expect(mockVibrate).toHaveBeenCalledWith(LOCK_VIBRATION_MS);
+    expect(screen.getByTestId("lock-flash")).toBeTruthy();
+    expect(statuses()[0]).toMatch(/queued|identifying/);
+    expect(mockAdd).not.toHaveBeenCalled();
+    expect(lockedName()).toBeNull();
+    expect(within(items()[0]!).getByAltText("The card as snapped")).toBeTruthy();
+
+    // Once it's worked out, the sure card is added.
+    await release();
+    await waitFor(() => expect(statuses()).toEqual(["added"]));
+    expect(mockAdd).toHaveBeenCalledTimes(1);
+    expect(mockAdd).toHaveBeenCalledWith(expect.objectContaining({ id: "bolt-m11" }));
+    expect(within(items()[0]!).getByTestId("snap-name").textContent).toBe("Lightning Bolt");
+    expect(screen.getByTestId("snap-summary").textContent).toBe("1 snapped, 1 added, 0 to check, 0 missed");
+    // The hands-free banner isn't used here.
+    expect(screen.queryByTestId("lock-banner")).toBeNull();
+  });
+
+  test("a blurry card isn't snapped: it says hold still, and snaps once the picture is sharp", async () => {
+    // Arrange
+    snapOn();
+    mockLook.sharpness = 120;
+    cardInView();
+
+    // Act
+    render(<Harness />);
+
+    // Assert
+    expect((await screen.findByTestId("scan-soft")).textContent).toBe("Hold still, getting a sharper picture.");
+    // A few blurry looks, then it leaves this card be until it's moved or rescanned.
+    await screen.findByText(/Couldn't get a sharp picture of that one/);
+    expect(items()).toHaveLength(0);
+    expect(mockCaptureCard).not.toHaveBeenCalled();
+    expect(mockVibrate).not.toHaveBeenCalled();
+
+    mockLook.sharpness = 1500;
+    fireEvent.click(screen.getByRole("button", { name: "Rescan" }));
+    await waitFor(() => expect(statuses()).toEqual(["added"]));
+    expect(mockAdd).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("scan-soft")).toBeNull();
+  });
+
+  test("the card left sitting there is snapped once; the next card put down is snapped too", async () => {
+    // Arrange
+    snapOn();
+    cardInView();
+    render(<Harness />);
+    await waitFor(() => expect(statuses()).toEqual(["added"]));
+
+    // Act: it sits there...
+    await wait(200);
+    // Assert
+    expect(items()).toHaveLength(1);
+    expect(mockAdd).toHaveBeenCalledTimes(1);
+
+    // ...then a Shock goes down in its place.
+    cardGone();
+    await wait(100);
+    makeShock();
+    cardInView();
+    await waitFor(() => expect(statuses()).toEqual(["added", "added"]));
+    // Newest first.
+    expect(within(items()[0]!).getByTestId("snap-name").textContent).toBe("Shock");
+    expect(mockAdd).toHaveBeenLastCalledWith(expect.objectContaining({ id: "shock-m21" }));
+  });
+
+  test("snapping the next card while the last is still being worked out", async () => {
+    // Arrange
+    snapOn();
+    const release = holdMatches();
+    cardInView();
+    render(<Harness />);
+    await waitFor(() => expect(items()).toHaveLength(1));
+
+    // Act: swap in a Shock while the Bolt is still waiting on the server.
+    mockOcrRead.mockResolvedValue(shockOcr);
+    cardGone();
+    await wait(100);
+    cardInView();
+
+    // Assert: snapped without waiting for the first.
+    await waitFor(() => expect(items()).toHaveLength(2));
+    expect(mockAdd).not.toHaveBeenCalled();
+    expect(mockVibrate).toHaveBeenCalledTimes(2);
+
+    await release();
+    await waitFor(() => expect(statuses()).toEqual(["added", "added"]));
+    expect(mockAdd.mock.calls.map(([match]) => (match as { id: string }).id)).toEqual(["bolt-m11", "shock-m21"]);
+  });
+
+  test("not sure: it offers the best guesses in the list, and picking one adds it", async () => {
+    // Arrange
+    snapOn();
+    makeUnsure();
+    cardInView();
+    render(<Harness />);
+
+    // Act
+    await waitFor(() => expect(statuses()).toEqual(["unsure"]));
+
+    // Assert: one look, no pick list under the camera, guesses in the queue.
+    expect(mockCaptureCard).toHaveBeenCalledTimes(1);
+    expect(mockAdd).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Not sure about this one/)).toBeNull();
+    expect(screen.getByTestId("snap-summary").textContent).toBe("1 snapped, 0 added, 1 to check, 0 missed");
+    const item = items()[0]!;
+    expect(within(item).getByText('Read as "Lightning Bolt"')).toBeTruthy();
+    expect(within(item).getByRole("button", { name: /Lightning Bolt 2XM #141/ })).toBeTruthy();
+
+    fireEvent.click(within(item).getByRole("button", { name: /Lightning Bolt M11 #149/ }));
+    await waitFor(() => expect(statuses()).toEqual(["added"]));
+    expect(mockAdd).toHaveBeenCalledWith(expect.objectContaining({ id: "bolt-m11" }));
+  });
+
+  test("no card found in the snap: says to put it back down, or find it by hand", async () => {
+    // Arrange
+    snapOn();
+    mockCaptureCard.mockResolvedValue(null);
+    cardInView();
+
+    // Act
+    render(<Harness />);
+    await waitFor(() => expect(statuses()).toEqual(["missed"]));
+
+    // Assert
+    const item = items()[0]!;
+    expect(within(item).getByText(/Put it back down to rescan/)).toBeTruthy();
+    expect(within(item).getByRole("link", { name: "Find by hand" }).getAttribute("href")).toBe("/search");
+    expect(screen.getByTestId("snap-summary").textContent).toBe("1 snapped, 0 added, 0 to check, 1 missed");
+    expect(mockAdd).not.toHaveBeenCalled();
+  });
+
+  test("Undo is on the last add only, and takes it back out to pick again", async () => {
+    // Arrange: a Bolt, then a Shock.
+    snapOn();
+    cardInView();
+    render(<Harness />);
+    await waitFor(() => expect(statuses()).toEqual(["added"]));
+    cardGone();
+    await wait(100);
+    makeShock();
+    cardInView();
+    await waitFor(() => expect(statuses()).toEqual(["added", "added"]));
+    expect(within(queue()).getAllByRole("button", { name: "Undo" })).toHaveLength(1);
+
+    // Act
+    fireEvent.click(within(items()[0]!).getByRole("button", { name: "Undo" }));
+
+    // Assert
+    expect(mockUndo).toHaveBeenCalledWith(expect.objectContaining({ cardId: "shock-m21" }));
+    await waitFor(() => expect(statuses()).toEqual(["unsure", "added"]));
+    expect(within(items()[0]!).getByText(/Took it back out/)).toBeTruthy();
+    expect(within(items()[0]!).getByRole("button", { name: /Shock M21 #159/ })).toBeTruthy();
+    // Now the Bolt's copy is the last one, so its Undo shows.
+    expect(within(items()[1]!).getByRole("button", { name: "Undo" })).toBeTruthy();
+  });
+
+  test("in a deck run, snap adds count, and an unsure snap goes in the check later pile", async () => {
+    // Arrange
+    mockRunCards.length = 0;
+    snapOn();
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("button", { name: "Start deck run" }));
+
+    // Act
+    cardInView();
+    await waitFor(() => expect(screen.getByTestId("deck-run-count").textContent).toBe("1 of 100"));
+    cardGone();
+    await wait(100);
+    makeUnsure();
+    cardInView();
+    await waitFor(() => expect(statuses()).toEqual(["unsure", "added"]));
+
+    // Assert
+    expect(screen.getByTestId("deck-run-check-later").textContent).toBe("1");
+    // Picking it from the pile at the end marks the snap added as well.
+    fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+    fireEvent.click(within(screen.getByTestId("deck-run-pile")).getByRole("button", { name: /Lightning Bolt M11 #149/ }));
+    await waitFor(() => expect(statuses()).toEqual(["added", "added"]));
+    await waitFor(() => expect(screen.getByTestId("deck-run-count").textContent).toBe("2 of 100"));
+    expect(screen.queryByTestId("deck-run-pile")).toBeNull();
+  });
+
+  test("a hiccup while working one out is tried once more with the same pictures", async () => {
+    // Arrange
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
+    snapOn();
+    mockCaptureCard.mockRejectedValueOnce(new Error("network blip"));
+    cardInView();
+
+    // Act
+    render(<Harness />);
+
+    // Assert
+    await waitFor(() => expect(statuses()).toEqual(["added"]));
+    expect(mockCaptureCard).toHaveBeenCalledTimes(2);
+    const [first] = mockCaptureCard.mock.calls[0] as [unknown[]];
+    const [second, , options] = mockCaptureCard.mock.calls[1] as [unknown[], unknown, unknown];
+    expect(second).toBe(first);
+    expect(options).toEqual({ allowGuideFallback: true });
+  });
+
+  test("with too many still waiting it holds off snapping, then catches up", async () => {
+    // Arrange: nothing gets worked out until let go.
+    snapOn();
+    const release = holdMatches();
+    render(<Harness />);
+    await screen.findByTestId("snap-queue");
+
+    // Act: as many cards as can wait, one after another, then one more.
+    for (let n = 1; n <= MAX_WAITING_SNAPS; n++) {
+      cardInView();
+      await waitFor(() => expect(items()).toHaveLength(n));
+      cardGone();
+      await wait(60);
+    }
+    cardInView();
+
+    // Assert: the last one waits its turn, and is snapped once there's room.
+    await screen.findByTestId("snap-backlog");
+    await wait(60);
+    expect(items()).toHaveLength(MAX_WAITING_SNAPS);
+    await release();
+    await waitFor(() => expect(items()).toHaveLength(MAX_WAITING_SNAPS + 1));
+    await waitFor(() => expect(statuses().every((status) => status === "added")).toBe(true));
+    expect(screen.queryByTestId("snap-backlog")).toBeNull();
+  });
+
+  test("off by default and remembered once switched on; off, nothing about it shows", async () => {
+    // Arrange
+    cardInView();
+    render(<Harness />);
+
+    // Act
+    const toggle = await screen.findByTestId<HTMLInputElement>("snap-mode-toggle");
+
+    // Assert: off, so the hands-free way runs as before.
+    expect(toggle.checked).toBe(false);
+    await waitFor(() => expect(lockedName()).toBe("Lightning Bolt"));
+    expect(screen.queryByTestId("snap-queue")).toBeNull();
+    expect(mockDataUrl).not.toHaveBeenCalled();
+
+    fireEvent.click(toggle);
+    expect(window.localStorage.getItem(SNAP_KEY)).toBe("on");
+    expect(screen.getByTestId("snap-queue")).toBeTruthy();
+    expect(lockedName()).toBeNull();
+  });
+
+  test("signed out, snap mode can't be switched on", async () => {
+    // Arrange
+    snapOn();
+    cardInView();
+
+    // Act
+    render(<Harness auth="signed-out" />);
+
+    // Assert: remembered as on, but it scans the usual way.
+    expect((await screen.findByTestId<HTMLInputElement>("snap-mode-toggle")).disabled).toBe(true);
+    await waitFor(() => expect(lockedName()).toBe("Lightning Bolt"));
+    expect(screen.queryByTestId("snap-queue")).toBeNull();
   });
 });

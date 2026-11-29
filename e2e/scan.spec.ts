@@ -21,7 +21,9 @@
  * still through the scan and that the setting comes back after a reload.
  * The ninth is Mat's own Goblin Piledriver (Onslaught #205) from a frame of
  * his webcam (E2E_FAKE_CAMERA_ONS, E2E_ONS_TARGET), which the scanner used to
- * read as the Magic Online promo.
+ * read as the Magic Online promo. Then a deck run, and snap mode: the card is
+ * snapped into the queue, added there once it's worked out, and the card
+ * left in view isn't snapped again.
  *
  * Findings are also printed as GitHub annotations, so they show on the PR's
  * checks without opening the log.
@@ -240,6 +242,8 @@ type ScanCase = {
   calibrate?: boolean;
   /** Scan it in a deck run: start the run, scan, finish, check the end screen. */
   deckRun?: boolean;
+  /** Snap mode: switch it on, wait for the snap in the queue and for it to be added there. */
+  snapMode?: boolean;
 };
 
 const CASES: ScanCase[] = [
@@ -253,6 +257,7 @@ const CASES: ScanCase[] = [
   { id: "preview-user-collector", label: "Casey, focus calibrated first", video: videoFile, calibrate: true },
   { id: "preview-user-vintage", label: "Vic, Mat's Goblin Piledriver (ONS 205)", video: onsVideoFile, card: onsTarget, mayAsk: true },
   { id: "preview-user-deckbuilder", label: "Dana, in a deck run", video: videoFile, deckRun: true },
+  { id: "preview-user-collector", label: "Casey, in snap mode", video: videoFile, snapMode: true },
 ];
 
 // Each case needs its own camera video (a browser launch flag), so each
@@ -380,8 +385,23 @@ function defineScanTest(user: ScanCase) {
         mark("deck run started");
       }
 
+      const snapQueue = page.getByTestId("snap-queue");
+      const snapItems = page.getByTestId("snap-item");
+      const snapSummary = page.getByTestId("snap-summary");
+      let snapSeen = false;
+      if (user.snapMode) {
+        const toggle = page.getByTestId("snap-mode-toggle");
+        await expect(toggle, "snap mode can be switched on").toBeEnabled({ timeout: 10_000 });
+        await toggle.check();
+        await expect(snapQueue, "the snap queue shows").toBeVisible();
+        mark("snap mode on");
+      }
+
       // What the scanner says while it works, so a miss shows where it gave up.
-      const added = page.getByText(`Added ${card!.name}`).first();
+      // In snap mode the card is added in its row of the queue instead.
+      const added = user.snapMode
+        ? page.locator('[data-testid="snap-item"][data-status="added"]').filter({ hasText: card!.name }).first()
+        : page.getByText(`Added ${card!.name}`).first();
       // When the scanner isn't sure, the right printing must be on its list.
       const detail = `${card!.set.toUpperCase()} #${card!.collectorNumber}`;
       const option = page.getByRole("button", { name: new RegExp(`${escapeRegExp(detail)}\\b`) }).first();
@@ -402,6 +422,10 @@ function defineScanTest(user: ScanCase) {
           picked = true;
           continue;
         }
+        if (user.snapMode && !snapSeen && (await snapItems.count()) > 0) {
+          snapSeen = true;
+          mark(`snapped into the queue (${(await snapItems.first().getAttribute("data-status")) ?? "?"}): ${(await snapSummary.textContent()) ?? ""}`);
+        }
         const says = (await page.locator("main").innerText().catch(() => ""))
           .replace(/\s+/g, " ")
           .replace(/(Tune the scorecard|Debug: what the scanner saw).*/, "")
@@ -418,6 +442,15 @@ function defineScanTest(user: ScanCase) {
         .catch(() => []);
       if (corners.length) mark(`debug corner labels: ${corners.join(" ")}`);
       await expect(page.getByText(/Added this session: 1 card/)).toBeVisible();
+      if (user.snapMode) {
+        // The card stays in view: it's done, so it isn't snapped again.
+        await page.waitForTimeout(QUIET_MS);
+        await expect(snapItems, "the card left in view isn't snapped twice").toHaveCount(1);
+        await expect(snapSummary).toHaveText("1 snapped, 1 added, 0 to check, 0 missed");
+        mark(`stayed at one snap for ${QUIET_MS / 1000}s: ${(await snapSummary.textContent()) ?? ""}`);
+        const queueShot = await snapQueue.screenshot({ type: "png" }).catch(() => null);
+        if (queueShot) console.log(`E2E_IMAGE snap-queue ${user.id} data:image/png;base64,${queueShot.toString("base64")}`);
+      }
       if (user.deckRun) {
         await expect(page.getByTestId("deck-run-count"), "the run counted the card").toHaveText("1 of 100");
         // The card's details come from scan.runCards (a real query here).

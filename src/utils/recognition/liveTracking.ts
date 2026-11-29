@@ -133,8 +133,10 @@ export class AutoCaptureTracker {
    * Allow the next auto capture: "manual" when the user asks for it (Rescan),
    * "retry" for another look at the card still in view, "swap" when the card
    * in view no longer looks like the one captured (see cardSignature.ts).
+   * Any other reason puts back one that fired but wasn't used (snap mode
+   * holding off while it catches up), so the next fire reads the same.
    */
-  arm(reason: "manual" | "retry" | "swap" = "manual"): void {
+  arm(reason: RearmReason = "manual"): void {
     this.armed = true;
     this.capturedAt = null;
     this.reason = reason;

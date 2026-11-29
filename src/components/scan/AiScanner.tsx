@@ -26,11 +26,28 @@
  *      are added even with "Auto add when sure" off, and a card it isn't sure
  *      about goes into a "check later" pile instead of the pick list, so the
  *      run keeps moving.
+ *   6. Snap mode (the "Snap mode" switch, for a signed-in user with a
+ *      collection; works in a deck run too): taking the picture and working
+ *      out the card are split, so you don't hold each card until it's known.
+ *      When the outline holds still it takes the same burst as step 2, but
+ *      only checks the picture: an outline was found and the text is sharp
+ *      enough (TEXT_SHARPNESS_MIN). Blurry: it refocuses and looks again,
+ *      as above. Good: it buzzes and flashes green at once, puts the burst
+ *      in the queue (~/utils/scan/snapQueue) and goes back to watching, and
+ *      waits for that card to leave or be swapped like after a lock. In the
+ *      background the queue is identified one card at a time, oldest first:
+ *      sure ones are added, unsure ones offer their best guesses in the list
+ *      (and go in a deck run's check later pile), and ones with no card found
+ *      say to put it back down or find it by hand. The live loop keeps
+ *      running meanwhile; the detector takes one frame at a time (see
+ *      useCardRecognizer), and at most MAX_WAITING_SNAPS snaps wait at once.
  *
  * Nothing captured is kept: frames and crops live only for the scan, and the
  * result shows Scryfall's image of the match. Only the embedding and the OCR
  * reads go to the server (scan.match). The debug view alone keeps the last
- * flattened card, to show it.
+ * flattened card, to show it. Snap mode keeps each snap's burst only until
+ * it's identified, and a small picture of the card for its list, in this
+ * tab only; that picture is never sent anywhere.
  *
  * If the models can't load or the server has no image index yet, this calls
  * onUnavailable and the page falls back to the title-OCR scanner.
@@ -49,6 +66,7 @@ import { logScan, markLastUndone } from "~/utils/recognition/scanLog";
 import { encodeSymbol, SYMBOL_SIZE } from "~/utils/recognition/setSymbol";
 import type { SetSymbolOutcome } from "~/utils/recognition/orientation";
 import DeckRun, { type DeckRunState } from "./DeckRun";
+import SnapQueue from "./SnapQueue";
 import FocusCalibration, { type FocusReading } from "./FocusCalibration";
 import ScoringTuner from "./ScoringTuner";
 import type { Quad } from "~/utils/recognition/geometry";
@@ -76,12 +94,23 @@ import { classifyCameraError, type CameraErrorInfo } from "~/utils/scan/cameraEr
 import { cardGuideRect } from "~/utils/scan/cardGuide";
 import {
   AUTO_ADD_KEY,
+  SNAP_KEY,
   SOUND_KEY,
   createLockSignal,
   readToggle,
   saveToggle,
 } from "~/utils/scan/lockSignal";
 import type { ScanCollection } from "~/utils/scan/useScanCollection";
+import {
+  MAX_WAITING_SNAPS,
+  lastAdded,
+  nextQueued,
+  previousCardId,
+  snapReducer,
+  waitingCount,
+  type SnapAction,
+  type SnapItem,
+} from "~/utils/scan/snapQueue";
 
 export type ScannerTiming = {
   /** Time between live detection ticks. */
@@ -205,6 +234,25 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const NO_CARD_NOTICE =
   "Couldn't find a card in the picture. Hold it flat inside the frame with some background around it, and try again.";
 const NO_LOOK_NOTICE = "Couldn't get a good look at that card. Move it a little, or press Rescan.";
+const SNAP_SOFT_NOTICE =
+  "Couldn't get a sharp picture of that one. Move it a little closer or further away, or press Rescan.";
+
+/** Snap mode's thumbnail of each card: a quarter of the flat card. */
+const THUMB_WIDTH = CARD_WIDTH / 4;
+const THUMB_HEIGHT = CARD_HEIGHT / 4;
+
+/** Times a snap is identified before it's left to check: the same frames give the same answer, so a second go is only for a hiccup. */
+const SNAP_TRIES = 2;
+
+/** A small picture of the card as snapped, flattened when the outline is known. */
+function snapThumb(frame: RgbaImage, quad: Quad | null): string | null {
+  try {
+    const image = quad ? warpQuad(frame, quad, THUMB_WIDTH, THUMB_HEIGHT) : frame;
+    return rgbaToDataUrl(image, "image/jpeg", 0.8);
+  } catch {
+    return null;
+  }
+}
 
 function keepScan(
   outcome: RecognitionOutcome,
@@ -482,7 +530,7 @@ function LockBanner({
           </Button>
         )}
         {lock.autoAdded && !lock.undone && scan.addError && (
-          <Button type="button" onClick={() => scan.add(option)} disabled={scan.adding}>
+          <Button type="button" onClick={() => void scan.add(option)} disabled={scan.adding}>
             Try again
           </Button>
         )}
@@ -615,6 +663,26 @@ export default function AiScanner({
   /** Said once when an unsure card goes into the check later pile. */
   const [pileNote, setPileNote] = useState<string | null>(null);
 
+  /** Snap mode, as switched (it only runs when cards can be added, see snapMode). */
+  const [snapOn, setSnapOn] = useState(() => readToggle(SNAP_KEY, false));
+  const snapMode = snapOn && canAdd(scan);
+  const snapModeRef = useRef(snapMode);
+  /** Snap mode's queue, oldest first. The ref is what the worker reads. */
+  const snapsRef = useRef<SnapItem[]>([]);
+  const [snaps, setSnaps] = useState<SnapItem[]>([]);
+  const dispatchSnap = useCallback((action: SnapAction) => {
+    snapsRef.current = snapReducer(snapsRef.current, action);
+    setSnaps(snapsRef.current);
+  }, []);
+  /** Counts adds made from the queue, so Undo reaches the last one. */
+  const addSeqRef = useRef(0);
+  /** The queue's worker is running. */
+  const snapWorkingRef = useRef(false);
+  /** Snapping is holding off: too many snaps still waiting to be identified. */
+  const [backlog, setBacklog] = useState(false);
+  const ocrOnRef = useRef(false);
+  ocrOnRef.current = recognizer.state.status === "ready" && recognizer.state.ocr;
+
   const capturingRef = useRef(false);
   const scanIdRef = useRef(0);
   const attemptsRef = useRef(0);
@@ -633,6 +701,7 @@ export default function AiScanner({
     scanRef.current = scan;
     autoAddRef.current = autoAdd;
     soundRef.current = soundOn;
+    snapModeRef.current = snapMode;
   });
 
   const updateLock = useCallback((next: Lock | null) => {
@@ -717,7 +786,7 @@ export default function AiScanner({
       signalRef.current?.play({ sound: soundRef.current });
       current.clearAdded();
       if (autoAdded) {
-        current.add(option);
+        void current.add(option);
         // Training log (debug only, this device only): what each candidate
         // scored, and that the scanner's pick was kept.
         if (debugRef.current) {
@@ -777,6 +846,140 @@ export default function AiScanner({
     [updateLock],
   );
 
+  /** Point the lens at the card again (not when focus is held: it's calibrated for this spot). */
+  const refocusOnCard = useCallback(async (quad: Quad | null) => {
+    const track = trackRef.current;
+    const video = frameSizeRef.current;
+    if (track && quad && video && !focusLockedRef.current) {
+      const cx = quad.reduce((sum, p) => sum + p.x, 0) / quad.length / video.width;
+      const cy = quad.reduce((sum, p) => sum + p.y, 0) / quad.length / video.height;
+      await refocus(track, cx, cy);
+    }
+  }, []);
+
+  /**
+   * Snap mode: work out one snapped card. A sure one is added, an unsure one
+   * offers its best guesses (and goes in a deck run's pile), and one with no
+   * card found is marked missed. Its frames are let go either way.
+   */
+  const identifySnap = useCallback(
+    async (item: SnapItem) => {
+      const frames = item.frames ?? [];
+      let outcome: RecognitionOutcome | null = null;
+      let failure: string | null = null;
+      for (let tries = 0; tries < SNAP_TRIES; tries++) {
+        dispatchSnap({ type: "start", id: item.id });
+        try {
+          const next = await recognize(frames, { allowGuideFallback: true });
+          outcome = outcome ? bestOf(outcome, next) : next;
+          // The same frames give the same answer, unless the text reader
+          // hiccuped on a card it found: only then is a second go worth it.
+          const ocrHiccup = next.capture !== null && next.ocr === null && ocrOnRef.current;
+          if (!ocrHiccup || sureMatch(next.result) !== null) break;
+        } catch (error) {
+          console.error(error);
+          failure = error instanceof Error ? error.message : "Something went wrong.";
+        }
+      }
+      if (!outcome) {
+        dispatchSnap({ type: "missed", id: item.id, note: `Something went wrong: ${failure ?? "no answer"}` });
+        return;
+      }
+      const kept = keepScan(outcome, item.id, debugRef.current, null);
+      setLastScan(kept);
+      const ocrName = outcome.ocr?.name ?? null;
+      const candidates = (outcome.result?.candidates ?? []).map(toOption);
+      if (!outcome.capture || candidates.length === 0) {
+        dispatchSnap({ type: "missed", id: item.id, ocrName });
+        return;
+      }
+      const sure = sureMatch(outcome.result);
+      if (sure) {
+        const option = toOption(sure);
+        // Like lockOnto: the outline jumped but it's the card snapped just
+        // before, nudged. Nothing new.
+        if (item.reason === "swap" && previousCardId(snapsRef.current, item.id) === option.id) {
+          dispatchSnap({ type: "drop", id: item.id });
+          return;
+        }
+        const current = scanRef.current;
+        const others = candidates.filter((candidate) => candidate.id !== option.id);
+        if (canAdd(current)) {
+          // Wait for it, so the next add starts after this one is in.
+          const ok = await current.add(option);
+          if (ok !== false) {
+            dispatchSnap({ type: "added", id: item.id, option, seq: ++addSeqRef.current, candidates });
+            if (debugRef.current) {
+              loggedRef.current = `${kept.id}:${option.id}`;
+              logScan({
+                how: "auto",
+                chosen: option.id,
+                confident: true,
+                candidates: kept.result?.candidates ?? [],
+                ...(kept.setSymbol ? { symbol: encodeSymbol(kept.setSymbol.mask) } : {}),
+              });
+            }
+            return;
+          }
+          dispatchSnap({
+            type: "unsure",
+            id: item.id,
+            candidates: [option, ...others],
+            ocrName,
+            note: "Couldn't add it. Tap it to try again.",
+          });
+          return;
+        }
+        dispatchSnap({ type: "unsure", id: item.id, candidates: [option, ...others], ocrName, note: "Sign in to add it." });
+        return;
+      }
+      dispatchSnap({ type: "unsure", id: item.id, candidates, ocrName });
+      // In a deck run it goes in the check later pile too, like notSure.
+      if (runRef.current?.phase === "running") {
+        const pileItem = { id: item.id, ocrName, options: candidates };
+        setRun((run) => (run ? { ...run, checkLater: [...run.checkLater, pileItem] } : run));
+      }
+    },
+    [recognize, dispatchSnap],
+  );
+
+  /** Work through the queue, one snap at a time. Safe to call any time: only one runs. */
+  const pumpSnaps = useCallback(async () => {
+    if (snapWorkingRef.current) return;
+    snapWorkingRef.current = true;
+    try {
+      for (let item = nextQueued(snapsRef.current); item; item = nextQueued(snapsRef.current)) {
+        try {
+          await identifySnap(item);
+        } catch (error) {
+          console.error(error);
+          dispatchSnap({ type: "missed", id: item.id, note: "Something went wrong." });
+        }
+        setBacklog(false);
+      }
+    } finally {
+      snapWorkingRef.current = false;
+    }
+  }, [identifySnap, dispatchSnap]);
+
+  /** Snap mode: the picture is good. Say so, queue it, and start working on it. */
+  const snap = useCallback(
+    (frames: RgbaImage[], thumb: string | null, reason: RearmReason | "manual") => {
+      const id = ++scanIdRef.current;
+      dispatchSnap({
+        type: "snap",
+        item: { id, at: Date.now(), frames, thumb, status: "queued", attempts: 0, reason },
+      });
+      setFlashId(id);
+      signalRef.current?.play({ sound: soundRef.current });
+      setNotice(null);
+      setPileNote(null);
+      setBacklog(false);
+      void pumpSnaps();
+    },
+    [dispatchSnap, pumpSnaps],
+  );
+
   const startCapture = useCallback(
     async (mode: "auto" | "manual") => {
       if (capturingRef.current || !modelsReady) return;
@@ -784,6 +987,14 @@ export default function AiScanner({
       if (!grab) return;
       const tracker = trackerRef.current!;
       const reason = mode === "manual" ? "manual" : tracker.rearmedBy;
+      const snapping = mode === "auto" && snapModeRef.current;
+      if (snapping && waitingCount(snapsRef.current) >= MAX_WAITING_SNAPS) {
+        // Too many snaps still waiting: hold off (their frames add up) and
+        // try again on a later tick, as if it hadn't fired.
+        setBacklog(true);
+        tracker.arm(reason);
+        return;
+      }
       if (reason !== "retry") {
         // A new card (or a fresh start): forget the looks at the last one.
         attemptsRef.current = 0;
@@ -811,6 +1022,8 @@ export default function AiScanner({
         });
         const quad = lastQuadRef.current;
         let measuredText = true;
+        /** Snap mode's thumbnail comes from the sharpest frame. */
+        let sharpest: { frame: RgbaImage; quad: Quad | null; score: number } | null = null;
         while (!sampler.done()) {
           if (sampler.count > 0) await sleep(timing.burstGapMs);
           const canvas = grab(maxSide);
@@ -823,10 +1036,37 @@ export default function AiScanner({
           const region = inFrame ? quadBounds(inFrame, frame.width, frame.height) : undefined;
           const text = inFrame && region && region.width > 2 && region.height > 2 ? measureText(frame, inFrame) : null;
           if (text === null) measuredText = false;
-          sampler.add(frame, text ?? regionSharpness(frame));
+          const score = text ?? regionSharpness(frame);
+          sampler.add(frame, score);
+          if (snapping && (!sharpest || score > sharpest.score)) sharpest = { frame, quad: inFrame, score };
         }
         const frames = sampler.frames();
         const sharpness = quad && measuredText && Number.isFinite(sampler.bestScore) ? sampler.bestScore : null;
+        if (snapping) {
+          // Snap mode only checks the picture here; the card is worked out
+          // in the background (identifySnap).
+          const blurry = sharpness !== null && sharpness < knobs.TEXT_SHARPNESS_MIN;
+          if (!quad || blurry) {
+            if (softLooksRef.current < MAX_SOFT_LOOKS) {
+              softLooksRef.current += 1;
+              setSoft(true);
+              await refocusOnCard(quad);
+              await sleep(timing.burstGapMs * 3);
+              trackerRef.current?.arm("retry");
+              return;
+            }
+            // Never got sharp: leave it until it's moved, swapped or rescanned.
+            softLooksRef.current = 0;
+            setSoft(false);
+            setNotice(SNAP_SOFT_NOTICE);
+            return;
+          }
+          softLooksRef.current = 0;
+          setSoft(false);
+          const best = sharpest as { frame: RgbaImage; quad: Quad | null } | null;
+          snap(frames, best ? snapThumb(best.frame, best.quad) : null, seriesReasonRef.current);
+          return;
+        }
         const outcome = await recognize(frames, { allowGuideFallback: mode === "manual" });
         const kept = keepScan(outcome, ++scanIdRef.current, debug, sharpness);
         setLastScan(kept);
@@ -836,14 +1076,7 @@ export default function AiScanner({
         if (blurry && softLooksRef.current < MAX_SOFT_LOOKS) {
           softLooksRef.current += 1;
           setSoft(true);
-          const track = trackRef.current;
-          const video = frameSizeRef.current;
-          // Held focus is calibrated for this spot: refocusing would undo it.
-          if (track && quad && video && !focusLockedRef.current) {
-            const cx = quad.reduce((sum, p) => sum + p.x, 0) / quad.length / video.width;
-            const cy = quad.reduce((sum, p) => sum + p.y, 0) / quad.length / video.height;
-            await refocus(track, cx, cy);
-          }
+          await refocusOnCard(quad);
           // Give the lens a moment before the next look starts sampling.
           await sleep(timing.burstGapMs * 3);
           if (mode === "auto") trackerRef.current?.arm("retry");
@@ -869,7 +1102,18 @@ export default function AiScanner({
         setReading(false);
       }
     },
-    [modelsReady, recognize, timing.burstGapMs, timing.burstSize, timing.focusMaxSamples, debug, lockOnto, notSure],
+    [
+      modelsReady,
+      recognize,
+      timing.burstGapMs,
+      timing.burstSize,
+      timing.focusMaxSamples,
+      debug,
+      lockOnto,
+      notSure,
+      refocusOnCard,
+      snap,
+    ],
   );
 
   // The loop below runs on an interval; read the latest callback through a
@@ -1011,9 +1255,12 @@ export default function AiScanner({
     setNotice(null);
     setErrorMessage(null);
     scan.clearAdded();
+    softLooksRef.current = 0;
+    setSoft(false);
     trackerRef.current?.arm();
-    // No outline to wait for: scan what's in front of the camera now.
-    if (!lastQuadRef.current) void startCapture("manual");
+    // No outline to wait for: scan what's in front of the camera now. Snap
+    // mode needs an outline, so it waits for one.
+    if (!lastQuadRef.current && !snapModeRef.current) void startCapture("manual");
   };
 
   /** After a manual add, "Scan next card": clear the result and wait for the next card. */
@@ -1028,10 +1275,19 @@ export default function AiScanner({
   // A deck run counts each copy added while it's open, with the time
   // (Undo takes the last one off again).
   const addedCountRef = useRef(scan.added.length);
+  const addedListRef = useRef(scan.added);
   useEffect(() => {
     const previous = addedCountRef.current;
+    const previousList = addedListRef.current;
     addedCountRef.current = scan.added.length;
+    addedListRef.current = scan.added;
     if (scan.added.length === previous) return;
+    // A snap's copy taken back out (its Undo, or the session list's): that
+    // snap goes back to picking.
+    for (const removed of previousList.slice(scan.added.length).reverse()) {
+      const snapped = lastAdded(snapsRef.current);
+      if (snapped?.option?.id === removed.cardId) dispatchSnap({ type: "undone", id: snapped.id });
+    }
     const fresh = scan.added.slice(previous);
     setRun((current) => {
       if (!current) return current;
@@ -1041,7 +1297,7 @@ export default function AiScanner({
       }
       return { ...current, adds: current.adds.slice(0, Math.max(0, current.adds.length - (previous - scan.added.length))) };
     });
-  }, [scan.added]);
+  }, [scan.added, dispatchSnap]);
 
   const startRun = () => {
     setRun({ phase: "running", startedAt: Date.now(), endedAt: null, adds: [], checkLater: [] });
@@ -1056,14 +1312,57 @@ export default function AiScanner({
     setRun((current) =>
       current ? { ...current, checkLater: current.checkLater.filter((item) => item.id !== itemId) } : current,
     );
+  /** Snap mode: the right card picked for a snap it wasn't sure about. */
+  const pickSnap = async (itemId: number, option: MatchOption) => {
+    const item = snapsRef.current.find((entry) => entry.id === itemId);
+    if (!item || item.status !== "unsure") return;
+    const ok = await scan.add(option);
+    if (ok === false) return;
+    dispatchSnap({ type: "added", id: itemId, option, seq: ++addSeqRef.current });
+    dropFromPile(itemId);
+  };
+  /** Snap mode: take the last snap's copy back out (only the last add can be undone). */
+  const undoSnap = (itemId: number) => {
+    const item = lastAdded(snapsRef.current);
+    const last = scan.added[scan.added.length - 1];
+    if (!item || item.id !== itemId || last?.cardId !== item.option?.id) return;
+    scan.undo();
+    if (debug && loggedRef.current?.startsWith(`${itemId}:`)) {
+      markLastUndone();
+      loggedRef.current = null;
+    }
+  };
   const pickFromPile = (itemId: number, option: MatchOption) => {
-    scan.add(option);
+    // A snap in the pile is picked the snap's way, so its row says so too.
+    if (snapsRef.current.some((entry) => entry.id === itemId && entry.status === "unsure")) {
+      void pickSnap(itemId, option);
+      return;
+    }
+    void scan.add(option);
     dropFromPile(itemId);
   };
 
   const toggleAutoAdd = (on: boolean) => {
     setAutoAdd(on);
     saveToggle(AUTO_ADD_KEY, on);
+  };
+
+  const toggleSnap = (on: boolean) => {
+    setSnapOn(on);
+    saveToggle(SNAP_KEY, on);
+    // Whatever the other way was showing doesn't carry over.
+    updateLock(null);
+    currentCardRef.current = null;
+    attemptsRef.current = 0;
+    bestRef.current = null;
+    softLooksRef.current = 0;
+    setAttempt(0);
+    setSoft(false);
+    setView(null);
+    setListOpen(false);
+    setSelectedCardId(null);
+    setNotice(null);
+    if (soundOn) signalRef.current?.unlock();
   };
 
   const toggleSound = (on: boolean) => {
@@ -1077,6 +1376,10 @@ export default function AiScanner({
   const matchOptions: MatchOption[] = (result?.candidates ?? []).map(toOption);
 
   const loadingProgress = loadState.status === "loading" ? loadState.progress : null;
+
+  const lastSnapAdded = lastAdded(snaps);
+  const snapUndoId =
+    lastSnapAdded && scan.added[scan.added.length - 1]?.cardId === lastSnapAdded.option?.id ? lastSnapAdded.id : null;
 
   if (!indexReady) {
     return status.isLoading ? <p className="text-sm text-gray-400">Checking the card scanner...</p> : null;
@@ -1171,7 +1474,20 @@ export default function AiScanner({
               />
               Sound
             </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                data-testid="snap-mode-toggle"
+                checked={snapOn}
+                disabled={!canAdd(scan)}
+                onChange={(event) => toggleSnap(event.target.checked)}
+              />
+              Snap mode
+            </label>
           </div>
+          {snapOn && !canAdd(scan) && (
+            <p className="text-sm text-gray-400">Snap mode adds as it goes, so it needs you signed in with a collection.</p>
+          )}
           <FocusCalibration
             track={cameraTrack}
             measure={measureFocus}
@@ -1182,7 +1498,12 @@ export default function AiScanner({
         </div>
       )}
 
-      {reading && <p>Reading the card...</p>}
+      {reading && <p>{snapMode ? "Taking the picture..." : "Reading the card..."}</p>}
+      {snapMode && backlog && (
+        <p className="text-sm text-gray-400" data-testid="snap-backlog">
+          Hang on, still working out the last few cards. It snaps the next one in a moment.
+        </p>
+      )}
       {!reading && pileNote && run?.phase === "running" && (
         <p className="text-sm text-gray-400" data-testid="deck-run-pile-note">
           {pileNote}
@@ -1190,9 +1511,11 @@ export default function AiScanner({
       )}
       {!reading && soft && (
         <p className="text-sm text-gray-400" data-testid="scan-soft">
-          {focusLocked
-            ? "The text is too blurry to trust, and focus is held. Put the card where you calibrated, or open Focus and find it again."
-            : "The text is too blurry to trust, refocusing. If it stays blurry, move the card a little closer or further away."}
+          {snapMode
+            ? "Hold still, getting a sharper picture."
+            : focusLocked
+              ? "The text is too blurry to trust, and focus is held. Put the card where you calibrated, or open Focus and find it again."
+              : "The text is too blurry to trust, refocusing. If it stays blurry, move the card a little closer or further away."}
         </p>
       )}
       {!reading && !soft && attempt > 0 && (
@@ -1219,11 +1542,30 @@ export default function AiScanner({
 
       {modelsReady && noCardLong && !reading && (
         <div className="flex flex-wrap items-center gap-3 text-sm text-gray-400">
-          <span>Can&apos;t see a card outline. Hold it flat with some background around it, or</span>
-          <Button type="button" onClick={() => void startCapture("manual")}>
-            Scan now
-          </Button>
+          {snapMode ? (
+            <span>Can&apos;t see a card outline. Put the card flat with some background around it.</span>
+          ) : (
+            <>
+              <span>Can&apos;t see a card outline. Hold it flat with some background around it, or</span>
+              <Button type="button" onClick={() => void startCapture("manual")}>
+                Scan now
+              </Button>
+            </>
+          )}
         </div>
+      )}
+
+      {(snapMode || snaps.length > 0) && (
+        <SnapQueue
+          items={snaps}
+          collectionName={scan.collectionName}
+          canAdd={canAdd(scan)}
+          undoId={snapUndoId}
+          busy={scan.adding || scan.undoing}
+          onPick={(itemId, option) => void pickSnap(itemId, option)}
+          onUndo={undoSnap}
+          onClear={() => dispatchSnap({ type: "clearDone" })}
+        />
       )}
 
       {listOpen && view && !lock && matchOptions.length === 0 && (
@@ -1267,7 +1609,7 @@ export default function AiScanner({
               if (lockRef.current) {
                 updateLock({ ...lockRef.current, option: match, autoAdded: false, undone: false });
               }
-              scan.add(match);
+              void scan.add(match);
               // Training log: the card picked from this list (once per scan
               // and card, so "Add another copy" doesn't count twice).
               const key = `${view?.id ?? 0}:${match.id}`;
