@@ -1,5 +1,6 @@
 import type { MatchOption } from "~/components/scan/ScanMatches";
 import {
+  averageSnapMs,
   formatSnapSummary,
   lastAdded,
   lastAddedAs,
@@ -123,5 +124,35 @@ describe("snapSummary", () => {
     expect(summary).toEqual({ snapped: 5, added: 2, toCheck: 1, missed: 1, working: 1 });
     expect(formatSnapSummary(summary)).toBe("5 snapped, 2 added, 1 to check, 1 missed, 1 still going");
     expect(formatSnapSummary(snapSummary(items.slice(0, 4)))).toBe("4 snapped, 2 added, 1 to check, 1 missed");
+  });
+});
+
+describe("timing", () => {
+  test("keeps when the first try started and how long it took", () => {
+    // Arrange
+    let items = [item(1)];
+
+    // Act
+    items = snapReducer(items, { type: "start", id: 1, at: 5000 });
+    items = snapReducer(items, { type: "start", id: 1 });
+    items = snapReducer(items, { type: "added", id: 1, option: bolt, seq: 1 });
+    items = snapReducer(items, { type: "timed", id: 1, ms: 6200 });
+
+    // Assert
+    expect(items[0]).toMatchObject({ status: "added", startedAt: 5000, ms: 6200, attempts: 2 });
+  });
+
+  test("averages the snaps that are done, and is null before any is", () => {
+    // Arrange
+    const none = [item(1), item(2, { status: "identifying" })];
+    const some = [item(1, { status: "added", ms: 4000 }), item(2, { status: "missed", ms: 8000 }), item(3)];
+
+    // Act
+    const before = averageSnapMs(none);
+    const after = averageSnapMs(some);
+
+    // Assert
+    expect(before).toBeNull();
+    expect(after).toBe(6000);
   });
 });

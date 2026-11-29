@@ -30,6 +30,7 @@ const mockState = {
   status: { isLoading: false, isError: false } as StatusResult,
   detection: null as Detection | null,
   detectorLoad: null as (() => Promise<unknown>) | null,
+  detectCalls: 0,
 };
 const mockFetch = jest.fn();
 /** What scan.runCards returns for a deck run's stats. */
@@ -92,7 +93,10 @@ jest.mock("~/utils/recognition/browser/detector", () => ({
       ? mockState.detectorLoad()
       : Promise.resolve({
           kinds: ["opencv"],
-          detect: () => Promise.resolve(mockState.detection),
+          detect: () => {
+            mockState.detectCalls += 1;
+            return Promise.resolve(mockState.detection);
+          },
           dispose: () => undefined,
         }),
   guideDetection: () => null,
@@ -199,6 +203,8 @@ const FAST: Partial<ScannerTiming> = {
   missesToLeave: 3,
   noCardMs: 100,
   flashMs: 50,
+  snapLiveGapMs: 10,
+  snapRestMs: 1,
 };
 
 const readyStatus: StatusResult = {
@@ -215,10 +221,17 @@ type HarnessProps = {
   debug?: boolean;
   auth?: "signed-in" | "signed-out" | "loading";
   collectionName?: string | null;
+  timing?: Partial<ScannerTiming>;
 };
 
 /** A stand-in for useScanCollection: adds and undoes instantly. */
-function Harness({ onUnavailable = jest.fn(), debug, auth = "signed-in", collectionName = "Burn" }: HarnessProps) {
+function Harness({
+  onUnavailable = jest.fn(),
+  debug,
+  auth = "signed-in",
+  collectionName = "Burn",
+  timing = FAST,
+}: HarnessProps) {
   const [addedName, setAddedName] = useState<string | null>(null);
   const [added, setAdded] = useState<{ cardId: string; name: string }[]>([]);
   const scan = {
@@ -244,7 +257,7 @@ function Harness({ onUnavailable = jest.fn(), debug, auth = "signed-in", collect
     },
     clearAdded: () => setAddedName(null),
   } as unknown as ScanCollection;
-  return <AiScanner scan={scan} onUnavailable={onUnavailable} timing={FAST} debug={debug} />;
+  return <AiScanner scan={scan} onUnavailable={onUnavailable} timing={timing} debug={debug} />;
 }
 
 const wait = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
@@ -341,6 +354,7 @@ beforeEach(() => {
   mockState.status = readyStatus;
   mockState.detection = null;
   mockState.detectorLoad = null;
+  mockState.detectCalls = 0;
   mockCaptureCard.mockResolvedValue(capture);
   mockOcrRead.mockResolvedValue(boltOcr);
   mockFetch.mockResolvedValue({
@@ -1007,7 +1021,7 @@ describe("snap mode", () => {
 
     // Assert: it tells you why it's waiting.
     expect((await screen.findByTestId("scan-soft")).textContent).toBe(
-      "Hold still, getting a sharper picture (text sharpness 120, needs 400).",
+      "Hold still, getting a sharper picture (text sharpness 120, needs 150).",
     );
     // A couple of soft looks, then it snaps anyway and moves on.
     await waitFor(() => expect(statuses()).toEqual(["unsure"]));
@@ -1088,6 +1102,28 @@ describe("snap mode", () => {
     await release();
     await waitFor(() => expect(statuses()).toEqual(["added", "added"]));
     expect(mockAdd.mock.calls.map(([match]) => (match as { id: string }).id)).toEqual(["bolt-m11", "shock-m21"]);
+  });
+
+  test("while a snap is being worked out, the camera is looked at far less often", async () => {
+    // Arrange: ticks every 10 ms, but at most once a second while identifying.
+    snapOn();
+    const release = holdMatches();
+    cardInView();
+    render(<Harness timing={{ ...FAST, snapLiveGapMs: 1000 }} />);
+    await waitFor(() => expect(statuses()).toEqual(["identifying"]));
+
+    // Act
+    const before = mockState.detectCalls;
+    await wait(300);
+    const during = mockState.detectCalls - before;
+    await release();
+    await waitFor(() => expect(statuses()).toEqual(["added"]));
+    const after = mockState.detectCalls;
+    await wait(300);
+
+    // Assert: about 30 looks in 300 ms when idle, at most one while busy.
+    expect(during).toBeLessThanOrEqual(1);
+    expect(mockState.detectCalls - after).toBeGreaterThan(5);
   });
 
   test("not sure: it offers the best guesses in the list, and picking one adds it", async () => {

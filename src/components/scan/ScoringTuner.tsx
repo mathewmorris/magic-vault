@@ -28,7 +28,7 @@ const GROUPS: { title: string; knobs: [KnobName, string][] }[] = [
   },
   {
     title: "Sharp enough to read",
-    knobs: [["TEXT_SHARPNESS_MIN", "Text sharpness it needs (about 1500 is crisp)"]],
+    knobs: [["TEXT_SHARPNESS_MIN", "Text sharpness it needs (a sharp webcam picture is about 300+)"]],
   },
   {
     title: "When a cue counts",

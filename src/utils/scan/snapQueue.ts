@@ -32,6 +32,10 @@ export type SnapItem = {
   ocrName?: string | null;
   /** Times identification ran on it. */
   attempts: number;
+  /** When identifying it last started (epoch ms), to show how long it's been going. */
+  startedAt?: number;
+  /** How long identifying it took, in ms, once it's done. */
+  ms?: number;
   /** Why the tracker fired for it. A "swap" that turns out to be the same card as the last one isn't added again. */
   reason: RearmReason | "manual";
   /** Order of adds, so Undo can reach the last one. */
@@ -44,7 +48,9 @@ export type SnapItem = {
 
 export type SnapAction =
   | { type: "snap"; item: SnapItem }
-  | { type: "start"; id: number }
+  | { type: "start"; id: number; at?: number }
+  /** How long it took to work out, once it's done. */
+  | { type: "timed"; id: number; ms: number }
   | { type: "added"; id: number; option: MatchOption; seq: number; candidates?: MatchOption[] }
   | { type: "unsure"; id: number; candidates: MatchOption[]; ocrName?: string | null; note?: string }
   | { type: "missed"; id: number; ocrName?: string | null; note?: string }
@@ -67,7 +73,14 @@ export function snapReducer(items: SnapItem[], action: SnapAction): SnapItem[] {
     case "snap":
       return [...items, action.item];
     case "start":
-      return update(items, action.id, (item) => ({ ...item, status: "identifying", attempts: item.attempts + 1 }));
+      return update(items, action.id, (item) => ({
+        ...item,
+        status: "identifying",
+        attempts: item.attempts + 1,
+        startedAt: action.at ?? item.startedAt,
+      }));
+    case "timed":
+      return update(items, action.id, (item) => ({ ...item, ms: action.ms }));
     case "added":
       return update(items, action.id, (item) => ({
         ...item,
@@ -174,6 +187,12 @@ export function snapSummary(items: SnapItem[]): SnapSummary {
     missed: count("missed"),
     working: count("queued") + count("identifying"),
   };
+}
+
+/** The average time a snap took to work out, in ms, or null before any is done. */
+export function averageSnapMs(items: SnapItem[]): number | null {
+  const times = items.map((item) => item.ms).filter((ms): ms is number => typeof ms === "number");
+  return times.length ? times.reduce((sum, ms) => sum + ms, 0) / times.length : null;
 }
 
 /** "5 snapped, 3 added, 1 to check, 1 missed", plus how many are still being worked on. */

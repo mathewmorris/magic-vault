@@ -334,7 +334,7 @@ export default function FocusCalibration<R>({
           </div>
           <span className="text-xs text-gray-600 dark:text-gray-400">
             {reading
-              ? `Best so far ${Math.round(reading.peak)}${reading.kind === "text" ? `; a scan needs ${textMin}, about 1500 is crisp` : ""}. Higher is sharper.`
+              ? `Best so far ${Math.round(reading.peak)}${reading.kind === "text" ? `; a scan needs ${textMin}, a sharp webcam picture is about 300+` : ""}. Higher is sharper.`
               : "Reading the picture..."}
           </span>
         </div>

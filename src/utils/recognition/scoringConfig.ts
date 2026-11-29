@@ -221,10 +221,15 @@ export const NAME_ALONE_SCORE = 0.95;
 /**
  * Never add a card on its own while its text is blurrier than this
  * (textSharpness in focus.ts: the Laplacian variance of the blurrier text
- * band on the flat card). About 1,500 is crisp; the collector line stops
- * reading near 300. Below it the scanner refocuses and looks again.
+ * band on the card at its own size in the frame). A still card off a good
+ * phone is 1,000+; a webcam picture that looks sharp to a person scores
+ * 300 to 500 (Mat's Goblin Piledriver frame scores about 460 through the
+ * browser check's video). Under about 150 the type line and rules text
+ * start to smear (that frame blurred by 1.2 px scores 110). Below it the
+ * scanner refocuses and looks again; snap mode snaps anyway after a couple
+ * of looks but waits for a tap. A knob in the tuning panel.
  */
-export const TEXT_SHARPNESS_MIN = 400;
+export const TEXT_SHARPNESS_MIN = 150;
 
 // ===== Finding the card =====
 

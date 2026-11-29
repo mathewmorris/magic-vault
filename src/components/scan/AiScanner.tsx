@@ -39,8 +39,11 @@
  *      sure ones are added, unsure ones offer their best guesses in the list
  *      (and go in a deck run's check later pile), and ones with no card found
  *      say to put it back down or find it by hand. The live loop keeps
- *      running meanwhile; the detector takes one frame at a time (see
- *      useCardRecognizer), and at most MAX_WAITING_SNAPS snaps wait at once.
+ *      running meanwhile, but slowed to about once a second
+ *      (timing.snapLiveGapMs) so the identifying gets the machine; the
+ *      detector takes one frame at a time (see useCardRecognizer), there's a
+ *      short rest between snaps, and at most MAX_WAITING_SNAPS wait at once.
+ *      Each snap shows how long it took, and the queue its pace.
  *
  * Nothing captured is kept: frames and crops live only for the scan, and the
  * result shows Scryfall's image of the match. Only the embedding and the OCR
@@ -135,6 +138,10 @@ export type ScannerTiming = {
   noCardMs: number;
   /** How long the green flash shows. */
   flashMs: number;
+  /** Snap mode: while a snap is being worked out, live detection runs at most this often instead of every tick. */
+  snapLiveGapMs: number;
+  /** Snap mode: rest between working out one snap and the next. */
+  snapRestMs: number;
 };
 
 export const DEFAULT_TIMING: ScannerTiming = {
@@ -146,6 +153,8 @@ export const DEFAULT_TIMING: ScannerTiming = {
   missesToLeave: 4,
   noCardMs: 3000,
   flashMs: 700,
+  snapLiveGapMs: 1000,
+  snapRestMs: 250,
 };
 
 /** Longest side of frames for live detection (small is fast). Captures size themselves, see captureMaxSide. */
@@ -875,7 +884,7 @@ export default function AiScanner({
       let outcome: RecognitionOutcome | null = null;
       let failure: string | null = null;
       for (let tries = 0; tries < SNAP_TRIES; tries++) {
-        dispatchSnap({ type: "start", id: item.id });
+        dispatchSnap({ type: "start", id: item.id, ...(tries === 0 ? { at: Date.now() } : {}) });
         try {
           const next = await recognize(frames, { allowGuideFallback: true });
           outcome = outcome ? bestOf(outcome, next) : next;
@@ -973,18 +982,24 @@ export default function AiScanner({
     snapWorkingRef.current = true;
     try {
       for (let item = nextQueued(snapsRef.current); item; item = nextQueued(snapsRef.current)) {
+        const started = performance.now();
         try {
           await identifySnap(item);
         } catch (error) {
           console.error(error);
           dispatchSnap({ type: "missed", id: item.id, note: "Something went wrong." });
         }
+        const ms = Math.round(performance.now() - started);
+        dispatchSnap({ type: "timed", id: item.id, ms });
+        console.info(`Snap ${item.id} worked out in ${ms} ms`);
         setBacklog(false);
+        // A breather before the next one, so the page and the camera keep up.
+        if (nextQueued(snapsRef.current)) await sleep(timing.snapRestMs);
       }
     } finally {
       snapWorkingRef.current = false;
     }
-  }, [identifySnap, dispatchSnap]);
+  }, [identifySnap, dispatchSnap, timing.snapRestMs]);
 
   /** Snap mode: the picture is good. Say so, queue it, and start working on it. */
   const snap = useCallback(
@@ -1152,8 +1167,13 @@ export default function AiScanner({
     let lastSeen = Date.now();
     let longGone = false;
 
+    let lastTick = 0;
     const tick = async () => {
       if (busy || capturingRef.current) return;
+      // While a snap is being worked out, look much less often: identifying
+      // is the heavy part, and the next card can wait a moment.
+      if (snapWorkingRef.current && Date.now() - lastTick < timing.snapLiveGapMs) return;
+      lastTick = Date.now();
       const grab = grabRef.current;
       if (!grab) return;
       busy = true;
@@ -1227,7 +1247,7 @@ export default function AiScanner({
       stopped = true;
       clearInterval(id);
     };
-  }, [modelsReady, hasFrames, detect, timing.tickMs, timing.noCardMs]);
+  }, [modelsReady, hasFrames, detect, timing.tickMs, timing.noCardMs, timing.snapLiveGapMs]);
 
   const handleCameraError = useCallback((error: unknown) => {
     console.error(error);
@@ -1686,7 +1706,7 @@ export default function AiScanner({
             {lastScan.textSharpness !== null && (
               <p data-testid="scan-text-sharpness">
                 Text sharpness: <code>{Math.round(lastScan.textSharpness)}</code> (needs{" "}
-                {knobs.TEXT_SHARPNESS_MIN}; about 1500 is crisp)
+                {knobs.TEXT_SHARPNESS_MIN}; a sharp webcam picture is about 300+)
               </p>
             )}
             <p>

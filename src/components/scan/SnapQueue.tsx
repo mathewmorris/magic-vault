@@ -9,8 +9,9 @@
  */
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import Button from "~/components/Button";
-import { formatSnapSummary, snapSummary, type SnapItem } from "~/utils/scan/snapQueue";
+import { averageSnapMs, formatSnapSummary, snapSummary, type SnapItem } from "~/utils/scan/snapQueue";
 import { OptionPicks } from "./DeckRun";
 import type { MatchOption } from "./ScanMatches";
 
@@ -61,6 +62,7 @@ export default function SnapQueue({ items, collectionName, canAdd, undoId, busy,
       <p data-testid="snap-summary" className="text-gray-400">
         {formatSnapSummary(summary)}
       </p>
+      <SnapPace items={items} working={summary.working} />
       {items.length === 0 ? (
         <p className="text-gray-400">Put a card down. Once the picture is good it snaps it and you can go to the next.</p>
       ) : (
@@ -97,6 +99,33 @@ export default function SnapQueue({ items, collectionName, canAdd, undoId, busy,
   );
 }
 
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+
+/** One card at a time, and how long each takes, so a long queue reads as working, not stuck. */
+function SnapPace({ items, working }: { items: SnapItem[]; working: number }) {
+  const average = averageSnapMs(items);
+  if (average === null && working === 0) return null;
+  const parts: string[] = [];
+  if (working > 0) parts.push(working > 1 ? `Working through ${working}, one at a time` : "Working on one");
+  if (average !== null) parts.push(`about ${seconds(average)} a card`);
+  if (average !== null && working > 1) parts.push(`done in about ${Math.ceil((average * working) / 1000)} s`);
+  return (
+    <p data-testid="snap-pace" className="text-xs text-gray-400">
+      {parts.join(", ")}
+    </p>
+  );
+}
+
+/** Seconds since it started, ticking, while a snap is being worked out. */
+function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(id);
+  }, []);
+  return <> ({seconds(Math.max(0, now - since))})</>;
+}
+
 function SnapBody({
   item,
   canAdd,
@@ -112,7 +141,13 @@ function SnapBody({
   onPick: (itemId: number, option: MatchOption) => void;
   onUndo: (itemId: number) => void;
 }) {
-  const status = <span className="text-xs text-gray-400" data-testid="snap-status">{STATUS_LABEL[item.status]}</span>;
+  const status = (
+    <span className="text-xs text-gray-400" data-testid="snap-status" data-ms={item.ms}>
+      {STATUS_LABEL[item.status]}
+      {item.status === "identifying" && item.startedAt !== undefined && <Elapsed since={item.startedAt} />}
+      {item.ms !== undefined && item.status !== "identifying" && ` in ${seconds(item.ms)}`}
+    </span>
+  );
   const note = item.note ? <p className="text-yellow-800 dark:text-yellow-300">{item.note}</p> : null;
 
   if (item.status === "added" && item.option) {

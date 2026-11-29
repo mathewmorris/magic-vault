@@ -176,8 +176,8 @@ export function lumaSpread(image: RgbaImage, rect: Rect): number {
 /**
  * How sharp a flat card's text is: the Laplacian variance of the blurrier of
  * its two text bands. Art is busy enough to look sharp when the letters
- * aren't, so only the text counts. On a 488x680 card, about 1,500 is crisp
- * and under 400 the collector line stops reading (see TEXT_SHARPNESS_MIN).
+ * aren't, so only the text counts. See TEXT_SHARPNESS_MIN for what the
+ * numbers mean.
  *
  * Each band is scored as if it had full contrast (up to MAX_CONTRAST_GAIN),
  * so dim light or a washed-out webcam picture isn't mistaken for blur: the

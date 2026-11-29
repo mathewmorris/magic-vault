@@ -448,6 +448,12 @@ function defineScanTest(user: ScanCase) {
         await expect(snapItems, "the card left in view isn't snapped twice").toHaveCount(1);
         await expect(snapSummary).toHaveText("1 snapped, 1 added, 0 to check, 0 missed");
         mark(`stayed at one snap for ${QUIET_MS / 1000}s: ${(await snapSummary.textContent()) ?? ""}`);
+        // How long working out one snap took in this browser (CPU, no GPU).
+        const ms = Number(await snapItems.first().getByTestId("snap-status").getAttribute("data-ms"));
+        expect(ms, "the snap says how long it took").toBeGreaterThan(0);
+        await expect(page.getByTestId("snap-pace")).toContainText("a card");
+        console.log(`E2E_SNAP_MS ${user.id} ${ms}`);
+        mark(`one snap took ${(ms / 1000).toFixed(1)} s to work out; pace line: ${(await page.getByTestId("snap-pace").textContent()) ?? ""}`);
         const queueShot = await snapQueue.screenshot({ type: "png" }).catch(() => null);
         if (queueShot) console.log(`E2E_IMAGE snap-queue ${user.id} data:image/png;base64,${queueShot.toString("base64")}`);
       }
