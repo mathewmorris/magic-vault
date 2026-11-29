@@ -33,8 +33,9 @@ jobs:
       DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/magicvault_e2e"
       NEXTAUTH_SECRET: "ci"
       NEXTAUTH_URL: "http://localhost:3000"
-      # Turns on the test-user sign-in (src/server/previewLogin/enabled.ts).
+      # Turns on the test-user sign-in (src/server/previewLogin/enabled.ts); it needs both.
       VERCEL_ENV: "preview"
+      PREVIEW_LOGIN: "on"
       E2E_PREVIEW_LOGIN: "on"
     steps:
       - uses: actions/checkout@v5
