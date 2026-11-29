@@ -174,7 +174,7 @@ function SnapActions({
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid="snap-actions">
       {item.later && (
-        <span className="rounded bg-yellow-900/40 px-2 py-0.5 text-xs text-yellow-300" data-testid="snap-later">
+        <span className="rounded bg-yellow-100 px-2 py-0.5 text-xs text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300" data-testid="snap-later">
           Rescan later
         </span>
       )}
@@ -198,9 +198,9 @@ function SnapActions({
 }
 
 const TONE_CLASS: Record<TraceStep["tone"], string> = {
-  ok: "text-green-400",
-  warn: "text-yellow-300",
-  bad: "text-red-400",
+  ok: "text-green-700 dark:text-green-400",
+  warn: "text-yellow-700 dark:text-yellow-300",
+  bad: "text-red-700 dark:text-red-400",
 };
 const TONE_MARK: Record<TraceStep["tone"], string> = { ok: "✓", warn: "!", bad: "✗" };
 
@@ -220,7 +220,7 @@ function SnapTraceList({ steps, turned }: { steps: TraceStep[]; turned?: boolean
             <span className="min-w-0">
               <span className="font-semibold">{step.step}</span>
               {step.ms !== undefined && <span className="text-gray-500"> ({step.ms} ms)</span>}
-              <span className="text-gray-300">: {step.detail}</span>
+              <span className="text-gray-700 dark:text-gray-300">: {step.detail}</span>
             </span>
           </li>
         ))}
