@@ -58,6 +58,22 @@ async function shrink(dataUrl: string): Promise<string> {
 }
 
 /**
+ * Whether the picture can copy this image. A cross-origin image without CORS
+ * (Scryfall's mana symbols, for one) can't be read back, and trying logs a
+ * CORS error in the reporter's console, so it's left out of the picture.
+ */
+export function canCopyImage(img: HTMLImageElement, origin = window.location.origin): boolean {
+  const src = img.currentSrc || img.src;
+  if (!src || src.startsWith("data:") || src.startsWith("blob:")) return true;
+  if (img.crossOrigin !== null) return true;
+  try {
+    return new URL(src, origin).origin === origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * A JPEG of what's on screen right now, minus the Judge Call widget. Null if
  * the browser won't make one; the report goes without it.
  */
@@ -84,7 +100,8 @@ export async function captureViewport(): Promise<string | null> {
         filter: (node) =>
           !(node instanceof Element && node.hasAttribute(SKIP_ATTR)) &&
           // Live video (the scanner's camera) can't be copied into a picture.
-          !(node instanceof HTMLVideoElement),
+          !(node instanceof HTMLVideoElement) &&
+          !(node instanceof HTMLImageElement && !canCopyImage(node)),
       }),
       TIMEOUT_MS,
     );
