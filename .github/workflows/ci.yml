@@ -174,7 +174,9 @@ jobs:
       NEXT_PUBLIC_FEATURE_AI_SCAN: "true"
       NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG: "true"
       # Turns on the test-user sign-in (src/server/previewLogin/enabled.ts).
+      # Since #131 it needs both.
       VERCEL_ENV: "preview"
+      PREVIEW_LOGIN: "on"
       E2E_FAKE_CAMERA: ${{ github.workspace }}/e2e-out/card.y4m
       E2E_FAKE_CAMERA_FLIPPED: ${{ github.workspace }}/e2e-out/card-flipped.y4m
       E2E_FAKE_CAMERA_REFOCUS: ${{ github.workspace }}/e2e-out/card-refocus.y4m
