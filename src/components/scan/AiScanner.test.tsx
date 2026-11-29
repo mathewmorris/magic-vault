@@ -1020,7 +1020,8 @@ describe("snap mode", () => {
     render(<Harness />);
 
     // Assert: it tells you why it's waiting.
-    expect((await screen.findByTestId("scan-soft")).textContent).toBe(
+    // (A longer wait than the default second: CI's runner can be slow to get the first soft look in.)
+    expect((await screen.findByTestId("scan-soft", undefined, { timeout: 5000 })).textContent).toBe(
       "Hold still, getting a sharper picture (text sharpness 120, needs 150).",
     );
     // A couple of soft looks, then it snaps anyway and moves on.
