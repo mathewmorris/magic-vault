@@ -118,7 +118,7 @@ jest.mock("~/utils/recognition/ocr", () => ({
 
 // Text sharpness and the card signature, set per test. The real ones need real pixels.
 /** What the mocked cues see: text sharpness, which card, and odd looks to come (a wobble that reads as "second" once each). */
-const mockLook = { sharpness: 1500, card: "first" as "first" | "second", oddLooks: 0 };
+const mockLook = { sharpness: 1500, card: "first" as "first" | "second", oddLooks: 0, textLooks: 0 };
 jest.mock("~/utils/recognition/geometry", () => ({
   ...jest.requireActual<object>("~/utils/recognition/geometry"),
   warpQuad: () => ({ data: new Uint8ClampedArray(4), width: 488, height: 680 }),
@@ -126,7 +126,10 @@ jest.mock("~/utils/recognition/geometry", () => ({
 jest.mock("~/utils/recognition/focus", () => ({
   ...jest.requireActual<object>("~/utils/recognition/focus"),
   textSharpness: () => mockLook.sharpness,
-  cardTextSharpness: () => mockLook.sharpness,
+  cardTextSharpness: () => {
+    mockLook.textLooks += 1;
+    return mockLook.sharpness;
+  },
 }));
 jest.mock("~/utils/recognition/cardSignature", () => ({
   ...jest.requireActual<object>("~/utils/recognition/cardSignature"),
@@ -1025,8 +1028,10 @@ describe("snap mode", () => {
     snapOn();
     mockLook.sharpness = 120;
     cardInView();
+    mockLook.textLooks = 0;
     render(<Harness />);
-    await screen.findByTestId("scan-soft");
+    // A soft look has started (the "hold still" line can come and go too fast to catch).
+    await waitFor(() => expect(mockLook.textLooks).toBeGreaterThan(0));
 
     // Act
     mockLook.sharpness = 1500;
