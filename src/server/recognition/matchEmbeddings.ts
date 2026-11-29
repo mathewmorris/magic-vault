@@ -127,6 +127,11 @@ export function normalizeCollectorNumber(value: string): string {
  * whole name, and a set rarely prints two cards with one name. Among those,
  * the one whose number holds the digits read wins. Without a name match it's
  * the exact number, as before. Ties: English first, then the lowest id.
+ *
+ * Tokens print their parent set's code ("NEO") but Scryfall files them under
+ * a token set ("tneo"), so that set is searched too. The set read wins a tie,
+ * so a token only comes back when its name matches or the set itself has no
+ * card with that number.
  */
 export function buildPrintingSql(): string {
   const number = `regexp_replace(btrim("collector_number"), '^0+(?=.)', '')`;
@@ -134,9 +139,10 @@ export function buildPrintingSql(): string {
   return `
 SELECT "id"
 FROM "Card"
-WHERE "set" = $1
+WHERE ("set" = $1 OR "set" = 't' || $1)
   AND (${number} = $2 OR ${named})
 ORDER BY ${named} DESC,
+  ("set" = $1) DESC,
   (${number} = $2) DESC,
   (strpos(${number}, $2) > 0) DESC,
   ("lang" = 'en') DESC NULLS LAST,

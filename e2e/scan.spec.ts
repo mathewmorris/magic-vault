@@ -454,6 +454,13 @@ function defineScanTest(user: ScanCase) {
         await expect(page.getByTestId("snap-pace")).toContainText("a card");
         console.log(`E2E_SNAP_MS ${user.id} ${ms}`);
         mark(`one snap took ${(ms / 1000).toFixed(1)} s to work out; pace line: ${(await page.getByTestId("snap-pace").textContent()) ?? ""}`);
+        // Metrics for the run, and what it did with the snap, step by step.
+        await expect(page.getByTestId("snap-metrics"), "the queue shows the run's metrics").toContainText("added on their own");
+        const trace = snapItems.first().getByTestId("snap-trace");
+        await trace.locator("summary").click();
+        await expect(trace.getByTestId("snap-trace-step").last(), "the trace ends with the decision").toContainText("Decision");
+        mark(`metrics: ${(await page.getByTestId("snap-metrics").textContent()) ?? ""}`);
+        mark(`trace: ${(await trace.getByTestId("snap-trace-step").allTextContents()).join(" | ")}`);
         const queueShot = await snapQueue.screenshot({ type: "png" }).catch(() => null);
         if (queueShot) console.log(`E2E_IMAGE snap-queue ${user.id} data:image/png;base64,${queueShot.toString("base64")}`);
         // And says on the camera why it isn't snapping it again.

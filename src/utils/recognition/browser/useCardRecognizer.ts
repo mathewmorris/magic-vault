@@ -13,12 +13,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "~/utils/api";
-import type { ScanMatchResult } from "~/server/api/routers/scan";
+import type { ScanCard, ScanMatchResult } from "~/server/api/routers/scan";
 import type { RecognitionResult } from "../fuse";
 import { EMBED_MODEL, POSE_MODEL } from "../model";
 import { createCardOcr, type CardOcr, type CardOcrResult } from "../ocr";
-import { recognizeOriented, type Orientation, type SetSymbolOutcome } from "../orientation";
-import { rotateImage } from "../geometry";
+import { recognizeOriented, type OrientedMatchInput, type Orientation, type SetSymbolOutcome } from "../orientation";
+import { rotate180, rotateImage } from "../geometry";
+import { readUpright, type UprightRead } from "../upright";
 import type { RgbaImage } from "../preprocess";
 import { createCardDetector, type CardDetector, type Detection } from "./detector";
 import { createEmbedder, embedBurst, type Embedder } from "./embedder";
@@ -53,7 +54,32 @@ export type RecognitionOutcome = {
   orientedCard: RgbaImage | null;
   /** The set symbol read off the card and each candidate set's fit; null when none was read. */
   setSymbol: SetSymbolOutcome | null;
+  /**
+   * Which way up the picture looked before anything was read (../upright.ts).
+   * When it looked upside down the capture was turned round first, so
+   * `capture` and `orientation` are already the turned card's.
+   */
+  upright: UprightRead | null;
+  /** Time spent in each step, in ms, and how many times each ran. */
+  timings: StepTimings;
 };
+
+export type StepName = "find" | "read" | "embed" | "match" | "symbol" | "pictures";
+export type StepTimings = Partial<Record<StepName, { ms: number; calls: number }>>;
+
+/** Wrap an async step so its time adds up in `timings`. */
+function timed<A extends unknown[], R>(timings: StepTimings, step: StepName, run: (...args: A) => Promise<R>) {
+  return async (...args: A): Promise<R> => {
+    const start = performance.now();
+    try {
+      return await run(...args);
+    } finally {
+      const entry = (timings[step] ??= { ms: 0, calls: 0 });
+      entry.ms += performance.now() - start;
+      entry.calls += 1;
+    }
+  };
+}
 
 type Engine = { detector: CardDetector; embedder: Embedder; ocr: CardOcr | null };
 
@@ -205,9 +231,23 @@ export function useCardRecognizer() {
         detect: (frame) => detectInTurn(engine.detector, frame),
         dispose: () => engine.detector.dispose(),
       };
-      const capture = await captureCard(frames, detector, {
+      const timings: StepTimings = {};
+      const found = await timed(timings, "find", captureCard)(frames, detector, {
         allowGuideFallback: options.allowGuideFallback,
       });
+      // Turn an upside-down card round before reading it, so the text reader
+      // gets it the right way up first time and the preview shows it upright.
+      const upright = found ? readUpright(found.best) : null;
+      const capture =
+        found && upright?.turn === 180
+          ? {
+              ...found,
+              cards: found.cards.map(rotate180),
+              best: rotate180(found.best),
+              loose: rotate180(found.loose),
+              text: rotate180(found.text),
+            }
+          : found;
       if (!capture) {
         return {
           capture: null,
@@ -218,6 +258,8 @@ export function useCardRecognizer() {
           orientationsTried: [],
           orientedCard: null,
           setSymbol: null,
+          upright: null,
+          timings,
         };
       }
 
@@ -225,10 +267,10 @@ export function useCardRecognizer() {
       const oriented = await recognizeOriented(
         { cards: capture.cards, best: capture.best, quad: capture.detection.quad },
         {
-          embedBurst: (cards) => embedBurst(engine.embedder, cards),
-          embed: (card) => engine.embedder.embed(card),
+          embedBurst: timed(timings, "embed", (cards: RgbaImage[]) => embedBurst(engine.embedder, cards)),
+          embed: timed(timings, "embed", (card: RgbaImage) => engine.embedder.embed(card)),
           // The bottom line's small print is read from the bigger copy.
-          ocr: (card, orientation) =>
+          ocr: timed(timings, "read", (card: RgbaImage, orientation: Orientation) =>
             ocr
               ? ocr
                   .read(card, rotateImage(capture.loose, orientation), rotateImage(capture.text, orientation))
@@ -237,7 +279,8 @@ export function useCardRecognizer() {
                   return null;
                 })
               : Promise.resolve(null),
-          match: ({ embedding, alternates, printing }) =>
+          ),
+          match: timed(timings, "match", ({ embedding, alternates, printing }: OrientedMatchInput) =>
             utils.scan.match.fetch({
               embedding,
               ...(alternates ? { alternates } : {}),
@@ -245,8 +288,11 @@ export function useCardRecognizer() {
               limit: MATCH_LIMIT,
               printing,
             }),
-          setSymbols: loadSetSymbols,
-          cardPicture: (card, face) => cardPictureEmbedding(card, face, (image) => engine.embedder.embed(image)),
+          ),
+          setSymbols: timed(timings, "symbol", loadSetSymbols),
+          cardPicture: timed(timings, "pictures", (card: ScanCard, face: number) =>
+            cardPictureEmbedding(card, face, (image) => engine.embedder.embed(image)),
+          ),
         },
       );
       return {
@@ -258,6 +304,8 @@ export function useCardRecognizer() {
         orientationsTried: oriented.orientationsTried,
         orientedCard: oriented.card,
         setSymbol: oriented.setSymbol ?? null,
+        upright,
+        timings,
       };
     },
     [utils, detectInTurn],

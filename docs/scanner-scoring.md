@@ -50,7 +50,19 @@ Every outline then goes through three more checks:
 - **Is there a card here** (`cardContent.ts`): a card face is busy; a blank
   sheet of paper or a table isn't. The inside of the outline needs at least
   `CARD_MIN_DETAIL` (8) of detail, or it isn't a card and nothing is snapped.
-  Mat's blank paper measured about 2, card faces 22 to 28.
+  Mat's blank paper measured about 2, card faces 22 to 28. Snap mode checks
+  the snapped picture itself too, so a blank sheet is never queued; the
+  camera says "No card in that one" instead.
+- **Which way up** (`upright.ts`): the text box is a pale panel in the lower
+  third, the art the upper half. When the lower band is mostly bright
+  (70%+ against the card's own range) and the upper one isn't, it's upright;
+  the other way round, it's upside down and is turned before reading, and its
+  thumbnail is shown right side up. Full-art cards, flip, split, aftermath
+  and saga cards don't fit that pattern, so it says it can't tell and the
+  reader tries both ways round as before. They're never turned on this alone.
+
+Tokens print their parent set's code ("NEO") but are filed under a token set
+("tneo"), so the set and number lookup searches both.
 
 ## Getting a sharp picture
 
@@ -271,6 +283,19 @@ kept). The score is overlap over union at the best of a few one-pixel shifts.
 The debug panel shows the outline it read and the top sets it compared. Each
 kept scan logs that outline (as 256 hex characters) so the matcher can be
 trained on real photos later.
+
+## What it did, and the numbers
+
+Every snap in the queue has a "What it did" list: how it found the card (and
+the shape and detail scores), which way up it was, what it read, what it
+looked up, the top three guesses with their scores and reasons, and why it
+was added or not. Each line is green, yellow or red, with the time it took.
+A miss reads down to the first red line.
+
+Ones it didn't add have Try again (works it out again from the sharpest frame
+it kept, for the last six), Rescan later (a mark you can filter by eye) and
+Dismiss. Above the list: the share added on their own, cards a minute, what a
+100-card deck would take at that pace, and the average time per step.
 
 ## Turning the knobs
 

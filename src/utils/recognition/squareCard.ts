@@ -16,7 +16,7 @@
  * strongly its sides sit on brightness edges in the picture, and the square
  * one wins unless the outline as found fits the edges clearly better
  * (knobs.SQUARE_CARD_PREFERENCE). An outline that already has near-square
- * corners is only replaced by one that fits the edges better. That keeps a card held at a real slant,
+ * corners is left as it is, which also keeps a card held at a real slant,
  * whose true outline is a trapezoid, as it was.
  *
  * Pure TypeScript on RgbaImage, unit tested on Mat's own frame.
@@ -155,6 +155,9 @@ export type SquaredCard = {
  */
 export function squareCard(image: RgbaImage, quad: Quad): SquaredCard {
   const found = edgeSupport(image, quad);
+  // Already square-cornered: nothing to fix, and the tries below cost about
+  // a tenth of a second a frame, which the live view can't spare.
+  if (nearlySquare(quad)) return { quad, squared: false, found, square: found };
   const inFrame = (q: Quad) =>
     isPlausibleCardQuad(q, image.width, image.height) &&
     q.every((p) => p.x >= -1 && p.y >= -1 && p.x <= image.width + 1 && p.y <= image.height + 1);
@@ -183,8 +186,7 @@ export function squareCard(image: RgbaImage, quad: Quad): SquaredCard {
     if (!best || score > best.score) best = { quad: q, score };
   }
   if (!best) return { quad, squared: false, found, square: 0 };
-  // An outline that's already near square only gives way to a better fit;
-  // a skewed one to anything close.
-  const squared = nearlySquare(quad) ? best.score > found : best.score >= found * knobs.SQUARE_CARD_PREFERENCE;
+  // A skewed outline gives way to anything that fits about as well.
+  const squared = best.score >= found * knobs.SQUARE_CARD_PREFERENCE;
   return { quad: squared ? best.quad : quad, squared, found, square: best.score };
 }

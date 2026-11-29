@@ -6,12 +6,18 @@
  * say what they were added as (Undo on the last one), cards it wasn't sure
  * about offer their best guesses to tap, and ones it couldn't make out say
  * to put the card back down or find it by hand.
+ *
+ * Each one also shows what the scanner did with it, step by step ("What it
+ * did"), and the ones it didn't add can be tried again from the kept frame,
+ * marked to rescan later, or dismissed. The metrics line sums up the run.
  */
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import Button from "~/components/Button";
-import { averageSnapMs, formatSnapSummary, snapSummary, type SnapItem } from "~/utils/scan/snapQueue";
+import { averageSnapMs, formatSnapSummary, snapMetrics, snapSummary, type SnapItem } from "~/utils/scan/snapQueue";
+import type { StepName } from "~/utils/recognition/browser/useCardRecognizer";
+import type { TraceStep } from "~/utils/scan/snapTrace";
 import { OptionPicks } from "./DeckRun";
 import type { MatchOption } from "./ScanMatches";
 
@@ -26,6 +32,12 @@ type Props = {
   onPick: (itemId: number, option: MatchOption) => void;
   onUndo: (itemId: number) => void;
   onClear: () => void;
+  /** Take it off the list (a blank or junk snap). */
+  onDismiss?: (itemId: number) => void;
+  /** Work it out again from the kept frame. */
+  onRetry?: (itemId: number) => void;
+  /** Mark it to rescan later, or take the mark off. */
+  onLater?: (itemId: number, later: boolean) => void;
 };
 
 const STATUS_LABEL: Record<SnapItem["status"], string> = {
@@ -40,7 +52,19 @@ function searchHref(name: string | null | undefined): string {
   return name ? `/search?q=${encodeURIComponent(name)}` : "/search";
 }
 
-export default function SnapQueue({ items, collectionName, canAdd, undoId, busy, onPick, onUndo, onClear }: Props) {
+export default function SnapQueue({
+  items,
+  collectionName,
+  canAdd,
+  undoId,
+  busy,
+  onPick,
+  onUndo,
+  onClear,
+  onDismiss,
+  onRetry,
+  onLater,
+}: Props) {
   const summary = snapSummary(items);
   const newestFirst = [...items].reverse();
   return (
@@ -63,6 +87,7 @@ export default function SnapQueue({ items, collectionName, canAdd, undoId, busy,
         {formatSnapSummary(summary)}
       </p>
       <SnapPace items={items} working={summary.working} />
+      <SnapMetricsLine items={items} />
       {items.length === 0 ? (
         <p className="text-gray-400">Put a card down. Once the picture is good it snaps it and you can go to the next.</p>
       ) : (
@@ -72,6 +97,7 @@ export default function SnapQueue({ items, collectionName, canAdd, undoId, busy,
               key={item.id}
               data-testid="snap-item"
               data-status={item.status}
+              data-later={item.later ? "true" : undefined}
               className="flex gap-3 border-t border-gray-700 pt-3"
             >
               {item.thumb ? (
@@ -90,12 +116,116 @@ export default function SnapQueue({ items, collectionName, canAdd, undoId, busy,
                   onPick={onPick}
                   onUndo={onUndo}
                 />
+                <SnapActions item={item} busy={busy} onDismiss={onDismiss} onRetry={onRetry} onLater={onLater} />
+                {item.trace && item.trace.length > 0 && <SnapTraceList steps={item.trace} turned={item.turned} />}
               </div>
             </li>
           ))}
         </ul>
       )}
     </section>
+  );
+}
+
+const STEP_LABEL: Record<StepName, string> = {
+  find: "find",
+  read: "read",
+  embed: "picture",
+  match: "lookup",
+  symbol: "symbol",
+  pictures: "printings",
+};
+
+/** Auto-add rate, pace, what a 100-card deck would take, and where the time goes. */
+function SnapMetricsLine({ items }: { items: SnapItem[] }) {
+  const metrics = snapMetrics(items);
+  if (metrics.autoRate === null) return null;
+  const parts = [`${Math.round(metrics.autoRate * 100)}% added on their own`];
+  if (metrics.perMinute !== null) parts.push(`${metrics.perMinute.toFixed(1)} cards a minute`);
+  if (metrics.deckMinutes !== null) parts.push(`a 100-card deck in about ${Math.ceil(metrics.deckMinutes)} min`);
+  if (metrics.turned > 0) parts.push(`${metrics.turned} turned right side up`);
+  const steps = (Object.entries(metrics.steps) as [StepName, number][])
+    .filter(([, ms]) => ms >= 1)
+    .sort((a, b) => b[1] - a[1])
+    .map(([step, ms]) => `${STEP_LABEL[step]} ${Math.round(ms)} ms`);
+  return (
+    <div data-testid="snap-metrics" className="flex flex-col gap-1 text-xs text-gray-400">
+      <p>{parts.join(", ")}</p>
+      {steps.length > 0 && <p>Average per card: {steps.join(", ")}</p>}
+    </div>
+  );
+}
+
+/** Dismiss, Try again, Rescan later: for the ones it didn't add. */
+function SnapActions({
+  item,
+  busy,
+  onDismiss,
+  onRetry,
+  onLater,
+}: {
+  item: SnapItem;
+  busy: boolean;
+  onDismiss?: (itemId: number) => void;
+  onRetry?: (itemId: number) => void;
+  onLater?: (itemId: number, later: boolean) => void;
+}) {
+  if (item.status !== "missed" && item.status !== "unsure") return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2" data-testid="snap-actions">
+      {item.later && (
+        <span className="rounded bg-yellow-900/40 px-2 py-0.5 text-xs text-yellow-300" data-testid="snap-later">
+          Rescan later
+        </span>
+      )}
+      {onRetry && item.retryFrame && (
+        <Button type="button" onClick={() => onRetry(item.id)} disabled={busy}>
+          Try again
+        </Button>
+      )}
+      {onLater && (
+        <Button type="button" onClick={() => onLater(item.id, !item.later)} disabled={busy}>
+          {item.later ? "Unmark" : "Rescan later"}
+        </Button>
+      )}
+      {onDismiss && (
+        <Button type="button" onClick={() => onDismiss(item.id)} disabled={busy}>
+          Dismiss
+        </Button>
+      )}
+    </div>
+  );
+}
+
+const TONE_CLASS: Record<TraceStep["tone"], string> = {
+  ok: "text-green-400",
+  warn: "text-yellow-300",
+  bad: "text-red-400",
+};
+const TONE_MARK: Record<TraceStep["tone"], string> = { ok: "✓", warn: "!", bad: "✗" };
+
+/** What the scanner did with this snap, step by step. */
+function SnapTraceList({ steps, turned }: { steps: TraceStep[]; turned?: boolean }) {
+  return (
+    <details className="text-xs" data-testid="snap-trace">
+      <summary className="cursor-pointer text-gray-400">
+        What it did{turned ? " (turned it right side up)" : ""}
+      </summary>
+      <ol className="mt-2 flex flex-col gap-1">
+        {steps.map((step, i) => (
+          <li key={i} data-testid="snap-trace-step" data-tone={step.tone} className="flex gap-2">
+            <span className={`${TONE_CLASS[step.tone]} w-3 shrink-0`} aria-hidden="true">
+              {TONE_MARK[step.tone]}
+            </span>
+            <span className="min-w-0">
+              <span className="font-semibold">{step.step}</span>
+              {step.ms !== undefined && <span className="text-gray-500"> ({step.ms} ms)</span>}
+              <span className="text-gray-300">: {step.detail}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </details>
   );
 }
 

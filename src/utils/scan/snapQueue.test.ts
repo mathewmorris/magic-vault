@@ -4,8 +4,10 @@ import {
   formatSnapSummary,
   lastAdded,
   lastAddedAs,
+  MAX_RETRY_FRAMES,
   nextQueued,
   previousCardId,
+  snapMetrics,
   snapReducer,
   snapSummary,
   waitingCount,
@@ -121,7 +123,7 @@ describe("snapSummary", () => {
     const summary = snapSummary(items);
 
     // Assert
-    expect(summary).toEqual({ snapped: 5, added: 2, toCheck: 1, missed: 1, working: 1 });
+    expect(summary).toEqual({ snapped: 5, added: 2, toCheck: 1, missed: 1, working: 1, later: 0 });
     expect(formatSnapSummary(summary)).toBe("5 snapped, 2 added, 1 to check, 1 missed, 1 still going");
     expect(formatSnapSummary(snapSummary(items.slice(0, 4)))).toBe("4 snapped, 2 added, 1 to check, 1 missed");
   });
@@ -154,5 +156,79 @@ describe("timing", () => {
     // Assert
     expect(before).toBeNull();
     expect(after).toBe(6000);
+  });
+});
+
+describe("rescan, try again and metrics", () => {
+  const step = { step: "Decision", detail: "Couldn't make it out.", tone: "bad" as const };
+
+  test("keeps the trace and a frame to try again from, then queues it again from that frame", () => {
+    // Arrange
+    let items = [item(1, { status: "missed", frames: null })];
+    items = snapReducer(items, { type: "inspected", id: 1, trace: [step], timings: { read: { ms: 900 } }, turned: true, retryFrame: frame });
+
+    // Act
+    const retried = snapReducer(snapReducer(items, { type: "later", id: 1, later: true }), { type: "retry", id: 1 });
+
+    // Assert
+    expect(items[0]).toMatchObject({ trace: [step], turned: true, retryFrame: frame });
+    expect(retried[0]).toMatchObject({ status: "queued", frames: [frame], retryFrame: null, later: false });
+    expect(nextQueued(retried)?.id).toBe(1);
+  });
+
+  test("only tries again what kept a frame, and never an added card", () => {
+    // Arrange
+    const items = [item(1, { status: "missed", frames: null }), item(2, { status: "added", option: bolt, retryFrame: frame })];
+
+    // Act
+    const after = snapReducer(snapReducer(items, { type: "retry", id: 1 }), { type: "retry", id: 2 });
+
+    // Assert
+    expect(after.map((i) => i.status)).toEqual(["missed", "added"]);
+  });
+
+  test("keeps frames on only the newest few", () => {
+    // Arrange
+    let items: SnapItem[] = Array.from({ length: MAX_RETRY_FRAMES + 2 }, (_, i) => item(i + 1, { status: "missed", frames: null }));
+
+    // Act
+    for (const it of [...items]) {
+      items = snapReducer(items, { type: "inspected", id: it.id, trace: [], timings: {}, retryFrame: frame });
+    }
+
+    // Assert
+    expect(items.filter((i) => i.retryFrame).map((i) => i.id)).toEqual(
+      Array.from({ length: MAX_RETRY_FRAMES }, (_, i) => i + 3),
+    );
+  });
+
+  test("counts the ones marked to rescan in the summary", () => {
+    // Arrange
+    const items = [item(1, { status: "missed", later: true }), item(2, { status: "added", option: bolt })];
+
+    // Act
+    const line = formatSnapSummary(snapSummary(items));
+
+    // Assert
+    expect(line).toBe("2 snapped, 1 added, 0 to check, 1 missed, 1 to rescan");
+  });
+
+  test("works out the auto-add rate, pace, deck time and average step times", () => {
+    // Arrange
+    const items = [
+      item(1, { at: 0, status: "added", option: bolt, ms: 3000, timings: { read: { ms: 1000 }, find: { ms: 10 } } }),
+      item(2, { at: 30_000, status: "added", option: bolt, ms: 3000, timings: { read: { ms: 2000 } }, turned: true }),
+      item(3, { at: 57_000, status: "missed", ms: 3000 }),
+    ];
+
+    // Act
+    const metrics = snapMetrics(items, 120_000);
+
+    // Assert
+    expect(metrics.autoRate).toBeCloseTo(2 / 3);
+    expect(metrics.perMinute).toBeCloseTo(2);
+    expect(metrics.deckMinutes).toBeCloseTo(50);
+    expect(metrics.steps.read).toBeCloseTo(1500);
+    expect(metrics.turned).toBe(1);
   });
 });

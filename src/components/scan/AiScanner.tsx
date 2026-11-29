@@ -39,7 +39,7 @@
  *      sure ones are added, unsure ones offer their best guesses in the list
  *      (and go in a deck run's check later pile), and ones with no card found
  *      say to put it back down or find it by hand. The live loop keeps
- *      running meanwhile, but slowed to about twice a second
+ *      running meanwhile, but slowed to about once a second
  *      (timing.snapLiveGapMs) so the identifying gets the machine; the
  *      detector takes one frame at a time (see useCardRecognizer), there's a
  *      short rest between snaps, and at most MAX_WAITING_SNAPS wait at once.
@@ -85,7 +85,11 @@ import {
   bestOf,
   captureMaxSide,
   sureMatch,
+  AUTO_ADD_MIN_SCORE,
 } from "~/utils/recognition/scanLoop";
+import { cardDetail } from "~/utils/recognition/cardContent";
+import { turnUpright } from "~/utils/recognition/upright";
+import { buildSnapTrace } from "~/utils/scan/snapTrace";
 import type { Detection } from "~/utils/recognition/browser/detector";
 import { canvasToRgba, rgbaToDataUrl } from "~/utils/recognition/browser/frame";
 import {
@@ -153,7 +157,7 @@ export const DEFAULT_TIMING: ScannerTiming = {
   missesToLeave: 4,
   noCardMs: 3000,
   flashMs: 700,
-  snapLiveGapMs: 500,
+  snapLiveGapMs: 1000,
   snapRestMs: 250,
 };
 
@@ -206,11 +210,12 @@ type RawDetection = { quad: Quad; source: Detection["source"]; score: number; fi
  * "steady" (the outline is still moving), "done" (this card was already
  * taken; it waits for it to leave or be swapped) or null.
  */
-type WaitReason = "steady" | "done" | null;
+type WaitReason = "steady" | "done" | "empty" | null;
 
 const WAIT_TEXT: Record<Exclude<WaitReason, null>, string> = {
   steady: "Hold it still",
   done: "Got this one. Take it away or swap in the next card",
+  empty: "No card in that one. Put a card down",
 };
 
 /**
@@ -273,10 +278,31 @@ const SNAP_TRIES = 2;
 /** A small picture of the card as snapped, flattened when the outline is known. */
 function snapThumb(frame: RgbaImage, quad: Quad | null): string | null {
   try {
-    const image = quad ? warpQuad(frame, quad, THUMB_WIDTH, THUMB_HEIGHT) : frame;
-    return rgbaToDataUrl(image, "image/jpeg", 0.8);
+    const full: Quad = [
+      { x: 0, y: 0 },
+      { x: frame.width, y: 0 },
+      { x: frame.width, y: frame.height },
+      { x: 0, y: frame.height },
+    ];
+    return rgbaToDataUrl(warpQuad(frame, quad ?? full, THUMB_WIDTH, THUMB_HEIGHT), "image/jpeg", 0.8);
   } catch {
     return null;
+  }
+}
+
+/**
+ * The snapped card, flat and right side up (../../utils/recognition/upright),
+ * and whether there's a card in it at all: a sheet of paper that got an
+ * outline has next to no detail inside, so it isn't queued.
+ */
+function snapPicture(frame: RgbaImage, quad: Quad | null): { thumb: string | null; empty: boolean } {
+  if (!quad) return { thumb: snapThumb(frame, null), empty: false };
+  try {
+    const empty = cardDetail(frame, quad) < knobs.CARD_MIN_DETAIL;
+    const flat = turnUpright(warpQuad(frame, quad, THUMB_WIDTH, THUMB_HEIGHT)).card;
+    return { thumb: rgbaToDataUrl(flat, "image/jpeg", 0.8), empty };
+  } catch {
+    return { thumb: null, empty: false };
   }
 }
 
@@ -295,6 +321,8 @@ function keepScan(
     orientation: outcome.orientation,
     orientationsTried: outcome.orientationsTried,
     setSymbol: outcome.setSymbol,
+    upright: outcome.upright,
+    timings: outcome.timings,
     id,
     found: capture !== null,
     detection: capture?.detection ?? null,
@@ -741,6 +769,8 @@ export default function AiScanner({
   const bestRef = useRef<KeptScan | null>(null);
   /** Why the tracker was armed when this card's first look started. */
   const seriesReasonRef = useRef<RearmReason | "manual">("start");
+  /** The last snap had no card in it: say so instead of "Got this one". */
+  const emptySnapRef = useRef(false);
   /** The card that was last locked or added, while it may still be in view. */
   const currentCardRef = useRef<string | null>(null);
   const lockRef = useRef<Lock | null>(null);
@@ -941,7 +971,44 @@ export default function AiScanner({
       setLastScan(kept);
       const ocrName = outcome.ocr?.name ?? null;
       const candidates = (outcome.result?.candidates ?? []).map(toOption);
+      const found = outcome;
+      /** Before the item's last word: what it did, step by step, and the card right side up. */
+      const inspected = (result: "added" | "unsure" | "missed") => {
+        const capture = found.capture;
+        // The card as it was read, turned the way it reads, unless that's
+        // sideways (a split card or a battle read as landscape keeps the
+        // portrait picture).
+        const picture =
+          capture && candidates.length > 0 && (found.orientation === 0 || found.orientation === 180)
+            ? (found.orientedCard ?? capture.best)
+            : (capture?.best ?? null);
+        dispatchSnap({
+          type: "inspected",
+          id: item.id,
+          trace: buildSnapTrace({
+            detection: capture?.detection ?? null,
+            frames: capture?.cards.length ?? 0,
+            textSharpness: null,
+            upright: found.upright,
+            orientation: found.orientation,
+            orientationsTried: found.orientationsTried,
+            ocr: found.ocr,
+            server: found.server,
+            result: found.result,
+            setSymbol: found.setSymbol,
+            timings: found.timings,
+            outcome: result,
+            sureAt: AUTO_ADD_MIN_SCORE,
+            soft: item.soft,
+          }),
+          timings: found.timings,
+          thumb: picture ? snapThumb(picture, null) : null,
+          turned: found.upright?.turn === 180,
+          retryFrame: result === "added" ? null : (capture?.frame ?? null),
+        });
+      };
       if (!outcome.capture || candidates.length === 0) {
+        inspected("missed");
         dispatchSnap({ type: "missed", id: item.id, ocrName });
         return;
       }
@@ -950,6 +1017,7 @@ export default function AiScanner({
         // Sure, but from a soft picture: never added without a look.
         const option = toOption(sure);
         const others = candidates.filter((candidate) => candidate.id !== option.id);
+        inspected("unsure");
         dispatchSnap({
           type: "unsure",
           id: item.id,
@@ -976,6 +1044,7 @@ export default function AiScanner({
         if (canAdd(current)) {
           // Wait for it, so the next add starts after this one is in.
           const ok = await current.add(option);
+          inspected(ok !== false ? "added" : "unsure");
           if (ok !== false) {
             dispatchSnap({ type: "added", id: item.id, option, seq: ++addSeqRef.current, candidates });
             if (debugRef.current) {
@@ -999,9 +1068,11 @@ export default function AiScanner({
           });
           return;
         }
+        inspected("unsure");
         dispatchSnap({ type: "unsure", id: item.id, candidates: [option, ...others], ocrName, note: "Sign in to add it." });
         return;
       }
+      inspected("unsure");
       dispatchSnap({ type: "unsure", id: item.id, candidates, ocrName });
       // In a deck run it goes in the check later pile too, like notSure.
       if (runRef.current?.phase === "running") {
@@ -1135,7 +1206,15 @@ export default function AiScanner({
           softLooksRef.current = 0;
           setSoft(false);
           const best = sharpest as { frame: RgbaImage; quad: Quad | null } | null;
-          snap(frames, best ? snapThumb(best.frame, best.quad) : null, seriesReasonRef.current, !quad || blurry);
+          const picture = best ? snapPicture(best.frame, best.quad) : { thumb: null, empty: false };
+          // Nothing there after all (the card was lifted as it snapped, or
+          // it's paper): don't queue it. The tracker waits for a new card.
+          if (picture.empty) {
+            emptySnapRef.current = true;
+            setWaitReason("empty");
+            return;
+          }
+          snap(frames, picture.thumb, seriesReasonRef.current, !quad || blurry);
           return;
         }
         const outcome = await recognize(frames, { allowGuideFallback: mode === "manual" });
@@ -1276,7 +1355,18 @@ export default function AiScanner({
           if (!liveQuad || !update.locked) swapWatchRef.current.disturb();
           else if (swapWatchRef.current.check(signatureOf(frame, liveQuad))) tracker.arm("swap");
         }
-        setWaitReason(!quad || update.fire ? null : !update.locked ? "steady" : tracker.isArmed ? null : "done");
+        if (update.fire) emptySnapRef.current = false;
+    setWaitReason(
+      !quad || update.fire
+        ? null
+        : !update.locked
+          ? "steady"
+          : tracker.isArmed
+            ? null
+            : emptySnapRef.current
+              ? "empty"
+              : "done",
+    );
       } catch (error) {
         console.error("Live card detection failed", error);
       } finally {
@@ -1653,6 +1743,12 @@ export default function AiScanner({
           onPick={(itemId, option) => void pickSnap(itemId, option)}
           onUndo={undoSnap}
           onClear={() => dispatchSnap({ type: "clearDone" })}
+          onDismiss={(itemId) => dispatchSnap({ type: "drop", id: itemId })}
+          onRetry={(itemId) => {
+            dispatchSnap({ type: "retry", id: itemId });
+            void pumpSnaps();
+          }}
+          onLater={(itemId, later) => dispatchSnap({ type: "later", id: itemId, later })}
         />
       )}
 

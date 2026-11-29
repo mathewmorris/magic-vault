@@ -75,6 +75,9 @@ beforeAll(async () => {
   await grenade("gg-m12", "m12", "140", "2011-07-15");
   await grenade("gg-m12-de", "m12", "140", "2011-07-15", "de");
   await grenade("gg-j22", "j22", "542", "2022-12-02");
+  await addCard("neo-12", { set: "neo", collector_number: "12", lang: "en", name: "Some Neo Card" });
+  await addCard("treasure-tneo", { set: "tneo", collector_number: "12", lang: "en", name: "Treasure" });
+  await addCard("servo-tkld", { set: "tkld", collector_number: "9", lang: "en", name: "Servo" });
   await addCard("goblin-guide", { set: "zen", collector_number: "126", lang: "en", name: "Goblin Guide" });
 
   await addEmbedding("a", 0, unit(0));
@@ -228,6 +231,15 @@ describe("findPrinting", () => {
     await expect(
       findPrinting(exec, { set: "CLB", collectorNumber: "87", name: " lightning bolt " }),
     ).resolves.toEqual({ id: "bolt" });
+  });
+
+  it("finds a token under its token set from the parent set's code it prints", async () => {
+    await expect(findPrinting(exec, { set: "NEO", collectorNumber: "12", name: "Treasure" })).resolves.toEqual({
+      id: "treasure-tneo",
+    });
+    await expect(findPrinting(exec, { set: "kld", collectorNumber: "9" })).resolves.toEqual({ id: "servo-tkld" });
+    // The set read still wins when the name doesn't say token.
+    await expect(findPrinting(exec, { set: "neo", collectorNumber: "12" })).resolves.toEqual({ id: "neo-12" });
   });
 
   it("finds a double-faced card by its front face's name", async () => {
