@@ -244,6 +244,8 @@ type ScanCase = {
   deckRun?: boolean;
   /** Snap mode: switch it on, wait for the snap in the queue and for it to be added there. */
   snapMode?: boolean;
+  /** Open /scan?view=user: what regular users see, with none of the debug view. */
+  userView?: boolean;
 };
 
 const CASES: ScanCase[] = [
@@ -258,6 +260,7 @@ const CASES: ScanCase[] = [
   { id: "preview-user-vintage", label: "Vic, Mat's Goblin Piledriver (ONS 205)", video: onsVideoFile, card: onsTarget, mayAsk: true },
   { id: "preview-user-deckbuilder", label: "Dana, in a deck run", video: videoFile, deckRun: true },
   { id: "preview-user-collector", label: "Casey, in snap mode", video: videoFile, snapMode: true },
+  { id: "preview-user-newcomer", label: "Nova, snap mode as a regular user", video: videoFile, snapMode: true, userView: true },
 ];
 
 // Each case needs its own camera video (a browser launch flag), so each
@@ -293,8 +296,8 @@ function defineScanTest(user: ScanCase) {
       expect(signIn.status(), "test-user sign-in").toBe(303);
       mark("signed in");
 
-      await page.goto("/scan");
-      mark("opened /scan");
+      await page.goto(user.userView ? "/scan?view=user" : "/scan");
+      mark(user.userView ? "opened /scan?view=user" : "opened /scan");
       const gpu = await page.evaluate(async () => {
         const nav = navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown> } };
         if (!nav.gpu) return "no navigator.gpu";
@@ -456,13 +459,26 @@ function defineScanTest(user: ScanCase) {
         mark(`one snap took ${(ms / 1000).toFixed(1)} s to work out; pace line: ${(await page.getByTestId("snap-pace").textContent()) ?? ""}`);
         // Metrics for the run, and what it did with the snap, step by step.
         await expect(page.getByTestId("snap-metrics"), "the queue shows the run's metrics").toContainText("added on their own");
-        const trace = snapItems.first().getByTestId("snap-trace");
-        await trace.locator("summary").click();
-        await expect(trace.getByTestId("snap-trace-step").last(), "the trace ends with the decision").toContainText("Decision");
         mark(`metrics: ${(await page.getByTestId("snap-metrics").textContent()) ?? ""}`);
-        mark(`trace: ${(await trace.getByTestId("snap-trace-step").allTextContents()).join(" | ")}`);
-        const queueShot = await snapQueue.screenshot({ type: "png" }).catch(() => null);
-        if (queueShot) console.log(`E2E_IMAGE snap-queue ${user.id} data:image/png;base64,${queueShot.toString("base64")}`);
+        if (user.userView) {
+          // Regular users get the scanner and the queue, none of the dev view.
+          await expect(snapItems.first().getByTestId("snap-trace"), "no step list for regular users").toHaveCount(0);
+          await expect(page.getByTestId("snap-metrics"), "no per-step times for regular users").not.toContainText("Average per card");
+          await expect(page.getByTestId("scoring-tuner"), "no scorecard tuner for regular users").toHaveCount(0);
+          await expect(page.getByText("Debug: what the scanner saw"), "no debug panel for regular users").toHaveCount(0);
+          await expect(page.getByTestId("debug-overlay"), "no corner overlay for regular users").toHaveCount(0);
+          await expect(page.getByText(/text sharpness/), "no sharpness numbers for regular users").toHaveCount(0);
+          mark("no debug view: no step list, per-step times, tuner, debug panel, overlay or sharpness numbers");
+          const userShot = await page.locator("main").screenshot({ type: "png" }).catch(() => null);
+          if (userShot) console.log(`E2E_IMAGE user-view ${user.id} data:image/png;base64,${userShot.toString("base64")}`);
+        } else {
+          const trace = snapItems.first().getByTestId("snap-trace");
+          await trace.locator("summary").click();
+          await expect(trace.getByTestId("snap-trace-step").last(), "the trace ends with the decision").toContainText("Decision");
+          mark(`trace: ${(await trace.getByTestId("snap-trace-step").allTextContents()).join(" | ")}`);
+          const queueShot = await snapQueue.screenshot({ type: "png" }).catch(() => null);
+          if (queueShot) console.log(`E2E_IMAGE snap-queue ${user.id} data:image/png;base64,${queueShot.toString("base64")}`);
+        }
         // And says on the camera why it isn't snapping it again.
         const waitReason = page.getByTestId("scan-wait-reason");
         await expect(waitReason, "says why the card in view isn't snapped").toHaveAttribute("data-reason", "done");

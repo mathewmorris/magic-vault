@@ -198,9 +198,17 @@ type Props = {
   /** Called with a short notice when AI scanning can't run here. */
   onUnavailable: (notice: string) => void;
   timing?: Partial<ScannerTiming>;
-  /** Show the debug view. Defaults to the aiScanDebug flag. */
+  /** Show the debug view. Defaults to the aiScanDebug flag, unless the page asks for the regular view. */
   debug?: boolean;
 };
+
+/**
+ * `?view=user` on the scan page hides the debug view where the flag has it on
+ * (previews), to see the scanner as regular users do. It can only hide it.
+ */
+export function userViewRequested(search = typeof window === "undefined" ? "" : window.location.search): boolean {
+  return new URLSearchParams(search).get("view") === "user";
+}
 
 /** One live detection as the detector reported it, in frame pixels. */
 type RawDetection = { quad: Quad; source: Detection["source"]; score: number; fit?: number };
@@ -623,7 +631,7 @@ export default function AiScanner({
   scan,
   onUnavailable,
   timing: timingOverrides,
-  debug = isFeatureEnabled("aiScanDebug"),
+  debug = isFeatureEnabled("aiScanDebug") && !userViewRequested(),
 }: Props) {
   const timing = useMemo(() => ({ ...DEFAULT_TIMING, ...timingOverrides }), [timingOverrides]);
   const status = api.scan.status.useQuery(undefined, {

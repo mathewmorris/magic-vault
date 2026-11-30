@@ -12,7 +12,7 @@ import { MAX_SCAN_ATTEMPTS } from "~/utils/recognition/scanLoop";
 import { LOCK_VIBRATION_MS } from "~/utils/scan/lockSignal";
 import type { CardOcrResult } from "~/utils/recognition/ocr";
 import type { ScanCollection } from "~/utils/scan/useScanCollection";
-import AiScanner, { MAX_SOFT_LOOKS, type ScannerTiming } from "./AiScanner";
+import AiScanner, { MAX_SOFT_LOOKS, type ScannerTiming, userViewRequested } from "./AiScanner";
 import { KNOBS_KEY } from "./ScoringTuner";
 import { readScanLog } from "~/utils/recognition/scanLog";
 import { MAX_WAITING_SNAPS } from "~/utils/scan/snapQueue";
@@ -1332,5 +1332,14 @@ describe("snap mode", () => {
     expect((await screen.findByTestId<HTMLInputElement>("snap-mode-toggle")).disabled).toBe(true);
     await waitFor(() => expect(lockedName()).toBe("Lightning Bolt"));
     expect(screen.queryByTestId("snap-queue")).toBeNull();
+  });
+});
+
+describe("userViewRequested", () => {
+  test("only ?view=user asks for the regular view", () => {
+    expect(userViewRequested("?view=user")).toBe(true);
+    expect(userViewRequested("?collection=3&view=user")).toBe(true);
+    expect(userViewRequested("")).toBe(false);
+    expect(userViewRequested("?view=debug")).toBe(false);
   });
 });
