@@ -83,8 +83,54 @@ A fresh database has no cards. Load them from Scryfall:
 docker compose -f compose.homelab.yaml exec app npx prisma db seed
 ```
 
-The seed downloads Scryfall's whole default-cards file and holds it in memory,
-which may be too much for 4 GB. If it dies, stop there and say so on the PR.
+The seed streams Scryfall's default-cards file (about 500 MB) and inserts in
+batches of 1,000, so it fits in bananajuice's 4 GB. Expect 10 to 20 minutes.
+
+## AI scanner with the picture index
+
+The homelab build has the AI scanner on with the debug view (scorecard,
+tuning, step trace). `/scan?view=user` hides the debug view. This is where
+picture matching gets dialed in for free before it goes on Neon.
+
+### HTTPS, for the camera
+
+Browsers only open the camera on HTTPS (or localhost), so
+`http://magicvault.internal` can't scan. Tailscale gives bananajuice a real
+certificate on the tailnet:
+
+1. Tailscale admin console > DNS: MagicDNS and HTTPS Certificates on.
+2. On bananajuice: `sudo tailscale serve --bg --https=8443 http://127.0.0.1:3000`
+3. In `.env.homelab`, set `NEXTAUTH_URL=https://<bananajuice>.<tailnet>.ts.net:8443`
+   (the name `tailscale status` shows), then
+   `docker compose -f compose.homelab.yaml up -d` to restart the app.
+
+Port 8443 keeps it off anything already served on 443. Still tailnet only:
+`serve` is not `funnel`.
+
+### Build the index
+
+After the cards are loaded:
+
+```bash
+docker compose -f compose.homelab.yaml --profile index run --rm indexer
+```
+
+It downloads each card's picture from Scryfall (about 124,000, newest sets
+first), embeds it and writes it to `CardEmbedding`. It takes hours on
+bananajuice, so leave it running in `tmux` or overnight. It's safe to stop
+(Ctrl+C) and run again: it skips the cards it already did. Pass
+`--limit 20000` to do a slice at a time. The first run downloads the model
+(into the `magic-vault-models` volume) once.
+
+The full index is about 200 MB in Postgres. Check it:
+
+```bash
+docker compose -f compose.homelab.yaml exec db psql -U magic_vault -d magic_vault \
+  -c "SELECT count(*), pg_size_pretty(pg_total_relation_size('\"CardEmbedding\"')) FROM \"CardEmbedding\""
+```
+
+Then open `/scan`. The "No card pictures are indexed yet" note goes away and
+matches come from the picture as well as the text.
 
 ## Sign in
 
@@ -111,6 +157,8 @@ docker compose -f compose.homelab.yaml up -d --build
 - **Shared Postgres:** this compose file runs its own Postgres because the shared
   instance doesn't exist yet. When it does, point `DATABASE_URL` at it and drop
   the `db` service.
+- **Picture index updates:** new cards from a sync need the indexer run
+  again (it only does the missing ones). Not scheduled here yet.
 - **Card updates:** the Scryfall broker (`scryfall-data-broker/`) isn't scheduled
   here yet.
 - **Public v1:** swap Mailpit for a sending service and set `NEXTAUTH_URL` to the
