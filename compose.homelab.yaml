@@ -12,6 +12,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.homelab
+      args: # baked into the build, see Dockerfile.homelab
+        NEXT_PUBLIC_FEATURE_AI_SCAN: "true"
+        NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG: "true"
     image: magic-vault:homelab
     container_name: magic-vault
     restart: unless-stopped
@@ -42,6 +45,21 @@ services:
       timeout: 5s
       retries: 5
 
+  indexer: # card picture index for the AI scanner. Runs only when asked:
+    #   docker compose -f compose.homelab.yaml --profile index run --rm indexer
+    # Safe to stop and rerun; it picks up the cards it hasn't done yet.
+    image: magic-vault:homelab # built by the app service
+    pull_policy: never
+    profiles: ["index"]
+    env_file: .env.homelab
+    entrypoint: ["npm", "run", "embed:cards", "--", "--model-cache", "/models"]
+    command: ["--limit", "200000"]
+    volumes:
+      - magic-vault-models:/models
+    depends_on:
+      db:
+        condition: service_healthy
+
   mailpit: # catch-all inbox for sign-in links: http://mailpit.internal -> 127.0.0.1:8025
     image: axllent/mailpit:v1.20.0
     container_name: magic-vault-mailpit
@@ -53,3 +71,4 @@ services:
 
 volumes:
   magic-vault-pgdata:
+  magic-vault-models: # the indexer's model file, so reruns skip the download
