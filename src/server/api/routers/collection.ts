@@ -12,6 +12,7 @@ import {
 import { affiliateConfig } from "~/server/affiliate";
 import { verifyCollectionOwnership } from "~/server/api/util";
 import { importUpsertSql, matchImportRows, smallImage } from "~/server/collectionImport";
+import { artCrop, collectionCardSelect, collectionCardView, colorIdentity } from "~/server/collectionCardView";
 import {
   CONDITIONS,
   IMPORT_FORMAT_CHOICES,
@@ -30,10 +31,15 @@ import {
   toTextExport,
 } from "~/utils/import/export";
 import { buyLinks } from "~/utils/buyLinks";
+import { isoDay } from "~/utils/price";
+
+/** How many days of value history a collection's chart reads, about a year. */
+export const VALUE_HISTORY_DAYS = 366;
 import {
   cardFinishes,
   collectionValue,
   defaultFinish,
+  priceFor,
   type CollectionValue,
   type ValuedEntry,
 } from "~/utils/price";
@@ -54,6 +60,15 @@ const entryOrder = [
   { cardId: "asc" },
   { finish: "asc" },
 ] satisfies Prisma.CardsOnCollectionsOrderByWithRelationInput[];
+
+/** One tile on the collections list (see the summaries procedure). */
+export type CollectionSummary = CollectionValue & {
+  count: number;
+  distinct: number;
+  foils: number;
+  colors: string[];
+  cover: { art: string; name: string } | null;
+};
 
 function assertCardHasFinish(finishes: unknown, finish: string) {
   const known = cardFinishes(finishes);
@@ -142,6 +157,106 @@ export const collectionRouter = createTRPCRouter({
     }
 
     return values;
+  }),
+
+  // A collection's value on each day the nightly price snapshot ran (see
+  // scryfall-data-broker/price_history.py), oldest first. Today's value isn't
+  // in here until tonight's run; the page adds it from the live total.
+  valueHistory: protectedProcedure
+    .meta({ description: "One collection's daily value snapshots, for its value chart." })
+    .input(z.object({ collectionId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      await verifyCollectionOwnership(ctx.prisma, ctx.session.user.id, input.collectionId)
+      const rows = await ctx.prisma.collectionValueSnapshot.findMany({
+        where: { collectionId: input.collectionId },
+        select: { day: true, totalCents: true, unpriced: true, cardCount: true },
+        orderBy: { day: "desc" },
+        take: VALUE_HISTORY_DAYS,
+      })
+      return rows.reverse().map(({ day, totalCents, unpriced, cardCount }) => ({ day: isoDay(day), totalCents, unpriced, cardCount }))
+    }),
+
+  // What the collections list shows on each tile, keyed by collection id:
+  // card count, distinct cards, foils, value, colors and a cover image (the
+  // art of the priciest card). Collections with no cards are left out.
+  summaries: protectedProcedure.query(async ({ ctx }) => {
+    const entries = await ctx.prisma.cardsOnCollections.findMany({
+      where: {
+        collection: {
+          userId: ctx.session.user.id,
+          deletedAt: null,
+        },
+      },
+      select: {
+        collectionId: true,
+        cardId: true,
+        finish: true,
+        count: true,
+      },
+    })
+
+    const summaries: Record<string, CollectionSummary> = {};
+    if (entries.length === 0) {
+      return summaries;
+    }
+
+    const cards = await ctx.prisma.card.findMany({
+      where: {
+        id: { in: Array.from(new Set(entries.map(entry => entry.cardId))) },
+      },
+      select: {
+        id: true,
+        name: true,
+        image_uris: true,
+        card_faces: true,
+        color_identity: true,
+        price: { select: { prices: true } },
+      },
+    })
+    const cardsById = new Map(cards.map(card => [card.id, card]));
+
+    const byCollection = new Map<string, typeof entries>();
+    for (const entry of entries) {
+      // Same as the cards query: ids that don't match a card are skipped.
+      if (!cardsById.has(entry.cardId)) continue;
+      const list = byCollection.get(entry.collectionId) ?? [];
+      list.push(entry);
+      byCollection.set(entry.collectionId, list);
+    }
+
+    for (const [collectionId, list] of byCollection) {
+      const colors = new Set<string>();
+      const distinct = new Set<string>();
+      let count = 0;
+      let foils = 0;
+      let cover: { cents: number; art: string; name: string } | null = null;
+      for (const { cardId, finish, count: copies } of list) {
+        const card = cardsById.get(cardId)!;
+        count += copies;
+        if (finish !== "nonfoil") foils += copies;
+        distinct.add(cardId);
+        colorIdentity(card.color_identity).forEach((color) => colors.add(color));
+        const art = artCrop(card);
+        const cents = priceFor(card.price?.prices ?? null, finish) ?? -1;
+        if (art && (!cover || cents > cover.cents)) {
+          cover = { cents, art, name: card.name };
+        }
+      }
+      summaries[collectionId] = {
+        ...collectionValue(list.map(({ cardId, finish, count: copies }) => ({
+          prices: cardsById.get(cardId)!.price?.prices ?? null,
+          finish,
+          count: copies,
+        }))),
+        count,
+        distinct: distinct.size,
+        foils,
+        colors: ["W", "U", "B", "R", "G"].filter((color) => colors.has(color)),
+        cover: cover ? { art: cover.art, name: cover.name } : null,
+      };
+    }
+
+    return summaries;
   }),
 
   getDeletedCollections: protectedProcedure.query(async ({ ctx }) => {
@@ -251,15 +366,22 @@ export const collectionRouter = createTRPCRouter({
         where: {
           id: { in: entries.map(entry => entry.cardId) },
         },
-        include: { price: { select: { prices: true } } },
+        select: collectionCardSelect,
       })
-      // Prices live in CardPrice; hand them back on the card as before.
-      const cardsById = new Map(cards.map(({ price, ...card }) => [card.id, { ...card, prices: price?.prices ?? null }]));
       const affiliate = affiliateConfig();
+      // Only what the collection page shows goes back (see
+      // collectionCardView): the image URLs and buy links are worked out
+      // here so the page doesn't need image_uris, card_faces or purchase_uris.
+      const cardsById = new Map(cards.map((card) => [card.id, {
+        card: collectionCardView(card),
+        buyLinks: buyLinks(card, affiliate),
+      }]));
 
-      return entries.flatMap(({ cardId, finish, condition, language, count }) => {
-        const card = cardsById.get(cardId);
-        return card ? [{ card, finish, condition, language, count, buyLinks: buyLinks(card, affiliate) }] : [];
+      return entries.flatMap(({ cardId, finish, condition, language, count, createdAt }) => {
+        const found = cardsById.get(cardId);
+        return found
+          ? [{ card: found.card, finish, condition, language, count, addedAt: createdAt, buyLinks: found.buyLinks }]
+          : [];
       });
     }),
 

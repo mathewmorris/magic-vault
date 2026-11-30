@@ -64,6 +64,7 @@ model Card {
   // Scryfall's purchase_uris. Refreshed by the daily sync.
   purchase_uris    Json?   @db.JsonB
   price            CardPrice?
+  priceHistory     CardPriceHistory[]
   embeddings       CardEmbedding[]
 
   @@index([oracle_id])
@@ -84,6 +85,45 @@ model CardPrice {
   cardId    String   @id
   prices    Json?    @db.JsonB
   updatedAt DateTime @default(now())
+}
+
+// A card's USD prices on the days they changed, in whole cents, for the
+// price history chart. Written by the nightly sync's price snapshot
+// (scryfall-data-broker/price_history.py), only for cards that are in
+// someone's collection or deck, and only when a price differs from the
+// card's last row: the price on any day is the newest row on or before it.
+// That keeps the table small enough for the free database. History starts
+// the day the snapshot first ran.
+model CardPriceHistory {
+  card      Card     @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  cardId    String
+  day       DateTime @db.Date
+  usd       Int?
+  usdFoil   Int?
+  usdEtched Int?
+
+  @@id([cardId, day])
+}
+
+// Official rulings for one oracle card (every printing of a card shares
+// them), from Scryfall's "rulings" bulk file. rulings is a JSON array of
+// { source: "wotc" | "scryfall", published_at: "YYYY-MM-DD", comment },
+// oldest first. Kept by scryfall-data-broker/rulings_sync.py; a card with no
+// rulings has no row. Not a foreign key: oracle_id isn't unique on Card.
+model CardRuling {
+  oracle_id String   @id
+  rulings   Json     @db.JsonB
+  updatedAt DateTime @default(now())
+}
+
+// When a bulk sync last finished, by name ("rulings"). The card page only
+// trusts a missing CardRuling row to mean "no rulings" once the rulings sync
+// has run; before that it asks Scryfall.
+model SyncState {
+  name          String   @id
+  bulkUpdatedAt String?
+  itemCount     Int?
+  syncedAt      DateTime @default(now())
 }
 
 // Image embedding of one card face, for AI card recognition. Built by
@@ -118,6 +158,25 @@ model Collection {
     userId        String
     deletedAt       DateTime?
     cardEntries   CardsOnCollections[]
+    valueHistory  CollectionValueSnapshot[]
+}
+
+// What a collection was worth on one day, from the nightly price snapshot
+// (scryfall-data-broker/price_history.py): the same sum as the collection
+// page's "Total value" (price for each entry's finish times count), in whole
+// cents, for what was in the collection that day. One small row per
+// collection per day.
+model CollectionValueSnapshot {
+    collection    Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+    collectionId  String
+    day           DateTime   @db.Date
+    totalCents    Int
+    // Entries with no price for their finish (left out of totalCents).
+    unpriced      Int
+    // Copies counted, priced or not.
+    cardCount     Int
+
+    @@id([collectionId, day])
 }
 
 // One row per card in a collection, with how many copies are in it.
@@ -215,6 +274,7 @@ model User {
     collections   Collection[]
     decks         Deck[]
     achievements  UserAchievement[]
+    judgeCalls    JudgeCall[]
 }
 
 // Achievements a user has earned. The keys live in
@@ -234,4 +294,34 @@ model VerificationToken {
     expires    DateTime
 
     @@unique([identifier, token])
+}
+
+// A Judge Call: a problem report a signed-in user sent from the in-app
+// Judge Call button. Filed as a GitHub issue when a token is set
+// (src/server/judgeCall/github.ts), kept here either way so the reporter can
+// see when it's fixed.
+model JudgeCall {
+    id              String    @id @default(cuid())
+    userId          String
+    createdAt       DateTime  @default(now())
+    whatHappened    String
+    expected        String
+    pageUrl         String
+    userAgent       String?
+    viewport        String?
+    // JPEG data URL of the page, when the reporter left the screenshot on.
+    screenshot      String?
+    // Random key in the screenshot's link, so only the issue can show it.
+    screenshotKey   String?
+    issueNumber     Int?
+    issueUrl        String?
+    // "open" until the GitHub issue closes as done, then "fixed".
+    status          String    @default("open")
+    statusCheckedAt DateTime?
+    fixedAt         DateTime?
+    // When the reporter saw the "fixed" note.
+    fixedSeenAt     DateTime?
+    user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@index([userId, createdAt])
 }

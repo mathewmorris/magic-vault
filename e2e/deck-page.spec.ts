@@ -1,0 +1,204 @@
+import { test, expect, devices, type APIRequestContext, type Page } from "@playwright/test";
+import { brokenImagesInView, watchPage } from "./pageWatch";
+
+// The single deck page, in a real browser, as each preview test user, on
+// desktop and phone sizes. Needs the cards from e2e/collections/seed-cards.mjs
+// (Lightning Bolt, Opt, Shock). Each test makes its own deck through the API
+// and destroys it at the end, even when a step fails.
+//
+// E2E_SHOTS=<dir> saves screenshots there.
+
+const TEST_USERS = ["Nova", "Casey", "Dana", "Vic"];
+const SHOTS = process.env.E2E_SHOTS;
+
+test.skip(process.env.E2E_PREVIEW_LOGIN !== "on", "needs the preview test-user login");
+
+async function signIn(page: Page, name: string) {
+  await page.goto("/preview-login");
+  await page.getByRole("button", { name: new RegExp(name) }).click();
+  await page.waitForURL((url) => url.pathname === "/");
+  // Let the home page finish its own queries before moving on.
+  await page.waitForLoadState("networkidle");
+}
+
+async function shot(page: Page, name: string) {
+  if (!SHOTS) return;
+  await page.screenshot({ path: `${SHOTS}/${name}.png` });
+}
+
+async function expectAllLoaded(page: Page, problems: string[]) {
+  await page.waitForLoadState("networkidle");
+  expect(await brokenImagesInView(page)).toEqual([]);
+  expect(problems).toEqual([]);
+}
+
+const toasts = (page: Page) => page.getByRole("region", { name: "Notifications" });
+
+type TrpcResult<T> = { result: { data: { json: T } } };
+
+/** Calls a tRPC mutation as the signed-in user (the API uses superjson). */
+async function mutate<T>(request: APIRequestContext, path: string, input: unknown): Promise<T> {
+  const response = await request.post(`/api/trpc/${path}`, { data: { json: input } });
+  expect(response.ok(), `${path} answered ${response.status()}`).toBe(true);
+  const body = (await response.json()) as TrpcResult<T>;
+  return body.result.data.json;
+}
+
+async function deckExists(request: APIRequestContext, id: string) {
+  const input = encodeURIComponent(JSON.stringify({ json: { id } }));
+  const response = await request.get(`/api/trpc/deck.getById?input=${input}`);
+  return response.ok();
+}
+
+async function addFromPanel(page: Page, name: string, board: string) {
+  const adder = page.getByRole("complementary", { name: "Add cards" });
+  await adder.getByRole("group", { name: "Add to" }).getByRole("button", { name: board, exact: true }).click();
+  await adder.getByLabel("Card name").fill(name);
+  await adder
+    .getByRole("button", { name: new RegExp(`^Add ${name} \\(.*\\) to ${board}$`) })
+    .first()
+    .click();
+}
+
+/** Make a deck, fill it, edit it, then delete, recover and destroy it. */
+async function fullRound(page: Page, label: string, problems: string[]) {
+  const deck = await mutate<{ id: string }>(page.request, "deck.create", {
+    name: `E2E ${label}`,
+    format: "standard",
+  });
+
+  try {
+    await page.goto(`/deck/${deck.id}`);
+    await expect(page.getByRole("heading", { name: `E2E ${label}` })).toBeVisible();
+
+    // A new deck says how to fill it.
+    const empty = page.getByRole("region", { name: "Fill this deck" });
+    await expect(empty.getByRole("button", { name: "Import a deck list" })).toBeVisible();
+    await shot(page, `${label}-empty`);
+    await empty.getByRole("button", { name: "Add cards" }).click();
+
+    // Add from the pinned panel to the main deck and the sideboard.
+    const adder = page.getByRole("complementary", { name: "Add cards" });
+    await expect(adder).toBeVisible();
+    await addFromPanel(page, "Lightning Bolt", "Main deck");
+    await expect(page.getByLabel("Lightning Bolt (Main deck) count")).toHaveText("1");
+    await adder.getByRole("button", { name: /^Add Lightning Bolt \(/ }).first().click();
+    await expect(page.getByLabel("Lightning Bolt (Main deck) count")).toHaveText("2");
+    await expect(adder.getByText("In deck 2").first()).toBeVisible();
+    await addFromPanel(page, "Opt", "Sideboard");
+    await expect(page.getByLabel("Opt (Sideboard) count")).toHaveText("1");
+
+    // A mis-tap comes back off with Undo.
+    await addFromPanel(page, "Shock", "Main deck");
+    await expect(page.getByLabel("Shock (Main deck) count")).toHaveText("1");
+    await adder.getByRole("button", { name: "Undo adding Shock" }).click();
+    await expect(page.getByLabel("Shock (Main deck) count")).toHaveCount(0);
+    await shot(page, `${label}-add-panel`);
+    await adder.getByRole("button", { name: "Close add cards" }).click();
+    await expect(adder).toHaveCount(0);
+
+    // The header sums it up.
+    const header = page.locator("header").filter({ hasText: "Your decks" });
+    await expect(header.getByText("2 cards + 1 on the side")).toBeVisible();
+    await expect(header.getByRole("button", { name: /problems?$/ })).toBeVisible();
+
+    // Count edits show straight away and stick after a reload.
+    await page.getByRole("button", { name: "Add one Lightning Bolt (Main deck)" }).click();
+    await expect(page.getByLabel("Lightning Bolt (Main deck) count")).toHaveText("3");
+    await page.getByRole("button", { name: "Remove one Lightning Bolt (Main deck)" }).click();
+    await expect(page.getByLabel("Lightning Bolt (Main deck) count")).toHaveText("2");
+    await page.waitForLoadState("networkidle");
+    await page.reload();
+    await expect(page.getByLabel("Lightning Bolt (Main deck) count")).toHaveText("2");
+
+    // Move every copy to the sideboard.
+    await page.getByLabel("Move Lightning Bolt (Main deck)").selectOption({ label: "Sideboard" });
+    await expect(page.getByLabel("Lightning Bolt (Sideboard) count")).toHaveText("2");
+    await expect(page.getByLabel("Lightning Bolt (Main deck) count")).toHaveCount(0);
+
+    // Search, then both views.
+    await page.getByLabel("Search this deck").fill("bolt");
+    await expect(page.getByText("Showing 1 of 2")).toBeVisible();
+    await page.getByLabel("Search this deck").fill("");
+    await page.getByRole("button", { name: "List", exact: true }).click();
+    await expect(page.getByRole("button", { name: "List", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByLabel("Opt (Sideboard) count")).toHaveText("1");
+    await shot(page, `${label}-list`);
+    await page.getByRole("button", { name: "Art", exact: true }).click();
+    await expect(page.getByText(/^Art: .*, © Wizards of the Coast$/).first()).toBeVisible();
+    await shot(page, `${label}-art`);
+
+    // Notes.
+    await page.getByRole("button", { name: "Add notes" }).click();
+    await page.getByLabel("Deck notes").fill("Burn them out.");
+    await page.getByRole("button", { name: "Save notes" }).click();
+    const notes = page.getByRole("region", { name: "Notes" });
+    await expect(notes.getByText("Burn them out.")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await page.reload();
+    await expect(page.getByRole("region", { name: "Notes" }).getByText("Burn them out.")).toBeVisible();
+
+    await expectAllLoaded(page, problems);
+
+    // Delete from the menu, then recover from the banner.
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Delete deck" }).click();
+    await page.waitForURL((url) => url.pathname === "/decks");
+    await expect(toasts(page).getByText(/You can recover it from Deleted decks\./)).toBeVisible();
+
+    await page.goto(`/deck/${deck.id}`);
+    await expect(page.getByText("This deck is deleted. Recover it to make changes.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add cards", exact: true })).toHaveCount(0);
+    await shot(page, `${label}-deleted`);
+    await page.getByRole("button", { name: "Recover" }).click();
+    await expect(toasts(page).getByText(/Recovered "E2E /)).toBeVisible();
+    await expect(page.getByText("This deck is deleted. Recover it to make changes.")).toHaveCount(0);
+    await expect(page.getByLabel("Lightning Bolt (Sideboard) count")).toHaveText("2");
+
+    // Delete again, then for good.
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Delete deck" }).click();
+    await page.waitForURL((url) => url.pathname === "/decks");
+    await page.goto(`/deck/${deck.id}`);
+    await page.getByRole("button", { name: "Delete permanently" }).click();
+    await page.waitForURL((url) => url.pathname === "/decks");
+    await expect(toasts(page).getByText(/Permanently deleted "E2E /)).toBeVisible();
+    expect(await deckExists(page.request, deck.id)).toBe(false);
+
+    await expectAllLoaded(page, problems);
+  } finally {
+    // Leaves nothing behind, even when a step above failed.
+    if (await deckExists(page.request, deck.id)) {
+      await mutate(page.request, "deck.softDelete", { deckId: deck.id });
+      await mutate(page.request, "deck.destroy", { deckId: deck.id });
+    }
+  }
+}
+
+test.describe("desktop", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  for (const user of TEST_USERS) {
+    test(`${user} can build, edit, delete, recover and destroy a deck`, async ({ page }) => {
+      const problems = watchPage(page);
+      await signIn(page, user);
+      await fullRound(page, `${user}-desktop-deck`, problems);
+    });
+  }
+});
+
+// Pixel 7 sizes and touch, minus its browser pick, which can't change inside a describe.
+const pixel7 = { ...devices["Pixel 7"] } as Partial<(typeof devices)[string]>;
+delete pixel7.defaultBrowserType;
+
+test.describe("phone", () => {
+  test.use(pixel7);
+
+  for (const user of TEST_USERS) {
+    test(`${user} can build, edit, delete, recover and destroy a deck`, async ({ page }) => {
+      const problems = watchPage(page);
+      await signIn(page, user);
+      await fullRound(page, `${user}-phone-deck`, problems);
+    });
+  }
+});

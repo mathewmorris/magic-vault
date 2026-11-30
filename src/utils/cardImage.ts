@@ -28,3 +28,26 @@ export function normalImageUrl(card: CardImageSource): string | null {
   const faces = card.card_faces as { image_uris?: ImageUris }[] | null | undefined;
   return faces?.[0]?.image_uris?.normal ?? null;
 }
+
+/**
+ * Large card image URL (672 x 936 JPG), with the same front-face fallback as
+ * smallImageUrl. Falls back to the normal image for older rows that only
+ * kept some sizes. Only cards.scryfall.io URLs come back, since the link
+ * preview image fetches it on the server.
+ */
+export function largeImageUrl(card: CardImageSource): string | null {
+  const images = card.image_uris as ImageUris;
+  const faces = card.card_faces as { image_uris?: ImageUris }[] | null | undefined;
+  const front = Array.isArray(faces) ? faces[0]?.image_uris : undefined;
+  const url = images?.large ?? front?.large ?? images?.normal ?? front?.normal ?? null;
+  return url && isScryfallImage(url) ? url : null;
+}
+
+function isScryfallImage(url: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === "https:" && hostname === "cards.scryfall.io";
+  } catch {
+    return false;
+  }
+}

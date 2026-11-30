@@ -6,6 +6,11 @@ import { type Card, type CardsOnCollections, type Collection } from "@prisma/cli
 import { buildCard } from "../../testing/cardFixture";
 import { buyLinks } from "~/utils/buyLinks";
 import { toCardEntries } from "./collection";
+import { collectionCardSelect, collectionCardView } from "~/server/collectionCardView";
+
+// What the cards procedure hands back for a card: only what the page shows.
+const shown = (card: Card, prices: unknown = null) =>
+    collectionCardView({ ...card, price: prices === null ? null : { prices } } as Parameters<typeof collectionCardView>[0]);
 
 // Buy links are checked against the switch being off, whatever the local .env says.
 jest.mock("../../affiliate", () => ({ affiliateConfig: () => ({ enabled: false }) }));
@@ -78,11 +83,42 @@ describe("collection card procedures", () => {
 
             const [entry] = await authedCaller().collection.cards({ collectionId });
 
-            expect(entry?.card).toStrictEqual({ ...lotus, prices: { usd: "10.00" } });
+            expect(entry?.card).toStrictEqual(shown(lotus, { usd: "10.00" }));
             expect(entry?.card).not.toHaveProperty("price");
             expect(prismaMock.card.findMany).toHaveBeenCalledWith({
                 where: { id: { in: ["lotus"] } },
-                include: { price: { select: { prices: true } } },
+                select: collectionCardSelect,
+            });
+        });
+
+        test("sends only what the page shows, with the small image picked out", async () => {
+            const card = buildCard({
+                id: "dfc",
+                image_uris: null,
+                card_faces: [{ image_uris: { small: "https://cards.scryfall.io/small/front/d/f/dfc.jpg" } }],
+                legalities: { commander: "legal" },
+                oracle_text: "Long rules text",
+            });
+            prismaMock.cardsOnCollections.findMany.mockResolvedValue([buildEntry({ cardId: "dfc" })]);
+            prismaMock.card.findMany.mockResolvedValue([{ ...card, price: null }] as Card[]);
+
+            const [entry] = await authedCaller().collection.cards({ collectionId });
+
+            expect(entry?.card).toStrictEqual({
+                id: "dfc",
+                name: card.name,
+                finishes: card.finishes,
+                image: "https://cards.scryfall.io/small/front/d/f/dfc.jpg",
+                art: null,
+                prices: null,
+                manaCost: null,
+                typeLine: null,
+                colors: [],
+                set: null,
+                setName: null,
+                collectorNumber: null,
+                rarity: null,
+                artist: null,
             });
         });
 
@@ -103,9 +139,9 @@ describe("collection card procedures", () => {
             await expect(
                 authedCaller().collection.cards({ collectionId })
             ).resolves.toStrictEqual([
-                { card: { ...mox, prices: null }, finish: "nonfoil", condition: "NM", language: "en", count: 2, buyLinks: buyLinks(mox) },
-                { card: { ...lotus, prices: null }, finish: "nonfoil", condition: "LP", language: "ja", count: 1, buyLinks: buyLinks(lotus) },
-                { card: { ...mox, prices: null }, finish: "foil", condition: "NM", language: "en", count: 1, buyLinks: buyLinks(mox) },
+                { card: shown(mox), finish: "nonfoil", condition: "NM", language: "en", count: 2, addedAt: dateNow, buyLinks: buyLinks(mox) },
+                { card: shown(lotus), finish: "nonfoil", condition: "LP", language: "ja", count: 1, addedAt: dateNow, buyLinks: buyLinks(lotus) },
+                { card: shown(mox), finish: "foil", condition: "NM", language: "en", count: 1, addedAt: dateNow, buyLinks: buyLinks(mox) },
             ]);
         });
 
@@ -131,7 +167,7 @@ describe("collection card procedures", () => {
 
             await expect(
                 authedCaller().collection.cards({ collectionId })
-            ).resolves.toStrictEqual([{ card: { ...lotus, prices: null }, finish: "nonfoil", condition: "NM", language: "en", count: 1, buyLinks: buyLinks(lotus) }]);
+            ).resolves.toStrictEqual([{ card: shown(lotus), finish: "nonfoil", condition: "NM", language: "en", count: 1, addedAt: dateNow, buyLinks: buyLinks(lotus) }]);
         });
 
         test("throws FORBIDDEN for someone else's collection", async () => {
@@ -376,6 +412,72 @@ describe("collection card procedures", () => {
             prismaMock.cardsOnCollections.findMany.mockResolvedValue([]);
 
             await expect(authedCaller().collection.values()).resolves.toStrictEqual({});
+            expect(prismaMock.card.findMany).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("summaries", () => {
+        test("counts cards, foils and colors, and uses the priciest card's art as the cover", async () => {
+            prismaMock.cardsOnCollections.findMany.mockResolvedValue([
+                buildEntry({ collectionId: "a", cardId: "bolt", count: 3 }),
+                buildEntry({ collectionId: "a", cardId: "bolt", finish: "foil", count: 1 }),
+                buildEntry({ collectionId: "a", cardId: "growth", count: 2 }),
+                buildEntry({ collectionId: "a", cardId: "gone", count: 5 }),
+                buildEntry({ collectionId: "b", cardId: "ring", count: 1 }),
+            ]);
+            prismaMock.card.findMany.mockResolvedValue([
+                {
+                    id: "bolt",
+                    name: "Lightning Bolt",
+                    image_uris: { art_crop: "https://cards.scryfall.io/art_crop/bolt.jpg" },
+                    card_faces: null,
+                    color_identity: ["R"],
+                    price: { prices: { usd: "1.00", usd_foil: "5.00" } },
+                },
+                {
+                    id: "growth",
+                    name: "Giant Growth",
+                    image_uris: { art_crop: "https://cards.scryfall.io/art_crop/growth.jpg" },
+                    card_faces: null,
+                    color_identity: ["G"],
+                    price: { prices: { usd: "0.25" } },
+                },
+                {
+                    id: "ring",
+                    name: "Sol Ring",
+                    image_uris: null,
+                    card_faces: null,
+                    color_identity: [],
+                    price: null,
+                },
+            ] as unknown as Card[]);
+
+            await expect(authedCaller().collection.summaries()).resolves.toStrictEqual({
+                a: {
+                    totalCents: 850,
+                    unpriced: 0,
+                    count: 6,
+                    distinct: 2,
+                    foils: 1,
+                    colors: ["R", "G"],
+                    cover: { art: "https://cards.scryfall.io/art_crop/bolt.jpg", name: "Lightning Bolt" },
+                },
+                b: {
+                    totalCents: 0,
+                    unpriced: 1,
+                    count: 1,
+                    distinct: 1,
+                    foils: 0,
+                    colors: [],
+                    cover: null,
+                },
+            });
+        });
+
+        test("skips the card lookup when there are no entries", async () => {
+            prismaMock.cardsOnCollections.findMany.mockResolvedValue([]);
+
+            await expect(authedCaller().collection.summaries()).resolves.toStrictEqual({});
             expect(prismaMock.card.findMany).not.toHaveBeenCalled();
         });
     });

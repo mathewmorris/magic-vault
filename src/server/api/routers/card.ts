@@ -12,12 +12,19 @@ import {
     isScryfallFallbackEnabled,
     isScryfallId,
     scryfall,
+    type RulingsOutcome,
     type ScryfallRuling,
 } from "~/server/scryfall/client";
+import { rulingOracleIds, rulingsFromDb } from "~/server/rulings/cardRulings";
+import { ownedProcedures } from "~/server/api/routers/card/owned";
 import { buyLinks } from "~/utils/buyLinks";
+import { isoDay, type PriceHistoryRow } from "~/utils/price";
 
 /** How many other printings the card page lists. */
 export const PRINTINGS_LIMIT = 60;
+
+/** How far back the card page's price chart goes, in stored price changes. */
+export const PRICE_HISTORY_LIMIT = 400;
 
 /** The columns the card page's printings list reads. */
 export const printingSelect = {
@@ -30,6 +37,8 @@ export const printingSelect = {
     released_at: true,
     image_uris: true,
     card_faces: true,
+    finishes: true,
+    price: { select: { prices: true } },
 } as const;
 import { parseQuery } from "~/utils/search/parseQuery";
 import {
@@ -40,11 +49,15 @@ import {
 } from "~/utils/search/searchOptions";
 
 export const cardRouter = createTRPCRouter({
+    ...ownedProcedures,
     byId: publicProcedure
         .meta({ description: "One card with its other printings, for the card page." })
         .input(z.object({ id: z.string().min(1) }))
         .query(async ({ ctx, input }) => {
-            const card = await ctx.prisma.card.findUnique({ where: { id: input.id } });
+            const card = await ctx.prisma.card.findUnique({
+                where: { id: input.id },
+                include: { price: { select: { prices: true } } },
+            });
             if (!card) {
                 throw new TRPCError({ code: "NOT_FOUND", message: "Card not found" });
             }
@@ -60,30 +73,58 @@ export const cardRouter = createTRPCRouter({
                 })
                 : [];
 
+            // Newest first; only cards someone owns have any (see
+            // scryfall-data-broker/price_history.py).
+            const history = await ctx.prisma.cardPriceHistory.findMany({
+                where: { cardId: card.id },
+                select: { day: true, usd: true, usdFoil: true, usdEtched: true },
+                orderBy: { day: "desc" },
+                take: PRICE_HISTORY_LIMIT,
+            });
+            const priceHistory: PriceHistoryRow[] = history
+                .reverse()
+                .map((row) => ({ ...row, day: isoDay(row.day) }));
+
             return {
                 ...card,
+                priceHistory,
                 printings: found.slice(0, PRINTINGS_LIMIT),
                 hasMorePrintings: found.length > PRINTINGS_LIMIT,
                 buyLinks: buyLinks(card, affiliateConfig()),
             };
         }),
     rulings: publicProcedure
-        .meta({ description: "A card's rulings, fetched from Scryfall when asked for." })
+        .meta({ description: "A card's rulings: from the synced CardRuling table, or Scryfall before the first sync." })
         .input(z.object({ id: z.string().max(64) }))
-        .query(async ({ input }): Promise<ScryfallRuling[]> => {
+        .query(async ({ ctx, input }): Promise<ScryfallRuling[]> => {
+            const card = await ctx.prisma.card.findUnique({
+                where: { id: input.id },
+                select: { oracle_id: true, card_faces: true },
+            });
+            if (card) {
+                const stored = await rulingsFromDb(ctx.prisma, rulingOracleIds(card));
+                if (stored) return stored;
+            }
+
             if (!isScryfallId(input.id) || !isScryfallFallbackEnabled()) return [];
 
+            let outcome: RulingsOutcome;
             try {
-                const outcome = await scryfall.getRulings(input.id);
-                if (outcome.status === "ok") return outcome.rulings;
-                if (outcome.status === "error") {
-                    console.warn("Scryfall rulings fetch failed:", outcome.message);
-                }
+                outcome = await scryfall.getRulings(input.id);
             } catch (err) {
                 console.error("Scryfall rulings fetch failed", err);
+                outcome = { status: "error", message: "request failed" };
             }
-            // Rulings are extra; the card page still works without them.
-            return [];
+            if (outcome.status === "ok") return outcome.rulings;
+            if (outcome.status === "skipped") return [];
+            if (outcome.status === "error") {
+                console.warn("Scryfall rulings fetch failed:", outcome.message);
+            }
+            // Not "no rulings": the page says it couldn't load them and offers a retry.
+            throw new TRPCError({
+                code: outcome.status === "rate_limited" ? "TOO_MANY_REQUESTS" : "INTERNAL_SERVER_ERROR",
+                message: "Couldn't load rulings right now",
+            });
         }),
     findMany: publicProcedure.input(z.object({ cardIds: z.string().array() })).query(async ({ ctx, input }) => {
         const cards = await ctx.prisma.card.findMany({

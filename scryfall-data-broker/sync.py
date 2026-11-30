@@ -7,6 +7,16 @@
 #   python sync.py download <download_uri> --out default_cards.json
 #   python sync.py apply default_cards.json --state-dir state --dry-run
 #
+# Rulings (rulings_sync.py) use the same check and download steps:
+#
+#   python sync.py check --bulk-type rulings --state-dir state/rulings
+#   python sync.py apply-rulings rulings.json --state-dir state/rulings
+#
+# After both, the daily price snapshot for the history charts
+# (price_history.py):
+#
+#   python sync.py snapshot-prices
+#
 # Instead of loading two ~460 MB bulk files and running DeepDiff on them,
 # "apply" streams the new file one card at a time and compares a hash of the
 # columns we store against the hashes saved by the last run (state/hashes.json,
@@ -35,6 +45,8 @@ from urllib.parse import urlsplit
 
 import apply_diff
 import db_updater
+import price_history
+import rulings_sync
 from apply_diff import INSERT, PRICE_FIELD, UPDATE, Operation
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -428,7 +440,7 @@ def write_github_output(values):
 ###################################################
 
 def cmd_check(args):
-    entry = fetch_bulk_entry()
+    entry = fetch_bulk_entry(getattr(args, 'bulk_type', None) or BULK_TYPE)
     updated_at = entry.get('updated_at', '')
     uri = check_download_uri(entry['download_uri'])
     last = load_state(args.state_dir).get('updated_at')
@@ -517,6 +529,68 @@ def cmd_apply(args, cards=None, connect=None):
     return 0
 
 
+def cmd_apply_rulings(args, entries=None, connect=None):
+    """Sync the rulings bulk file into CardRuling (see rulings_sync.py)."""
+    previous = {} if args.full else load_hashes(args.state_dir)
+    if not previous:
+        logger.info('No saved rulings hashes, sending every card\'s rulings')
+    grouped, skipped = rulings_sync.group_rulings(
+        entries if entries is not None else iter_cards(args.rulings))
+    plan = rulings_sync.RulingsPlan(grouped, previous)
+
+    if args.dry_run:
+        for oracle_id in plan.changed[:20]:
+            print(f'RULINGS {oracle_id} ({len(grouped[oracle_id])})')
+        text = rulings_sync.summary(grouped, skipped, plan)
+        print(f'Dry run, nothing written. {text}')
+        return 0
+
+    url = os.environ.get('DATABASE_URL')
+    if not url:
+        sys.exit('DATABASE_URL is not set.')
+    conn = (connect or connect_with_retry)(url)
+    try:
+        deleted = rulings_sync.write_rulings(
+            conn, grouped, plan, args.updated_at, args.batch_size,
+            **({'min_oracle_ids': args.min_cards}
+               if args.min_cards is not None else {}))
+    finally:
+        conn.close()
+
+    os.makedirs(args.state_dir, exist_ok=True)
+    write_json_atomic(os.path.join(args.state_dir, HASHES_FILE), plan.hashes)
+    write_json_atomic(os.path.join(args.state_dir, STATE_FILE), {
+        'updated_at': args.updated_at,
+        'card_count': len(grouped),
+        'synced_at': datetime.now(timezone.utc).isoformat(),
+    })
+    text = rulings_sync.summary(grouped, skipped, plan, deleted)
+    logger.info('Done. %s', text)
+    print(text)
+    return 0
+
+
+def cmd_snapshot_prices(args, connect=None):
+    """Save today's collection values and card price changes
+    (see price_history.py)."""
+    url = os.environ.get('DATABASE_URL')
+    if not url:
+        sys.exit('DATABASE_URL is not set.')
+    day = price_history.parse_day(args.day)
+    conn = (connect or connect_with_retry)(url)
+    try:
+        collections, cards = price_history.snapshot(conn, day, args.dry_run)
+    finally:
+        conn.close()
+    text = (f'Price snapshot for {day.isoformat()}: {collections} '
+            f'collection values, {cards} card price changes.')
+    if args.dry_run:
+        text = f'Dry run, nothing written. {text}'
+    logger.info('Done. %s', text)
+    print(text)
+    return 0
+
+
 def parse_args(argv):
     parser = argparse.ArgumentParser(
         description='Sync Scryfall bulk data into the Card table.')
@@ -526,6 +600,8 @@ def parse_args(argv):
     check.add_argument('--state-dir', default='state')
     check.add_argument('--force', action='store_true',
                        help='report changed even if updated_at matches')
+    check.add_argument('--bulk-type', default=BULK_TYPE,
+                       help='Scryfall bulk type (default_cards, rulings)')
 
     dl = sub.add_parser('download', help='download a bulk file')
     dl.add_argument('uri')
@@ -545,6 +621,30 @@ def parse_args(argv):
                             'except ones a collection uses')
     apply.add_argument('--batch-size', type=int, default=500)
 
+    rulings = sub.add_parser('apply-rulings',
+                             help='sync the rulings bulk file into CardRuling')
+    rulings.add_argument('rulings', help='Scryfall rulings bulk file')
+    rulings.add_argument('--state-dir', default='state/rulings')
+    rulings.add_argument('--updated-at', default=None,
+                         help="bulk entry's updated_at, saved for the next "
+                              'check')
+    rulings.add_argument('--dry-run', action='store_true',
+                         help='print what would change, touch nothing')
+    rulings.add_argument('--full', action='store_true',
+                         help='ignore saved hashes and send every card')
+    rulings.add_argument('--batch-size', type=int, default=500)
+    rulings.add_argument('--min-cards', type=int, default=None,
+                         help='refuse files covering fewer oracle cards '
+                              f'(default {rulings_sync.MIN_ORACLE_IDS})')
+
+    snap = sub.add_parser('snapshot-prices',
+                          help="save today's collection values and card "
+                               'price changes for the history charts')
+    snap.add_argument('--day', default=None,
+                      help='YYYY-MM-DD to file it under (default: today, UTC)')
+    snap.add_argument('--dry-run', action='store_true',
+                      help='work it out, then roll back')
+
     args = parser.parse_args(argv)
     if getattr(args, 'batch_size', 1) < 1:
         parser.error('--batch-size must be at least 1')
@@ -556,7 +656,9 @@ def main(argv=None):
                               disable_existing_loggers=False)
     args = parse_args(argv)
     return {'check': cmd_check, 'download': cmd_download,
-            'apply': cmd_apply}[args.command](args)
+            'apply': cmd_apply,
+            'apply-rulings': cmd_apply_rulings,
+            'snapshot-prices': cmd_snapshot_prices}[args.command](args)
 
 
 if __name__ == '__main__':

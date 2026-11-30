@@ -1,124 +1,415 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
-import Button from "~/components/Button";
+import { useMemo, useState } from "react";
+import { chip, iconButton, selectInput, textInput } from "~/components/collection/ui";
+import { mutedText } from "~/components/home/styles";
+import ManaSymbols from "~/components/ManaSymbols";
 import { type RouterOutputs } from "~/utils/api";
-import { CARD_TYPE_GROUPS, CARD_TYPE_GROUP_LABELS, cardTypeGroup } from "~/utils/deck/cardType";
+import { CARD_TYPE_GROUP_LABELS } from "~/utils/deck/cardType";
 import { type DeckBoard } from "~/utils/deck/checkDeck";
+import {
+  boardLabel,
+  boardsFor,
+  DECK_SORT_LABELS,
+  DECK_SORTS,
+  deckCardView,
+  groupByType,
+  isDeckSort,
+  matchesQuery,
+  sortDeckEntries,
+  type DeckCardView,
+  type DeckSort,
+} from "~/utils/deck/deckCardView";
 import { type OwnershipEntry } from "~/utils/deck/ownership";
+import { formatUsd } from "~/utils/price";
+import { useStoredState } from "~/utils/useStoredState";
 
 export type DeckCardEntry = RouterOutputs["deck"]["getById"]["cards"][number];
 
-const BOARDS: { board: DeckBoard; label: string }[] = [
-  { board: "commander", label: "Commander" },
-  { board: "main", label: "Main deck" },
-  { board: "side", label: "Sideboard" },
-];
+export type DeckView = "art" | "list";
+const isDeckView = (value: unknown): value is DeckView => value === "art" || value === "list";
+const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
 
-type DeckCardListProps = {
+const BOARD_ORDER: DeckBoard[] = ["commander", "main", "side"];
+
+type Handlers = {
+  disabled?: boolean;
+  onIncrement: (cardId: string, board: DeckBoard) => void;
+  onDecrement: (cardId: string, board: DeckBoard) => void;
+  /** Moves every copy of the card from one board to another. */
+  onMove: (cardId: string, from: DeckBoard, to: DeckBoard) => void;
+};
+
+type DeckCardListProps = Handlers & {
   cards: DeckCardEntry[];
+  /** The deck's format, which decides the board names and whether there's a commander board. */
+  format: string;
   /** Ownership by card id; a card missing here just shows no ownership yet. */
   ownership: Map<string, OwnershipEntry>;
   editable?: boolean;
-  onIncrement: (cardId: string, board: DeckBoard) => void;
-  onDecrement: (cardId: string, board: DeckBoard) => void;
 };
 
-function total(cards: DeckCardEntry[]) {
-  return cards.reduce((sum, entry) => sum + entry.count, 0);
+type Row = { view: DeckCardView; count: number; board: DeckBoard };
+
+type RowProps = {
+  row: Row;
+  /** Card name plus board, so the same card on two boards gets its own controls. */
+  label: string;
+  owned: OwnershipEntry | undefined;
+  editable: boolean;
+  moveTargets: DeckBoard[];
+  format: string;
+  handlers: Handlers;
+};
+
+function total(rows: Row[]) {
+  return rows.reduce((sum, row) => sum + row.count, 0);
 }
 
-function OwnedBadge({ entry }: { entry: OwnershipEntry | undefined }) {
+/** Owned copies against this row's count, so sideboard rows read the same way. */
+function OwnedBadge({ entry, count }: { entry: OwnershipEntry | undefined; count: number }) {
   if (!entry) return null;
-  const covered = Math.min(entry.owned, entry.needed);
-
+  const covered = Math.min(entry.owned, count);
   return (
     <span
-      className={`text-sm ${entry.missing === 0 ? "text-green-400" : "text-amber-400"}`}
+      className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${
+        covered === count
+          ? "bg-green-50 text-green-700 dark:bg-green-950/50 dark:text-green-400"
+          : "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400"
+      }`}
       title={`You own ${entry.owned} in your collections, in any printing`}
     >
-      own {covered} of {entry.needed}
+      own {covered} of {count}
     </span>
   );
 }
 
-export default function DeckCardList({
-  cards,
-  ownership,
-  editable = true,
-  onIncrement,
-  onDecrement,
-}: DeckCardListProps) {
-  if (cards.length === 0) {
-    return <p>No cards in this deck yet. Search below to add some.</p>;
-  }
+function Price({ row, label }: { row: Row; label: string }) {
+  const { priceCents } = row.view;
+  return (
+    <span className="shrink-0 text-sm font-semibold tabular-nums" aria-label={`${label} price`}>
+      {priceCents === null ? (
+        <span className={`font-normal ${mutedText}`}>no price</span>
+      ) : row.count > 1 ? (
+        <>
+          {formatUsd(priceCents)}
+          <span className={`font-normal ${mutedText}`}> each</span>
+        </>
+      ) : (
+        formatUsd(priceCents)
+      )}
+    </span>
+  );
+}
+
+function Controls({ row, label, moveTargets, format, handlers }: Omit<RowProps, "owned" | "editable">) {
+  const { view, count, board } = row;
+  const { disabled, onDecrement, onIncrement, onMove } = handlers;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          className={iconButton}
+          aria-label={`Remove one ${label}`}
+          disabled={disabled}
+          onClick={() => onDecrement(view.id, board)}
+        >
+          -
+        </button>
+        <span className="min-w-[2ch] text-center font-semibold tabular-nums" aria-label={`${label} count`}>
+          {count}
+        </span>
+        <button
+          type="button"
+          className={iconButton}
+          aria-label={`Add one ${label}`}
+          disabled={disabled}
+          onClick={() => onIncrement(view.id, board)}
+        >
+          +
+        </button>
+      </div>
+      {moveTargets.length > 0 && (
+        <select
+          aria-label={`Move ${label}`}
+          className={`${selectInput} py-1 text-xs`}
+          value=""
+          disabled={disabled}
+          onChange={(e) => {
+            const to = moveTargets.find((target) => target === e.target.value);
+            if (to) onMove(view.id, board, to);
+          }}
+        >
+          <option value="" disabled>
+            Move to
+          </option>
+          {moveTargets.map((target) => (
+            <option key={target} value={target}>
+              {boardLabel(target, format)}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  );
+}
+
+/** Art on top, a solid band with everything else under it. Never text over the art. */
+function ArtTile({ row, label, owned, editable, moveTargets, format, handlers }: RowProps) {
+  const { view, count } = row;
+  return (
+    <li className="flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm transition hover:shadow-md dark:border-gray-800 dark:bg-gray-950 dark:hover:border-purple-700">
+      <Link
+        href={`/card/${view.id}`}
+        className="group relative block aspect-[4/3] overflow-hidden bg-gradient-to-br from-purple-100 to-pink-100 dark:from-purple-950 dark:to-gray-900"
+        aria-label={view.name}
+      >
+        {view.art ? (
+          <Image
+            src={view.art}
+            alt=""
+            fill
+            sizes="(min-width: 1280px) 20vw, (min-width: 768px) 30vw, 50vw"
+            className="object-cover transition duration-300 group-hover:scale-105"
+            // Straight from Scryfall's CDN, like the collection tiles.
+            unoptimized
+          />
+        ) : view.image ? (
+          <Image src={view.image} alt="" fill sizes="20vw" className="object-contain p-2" unoptimized />
+        ) : (
+          <span className="flex h-full items-center justify-center p-3 text-center font-semibold">{view.name}</span>
+        )}
+        <span className="absolute right-2 top-2 rounded-full bg-gray-950/80 px-2 py-0.5 text-xs font-bold text-white">
+          x{count}
+        </span>
+      </Link>
+      <div className="flex flex-1 flex-col gap-1.5 p-3">
+        <div className="flex items-start justify-between gap-2">
+          <Link
+            href={`/card/${view.id}`}
+            className="min-w-0 font-semibold leading-tight hover:text-pink-600 dark:hover:text-pink-300"
+          >
+            {view.name}
+          </Link>
+          {view.manaCost && (
+            <span className="shrink-0 text-sm">
+              <ManaSymbols cost={view.manaCost} size="sm" />
+            </span>
+          )}
+        </div>
+        {view.typeLine && <p className={`truncate text-xs ${mutedText}`}>{view.typeLine}</p>}
+        <div className="flex items-center justify-between gap-2">
+          <OwnedBadge entry={owned} count={row.count} />
+          <span className="ml-auto">
+            <Price row={row} label={label} />
+          </span>
+        </div>
+        {view.art && (
+          <p className="text-[10px] leading-tight text-gray-500">
+            {view.artist ? `Art: ${view.artist}, ` : ""}© Wizards of the Coast
+          </p>
+        )}
+        {editable && (
+          <div className="mt-auto pt-1">
+            <Controls row={row} label={label} moveTargets={moveTargets} format={format} handlers={handlers} />
+          </div>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/** One dense line per card: count, name, cost, type, price, owned. */
+function ListRow({ row, label, owned, editable, moveTargets, format, handlers }: RowProps) {
+  const { view, count } = row;
+  return (
+    <li className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center sm:gap-3">
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        {!editable && (
+          <span className="w-8 shrink-0 text-right font-semibold tabular-nums" aria-label={`${label} count`}>
+            {count}
+          </span>
+        )}
+        <Link
+          href={`/card/${view.id}`}
+          className="min-w-0 truncate font-semibold hover:text-pink-600 dark:hover:text-pink-300"
+        >
+          {view.name}
+        </Link>
+        {view.manaCost && (
+          <span className="shrink-0 text-sm">
+            <ManaSymbols cost={view.manaCost} size="sm" />
+          </span>
+        )}
+        {view.typeLine && (
+          <span className={`hidden min-w-0 truncate text-xs md:inline ${mutedText}`}>{view.typeLine}</span>
+        )}
+        <span className="ml-auto flex shrink-0 items-center gap-2">
+          <Price row={row} label={label} />
+          <OwnedBadge entry={owned} count={row.count} />
+        </span>
+      </div>
+      {editable && (
+        <Controls row={row} label={label} moveTargets={moveTargets} format={format} handlers={handlers} />
+      )}
+    </li>
+  );
+}
+
+type CardRowsProps = {
+  rows: Row[];
+  view: DeckView;
+  format: string;
+  editable: boolean;
+  boards: DeckBoard[];
+  ownership: Map<string, OwnershipEntry>;
+  handlers: Handlers;
+};
+
+function CardRows({ rows, view, format, editable, boards, ownership, handlers }: CardRowsProps) {
+  const Item = view === "art" ? ArtTile : ListRow;
+  return (
+    <ul
+      className={
+        view === "art"
+          ? "grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-4"
+          : "flex flex-col divide-y divide-gray-200 dark:divide-gray-800"
+      }
+    >
+      {rows.map((row) => (
+        <Item
+          key={`${row.board}:${row.view.id}`}
+          row={row}
+          label={`${row.view.name} (${boardLabel(row.board, format)})`}
+          owned={ownership.get(row.view.id)}
+          editable={editable}
+          moveTargets={boards.filter((board) => board !== row.board)}
+          format={format}
+          handlers={handlers}
+        />
+      ))}
+    </ul>
+  );
+}
+
+/** The deck's cards by board and type, as art tiles or a dense list, with search and sort. */
+export default function DeckCardList({ cards, format, ownership, editable = true, ...handlers }: DeckCardListProps) {
+  const [query, setQuery] = useState("");
+  // Remembered in this browser, for every deck.
+  const [view, setView] = useStoredState<DeckView>("deck:view", "art", isDeckView);
+  const [sort, setSort] = useStoredState<DeckSort>("deck:sort", "name", isDeckSort);
+  const [grouped, setGrouped] = useStoredState<boolean>("deck:group", true, isBoolean);
+
+  const rows = useMemo<Row[]>(
+    () => cards.map(({ card, count, board }) => ({ view: deckCardView(card), count, board })),
+    [cards],
+  );
+  const shown = useMemo(
+    () => sortDeckEntries(rows.filter((row) => matchesQuery(row.view, query)), sort),
+    [rows, query, sort],
+  );
+  const boards = boardsFor(
+    format,
+    rows.map((row) => row.board),
+  );
+  const filtered = query.trim() !== "";
+  const common = { view, format, editable, boards, ownership, handlers };
 
   return (
-    <div className="flex flex-col gap-8">
-      {BOARDS.map(({ board, label }) => {
-        const boardCards = cards.filter((entry) => entry.board === board);
-        if (boardCards.length === 0) return null;
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-2" role="search" aria-label="Find cards in this deck">
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="search"
+            aria-label="Search this deck"
+            placeholder="Search by name, type or text"
+            className={`${textInput} min-w-[12rem] flex-1`}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <label className="flex items-center gap-2 text-sm">
+            <span className={mutedText}>Sort</span>
+            <select
+              className={selectInput}
+              value={sort}
+              onChange={(e) => {
+                if (isDeckSort(e.target.value)) setSort(e.target.value);
+              }}
+            >
+              {DECK_SORTS.map((option) => (
+                <option key={option} value={option}>
+                  {DECK_SORT_LABELS[option]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="button" aria-pressed={grouped} className={chip(grouped)} onClick={() => setGrouped(!grouped)}>
+            Group by type
+          </button>
+          <div
+            className="inline-flex rounded-full border border-gray-300 p-0.5 dark:border-gray-700"
+            role="group"
+            aria-label="View"
+          >
+            {(["art", "list"] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={view === option}
+                onClick={() => setView(option)}
+                className={`rounded-full px-3 py-1 text-sm font-medium transition ${
+                  view === option
+                    ? "bg-pink-600 text-white"
+                    : "text-gray-700 hover:text-pink-600 dark:text-gray-300 dark:hover:text-pink-300"
+                }`}
+              >
+                {option === "art" ? "Art" : "List"}
+              </button>
+            ))}
+          </div>
+        </div>
+        {filtered && (
+          <p className={`text-sm ${mutedText}`} aria-live="polite">
+            Showing {shown.length} of {rows.length}
+            {" · "}
+            <button
+              type="button"
+              className="font-semibold text-pink-600 underline dark:text-pink-300"
+              onClick={() => setQuery("")}
+            >
+              Clear search
+            </button>
+          </p>
+        )}
+      </div>
+
+      {filtered && shown.length === 0 && <p className={mutedText}>No cards match.</p>}
+
+      {BOARD_ORDER.map((board) => {
+        const boardRows = shown.filter((row) => row.board === board);
+        if (boardRows.length === 0) return null;
+        const label = boardLabel(board, format);
 
         return (
-          <section key={board} className="flex flex-col gap-4">
+          <section key={board} aria-label={label} className="flex flex-col gap-3">
             <h3 className="text-lg font-semibold">
-              {label} ({total(boardCards)})
+              {label} <span className={`font-normal ${mutedText}`}>({total(boardRows)})</span>
             </h3>
-            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-              {CARD_TYPE_GROUPS.map((group) => {
-                const groupCards = boardCards
-                  .filter((entry) => cardTypeGroup(entry.card.type_line) === group)
-                  .sort((a, b) => a.card.name.localeCompare(b.card.name));
-                if (groupCards.length === 0) return null;
-
-                return (
-                  <div key={group} className="flex flex-col gap-1">
-                    <h4 className="font-semibold dark:text-gray-300">
-                      {CARD_TYPE_GROUP_LABELS[group]} ({total(groupCards)})
-                    </h4>
-                    <ul className="flex flex-col gap-1">
-                      {groupCards.map(({ card, count }) => (
-                        <li key={card.id} className="flex flex-wrap items-center gap-2">
-                          {editable && (
-                            <Button
-                              type="button"
-                              aria-label={`Remove one ${card.name}`}
-                              onClick={() => onDecrement(card.id, board)}
-                            >
-                              -
-                            </Button>
-                          )}
-                          <span aria-label={`${card.name} count`} className="w-6 text-right">
-                            {count}
-                          </span>
-                          {editable && (
-                            <Button
-                              type="button"
-                              aria-label={`Add one ${card.name}`}
-                              onClick={() => onIncrement(card.id, board)}
-                            >
-                              +
-                            </Button>
-                          )}
-                          <Link href={`/card/${card.id}`} className="hover:underline">
-                            {card.name}
-                          </Link>
-                          <a
-                            href={card.scryfall_uri}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-xs dark:text-gray-400 hover:underline"
-                          >
-                            Scryfall
-                          </a>
-                          <OwnedBadge entry={ownership.get(card.id)} />
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                );
-              })}
-            </div>
+            {grouped ? (
+              groupByType(boardRows).map(({ group, entries }) => (
+                <div key={group} className="flex flex-col gap-2">
+                  <h4 className={`text-xs font-semibold uppercase tracking-wide ${mutedText}`}>
+                    {CARD_TYPE_GROUP_LABELS[group]} ({total(entries)})
+                  </h4>
+                  <CardRows rows={entries} {...common} />
+                </div>
+              ))
+            ) : (
+              <CardRows rows={boardRows} {...common} />
+            )}
           </section>
         );
       })}

@@ -6,7 +6,7 @@ import { isScryfallFallbackEnabled, scryfall } from "../../scryfall/client";
 import { buildCard, emptyCardRowFields } from "../../testing/cardFixture";
 import { affiliateConfig } from "../../affiliate";
 import { buyLinks } from "~/utils/buyLinks";
-import { PRINTINGS_LIMIT } from "./card";
+import { PRICE_HISTORY_LIMIT, PRINTINGS_LIMIT } from "./card";
 import { type CardSearchRow } from "../../search/buildCardSearch";
 
 jest.mock("../../scryfall/client", () => ({
@@ -36,6 +36,7 @@ describe("card procedures", () => {
     jest.clearAllMocks();
     fallbackEnabled.mockReturnValue(false);
     mockedAffiliateConfig.mockReturnValue({ enabled: false });
+    prismaMock.cardPriceHistory.findMany.mockResolvedValue([]);
   });
 
   describe("byId", () => {
@@ -52,6 +53,8 @@ describe("card procedures", () => {
           released_at: "1993-10-01",
           image_uris: null,
           card_faces: null,
+          finishes: ["nonfoil"],
+          price: { prices: { usd: "30000.00" } },
         },
       ];
       prismaMock.card.findUnique.mockResolvedValue(card);
@@ -61,11 +64,15 @@ describe("card procedures", () => {
 
       expect(result).toStrictEqual({
         ...card,
+        priceHistory: [],
         printings,
         hasMorePrintings: false,
         buyLinks: buyLinks(card),
       });
-      expect(prismaMock.card.findUnique).toHaveBeenCalledWith({ where: { id: "a" } });
+      expect(prismaMock.card.findUnique).toHaveBeenCalledWith({
+        where: { id: "a" },
+        include: { price: { select: { prices: true } } },
+      });
     });
 
     test("asks for other printings of the same oracle card, newest first, list columns only", async () => {
@@ -86,6 +93,8 @@ describe("card procedures", () => {
           released_at: true,
           image_uris: true,
           card_faces: true,
+          finishes: true,
+          price: { select: { prices: true } },
         },
         orderBy: [{ released_at: { sort: "desc", nulls: "last" } }, { id: "asc" }],
         take: PRINTINGS_LIMIT + 1,
@@ -111,11 +120,33 @@ describe("card procedures", () => {
 
       expect(result).toStrictEqual({
         ...card,
+        priceHistory: [],
         printings: [],
         hasMorePrintings: false,
         buyLinks: buyLinks(card),
       });
       expect(prismaMock.card.findMany).not.toHaveBeenCalled();
+    });
+
+    test("returns this printing's price changes oldest first, days as YYYY-MM-DD", async () => {
+      prismaMock.card.findUnique.mockResolvedValue(buildCard({ id: "a" }));
+      prismaMock.cardPriceHistory.findMany.mockResolvedValue([
+        { cardId: "a", day: new Date("2026-12-03T00:00:00Z"), usd: 175, usdFoil: 400, usdEtched: null },
+        { cardId: "a", day: new Date("2026-12-01T00:00:00Z"), usd: 150, usdFoil: 400, usdEtched: null },
+      ]);
+
+      const result = await callerWithoutSession().card.byId({ id: "a" });
+
+      expect(result.priceHistory).toEqual([
+        { cardId: "a", day: "2026-12-01", usd: 150, usdFoil: 400, usdEtched: null },
+        { cardId: "a", day: "2026-12-03", usd: 175, usdFoil: 400, usdEtched: null },
+      ]);
+      expect(prismaMock.cardPriceHistory.findMany).toHaveBeenCalledWith({
+        where: { cardId: "a" },
+        select: { day: true, usd: true, usdFoil: true, usdEtched: true },
+        orderBy: { day: "desc" },
+        take: PRICE_HISTORY_LIMIT,
+      });
     });
 
     test("buy links carry no affiliate tracking while the switch is off", async () => {
@@ -150,20 +181,47 @@ describe("card procedures", () => {
 
   describe("rulings", () => {
     const id = "bd8fa327-dd41-4737-8f19-2cf5eb1f7cdd";
+    const oracleId = "f97e405d-4c24-4d4d-9e19-e349c073113c";
     const rulings = [{ source: "wotc", published_at: "2004-10-04", comment: "A ruling." }];
 
     beforeEach(() => {
       fallbackEnabled.mockReturnValue(true);
+      // By default the card is known but rulings were never synced.
+      prismaMock.card.findUnique.mockResolvedValue({ oracle_id: oracleId, card_faces: null } as never);
+      prismaMock.cardRuling.findMany.mockResolvedValue([]);
+      prismaMock.syncState.findUnique.mockResolvedValue(null);
     });
 
-    test("returns Scryfall's rulings for a valid id", async () => {
+    test("returns the synced rulings without calling Scryfall", async () => {
+      prismaMock.cardRuling.findMany.mockResolvedValue([{ oracle_id: oracleId, rulings }] as never);
+
+      await expect(callerWithoutSession().card.rulings({ id })).resolves.toStrictEqual(rulings);
+      expect(getRulings).not.toHaveBeenCalled();
+    });
+
+    test("returns [] without calling Scryfall once synced and the card has none", async () => {
+      prismaMock.syncState.findUnique.mockResolvedValue({ name: "rulings" } as never);
+
+      await expect(callerWithoutSession().card.rulings({ id })).resolves.toStrictEqual([]);
+      expect(getRulings).not.toHaveBeenCalled();
+    });
+
+    test("asks Scryfall before the first sync", async () => {
       getRulings.mockResolvedValue({ status: "ok", rulings });
 
       await expect(callerWithoutSession().card.rulings({ id })).resolves.toStrictEqual(rulings);
       expect(getRulings).toHaveBeenCalledWith(id);
     });
 
+    test("asks Scryfall for a card that isn't in the table", async () => {
+      prismaMock.card.findUnique.mockResolvedValue(null);
+      getRulings.mockResolvedValue({ status: "ok", rulings });
+
+      await expect(callerWithoutSession().card.rulings({ id })).resolves.toStrictEqual(rulings);
+    });
+
     test("returns [] without calling Scryfall for an id that isn't a UUID", async () => {
+      prismaMock.card.findUnique.mockResolvedValue(null);
       await expect(callerWithoutSession().card.rulings({ id: "../search" })).resolves.toStrictEqual([]);
       expect(getRulings).not.toHaveBeenCalled();
     });
@@ -175,22 +233,29 @@ describe("card procedures", () => {
       expect(getRulings).not.toHaveBeenCalled();
     });
 
-    test.each([
-      [{ status: "rate_limited" as const }],
-      [{ status: "skipped" as const, reason: "not a Scryfall card id" }],
-      [{ status: "error" as const, message: "Scryfall returned 503" }],
-    ])("returns [] when Scryfall answers %j", async (outcome) => {
-      jest.spyOn(console, "warn").mockImplementation(() => undefined);
-      getRulings.mockResolvedValue(outcome);
+    test("returns [] when Scryfall skips the id", async () => {
+      getRulings.mockResolvedValue({ status: "skipped", reason: "not a Scryfall card id" });
 
       await expect(callerWithoutSession().card.rulings({ id })).resolves.toStrictEqual([]);
     });
 
-    test("returns [] when the client throws", async () => {
+    test.each([
+      [{ status: "rate_limited" as const }, "TOO_MANY_REQUESTS"],
+      [{ status: "error" as const, message: "Scryfall returned 503" }, "INTERNAL_SERVER_ERROR"],
+    ])("fails rather than saying there are none when Scryfall answers %j", async (outcome, code) => {
+      jest.spyOn(console, "warn").mockImplementation(() => undefined);
+      getRulings.mockResolvedValue(outcome);
+
+      await expect(callerWithoutSession().card.rulings({ id })).rejects.toMatchObject({ code });
+    });
+
+    test("fails when the client throws", async () => {
       jest.spyOn(console, "error").mockImplementation(() => undefined);
       getRulings.mockRejectedValue(new Error("boom"));
 
-      await expect(callerWithoutSession().card.rulings({ id })).resolves.toStrictEqual([]);
+      await expect(callerWithoutSession().card.rulings({ id })).rejects.toMatchObject({
+        code: "INTERNAL_SERVER_ERROR",
+      });
     });
   });
 
@@ -390,6 +455,10 @@ describe("card procedures", () => {
       rarity: "common",
       image_uris: { small: `https://cards.scryfall.io/small/${id}.jpg` },
       card_faces: null,
+      oracle_id: `oracle-${id}`,
+      collector_number: "161",
+      finishes: ["nonfoil"],
+      prices: { usd: "1.00" },
       ...overrides,
     });
 
