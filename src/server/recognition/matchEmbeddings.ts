@@ -116,29 +116,102 @@ export function normalizeCollectorNumber(value: string): string {
 }
 
 /**
- * Exact printing lookup. Set codes match case-insensitively (Scryfall stores
- * them lowercase, so the input is lowercased and the (set, collector_number)
- * index still applies); collector numbers match after trimming and dropping
- * leading zeros on both sides. If several rows share a set and number (other
- * languages), English wins, then the lowest id.
+ * Printing lookup by what the collector line and title bar read. Set codes
+ * match case-insensitively (Scryfall stores them lowercase, so the input is
+ * lowercased and the (set, collector_number) index still applies); collector
+ * numbers match after trimming and dropping leading zeros on both sides.
+ *
+ * With a name, a card in the set with that name (either face of a double
+ * faced card) wins over the exact number: OCR drops the thin edge digits of
+ * a collector number ("87" for "187") far more often than it misreads a
+ * whole name, and a set rarely prints two cards with one name. Among those,
+ * the one whose number holds the digits read wins. Without a name match it's
+ * the exact number, as before. Ties: English first, then the lowest id.
+ *
+ * Tokens print their parent set's code ("NEO") but Scryfall files them under
+ * a token set ("tneo"), so that set is searched too. The set read wins a tie,
+ * so a token only comes back when its name matches or the set itself has no
+ * card with that number.
  */
 export function buildPrintingSql(): string {
+  const number = `regexp_replace(btrim("collector_number"), '^0+(?=.)', '')`;
+  const named = `($3::text IS NOT NULL AND (lower("name") = $3 OR left(lower("name"), length($3) + 4) = $3 || ' // '))`;
   return `
 SELECT "id"
 FROM "Card"
-WHERE "set" = $1
-  AND regexp_replace(btrim("collector_number"), '^0+(?=.)', '') = $2
-ORDER BY ("lang" = 'en') DESC NULLS LAST, "id"
+WHERE ("set" = $1 OR "set" = 't' || $1)
+  AND (${number} = $2 OR ${named})
+ORDER BY ${named} DESC,
+  ("set" = $1) DESC,
+  (${number} = $2) DESC,
+  (strpos(${number}, $2) > 0) DESC,
+  ("lang" = 'en') DESC NULLS LAST,
+  "id"
 LIMIT 1`.trim();
 }
 
 export async function findPrinting(
   exec: SqlExecutor,
-  input: { set: string; collectorNumber: string },
+  input: { set: string; collectorNumber: string; name?: string | null },
 ): Promise<{ id: string } | null> {
   const set = input.set.trim().toLowerCase();
   const collectorNumber = normalizeCollectorNumber(input.collectorNumber);
   if (!set || !collectorNumber) return null;
-  const rows = await exec<{ id: string }>(buildPrintingSql(), [set, collectorNumber]);
+  const trimmedName = input.name?.trim().toLowerCase();
+  const name = trimmedName ? trimmedName : null;
+  const rows = await exec<{ id: string }>(buildPrintingSql(), [set, collectorNumber, name]);
   return rows[0] ? { id: rows[0].id } : null;
+}
+
+/** Most printings one name lookup returns (basic lands have hundreds). */
+export const MAX_NAMED_PRINTINGS = 40;
+
+/**
+ * Printings of the card whose name is closest to what the title bar read,
+ * for cards whose collector line names no set (most cards before 2015). The
+ * name is matched with pg_trgm (the trigram index on "name"), so a letter or
+ * two of OCR noise still finds it; the front face of a double faced card
+ * counts as its name. Both conditions use that index (no sequential scan). Only the one closest name's printings come back, and
+ * only when it's close enough (NAMED_MIN_SIMILARITY, trigram similarity: two wrong letters in "Goblin Grenade" is 0.47); the ranking in fuse.ts checks
+ * the name again before using any of them.
+ *
+ * $1 name (lowercase), $2 collector number read (or null), $3 language (or null).
+ * Order: the number read first, then the language read (English when none),
+ * then newest, then id.
+ */
+export const NAMED_MIN_SIMILARITY = 0.4;
+
+export function buildNamedPrintingsSql(): string {
+  const number = `regexp_replace(btrim("collector_number"), '^0+(?=.)', '')`;
+  const sim = `GREATEST(similarity(lower("name"), $1), similarity(lower(split_part("name", ' // ', 1)), $1))`;
+  return `
+WITH "closest" AS (
+  SELECT "name", MAX(${sim}) AS "sim"
+  FROM "Card"
+  WHERE "name" % $1 OR "name" ILIKE $1 || ' // %'
+  GROUP BY "name"
+  ORDER BY "sim" DESC, "name"
+  LIMIT 1
+)
+SELECT "Card"."id"
+FROM "Card" JOIN "closest" USING ("name")
+WHERE "closest"."sim" >= ${NAMED_MIN_SIMILARITY}
+ORDER BY ($2::text IS NOT NULL AND ${number} = $2) DESC,
+  ("lang" = COALESCE($3::text, 'en')) DESC NULLS LAST,
+  "released_at" DESC NULLS LAST,
+  "id"
+LIMIT ${MAX_NAMED_PRINTINGS}`.trim();
+}
+
+export async function findPrintingsByName(
+  exec: SqlExecutor,
+  input: { name: string; collectorNumber?: string | null; lang?: string | null },
+): Promise<string[]> {
+  // No LIKE wildcards: the name goes into an ILIKE pattern for double faced cards.
+  const name = input.name.replace(/[%_\\]/g, " ").replace(/\s+/g, " ").trim().toLowerCase().slice(0, 200);
+  if (name.length < 3) return [];
+  const number = input.collectorNumber?.trim() ? normalizeCollectorNumber(input.collectorNumber) : null;
+  const lang = input.lang?.trim() ? input.lang.trim().toLowerCase() : null;
+  const rows = await exec<{ id: string }>(buildNamedPrintingsSql(), [name, number, lang]);
+  return rows.map((row) => row.id);
 }
