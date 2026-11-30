@@ -1,6 +1,6 @@
 import { CARD_REGIONS } from "./cardRegions";
 import { CARD_HEIGHT, CARD_WIDTH } from "./model";
-import { COLLECTOR_WHITELIST, interpretOcr, planCrop } from "./ocr";
+import { binarizeRgba, COLLECTOR_WHITELIST, interpretOcr, otsuThreshold, planCrop } from "./ocr";
 
 describe("planCrop", () => {
   test("crops the region and upscales it between 2x and 3x", () => {
@@ -46,4 +46,20 @@ test("the collector whitelist covers what the block prints", () => {
   for (const ch of "0157/280 RM21•EN★†a".replace(/ /g, "")) {
     expect(COLLECTOR_WHITELIST).toContain(ch);
   }
+});
+
+describe("black-and-white text for the reader", () => {
+  test("the cut lands between dark letters and a mid-tone frame", () => {
+    const grey = [...Array<number>(30).fill(20), ...Array<number>(70).fill(120)];
+    const cut = otsuThreshold(grey);
+    expect(cut).toBeGreaterThanOrEqual(20);
+    expect(cut).toBeLessThan(120);
+  });
+
+  test("dark pixels go black, a red frame goes white", () => {
+    // Black letter, red stone, black letter, lighter red stone.
+    const pixels = new Uint8ClampedArray([10, 10, 10, 255, 170, 60, 50, 255, 25, 20, 20, 255, 200, 90, 80, 255]);
+    binarizeRgba(pixels);
+    expect([pixels[0], pixels[4], pixels[8], pixels[12]]).toEqual([0, 255, 0, 255]);
+  });
 });

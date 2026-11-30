@@ -85,3 +85,23 @@ export const POSE_MODEL: PoseModelSpec | null = (() => {
  */
 export const CARD_WIDTH = 488;
 export const CARD_HEIGHT = 680;
+
+/**
+ * The copyright line on an older card is only a few pixels tall at 680, so
+ * the bottom line is read from a second, bigger copy of the card
+ * (CardCapture.text), up to TEXT_SCALE times this size. It's only as big as
+ * the frame has pixels for: blowing up a small card just blurs the letters.
+ */
+export const TEXT_SCALE = 2;
+
+/** Below this, a bigger copy has no more detail than the card itself. */
+const TEXT_SCALE_WORTH_IT = 1.15;
+
+/**
+ * How much bigger than the flat card the text copy can usefully be, given the
+ * card's long side in the frame in pixels. 1 means just use the card.
+ */
+export function textScaleFor(cardLongSide: number): number {
+  const scale = Math.min(TEXT_SCALE, cardLongSide / CARD_HEIGHT);
+  return scale < TEXT_SCALE_WORTH_IT ? 1 : scale;
+}

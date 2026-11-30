@@ -13,18 +13,28 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "~/utils/api";
-import type { ScanMatchResult } from "~/server/api/routers/scan";
-import { rankRecognition, type RecognitionResult } from "../fuse";
+import type { ScanCard, ScanMatchResult } from "~/server/api/routers/scan";
+import type { RecognitionResult } from "../fuse";
 import { EMBED_MODEL, POSE_MODEL } from "../model";
 import { createCardOcr, type CardOcr, type CardOcrResult } from "../ocr";
+import { recognizeOriented, type OrientedMatchInput, type Orientation, type SetSymbolOutcome } from "../orientation";
+import { rotate180, rotateImage } from "../geometry";
+import { readUpright, type UprightRead } from "../upright";
 import type { RgbaImage } from "../preprocess";
 import { createCardDetector, type CardDetector, type Detection } from "./detector";
 import { createEmbedder, embedBurst, type Embedder } from "./embedder";
 import { captureCard, type CardCapture } from "./pipeline";
+import { cardPictureEmbedding } from "./cardImages";
+import { loadSetSymbols } from "./setSymbols";
 
 export type LoadState =
   | { status: "idle" }
-  | { status: "loading"; progress: number }
+  | {
+      status: "loading";
+      progress: number;
+      /** What hasn't finished yet, in plain words, so a stall shows where it is. */
+      waitingOn: string[];
+    }
   | { status: "ready"; ocr: boolean; detectorKinds: ("pose" | "opencv")[] }
   | { status: "failed"; error: string };
 
@@ -33,7 +43,43 @@ export type RecognitionOutcome = {
   ocr: CardOcrResult | null;
   server: ScanMatchResult | null;
   result: RecognitionResult | null;
+  /**
+   * Clockwise quarter turns applied to the flattened crop (capture.best) to
+   * get the result, null with no capture. See ../orientation.ts.
+   */
+  orientation: Orientation | null;
+  /** Every orientation embedded for this scan, upright first. */
+  orientationsTried: Orientation[];
+  /** capture.best turned to `orientation`: what OCR read. */
+  orientedCard: RgbaImage | null;
+  /** The set symbol read off the card and each candidate set's fit; null when none was read. */
+  setSymbol: SetSymbolOutcome | null;
+  /**
+   * Which way up the picture looked before anything was read (../upright.ts).
+   * When it looked upside down the capture was turned round first, so
+   * `capture` and `orientation` are already the turned card's.
+   */
+  upright: UprightRead | null;
+  /** Time spent in each step, in ms, and how many times each ran. */
+  timings: StepTimings;
 };
+
+export type StepName = "find" | "read" | "embed" | "match" | "symbol" | "pictures";
+export type StepTimings = Partial<Record<StepName, { ms: number; calls: number }>>;
+
+/** Wrap an async step so its time adds up in `timings`. */
+function timed<A extends unknown[], R>(timings: StepTimings, step: StepName, run: (...args: A) => Promise<R>) {
+  return async (...args: A): Promise<R> => {
+    const start = performance.now();
+    try {
+      return await run(...args);
+    } finally {
+      const entry = (timings[step] ??= { ms: 0, calls: 0 });
+      entry.ms += performance.now() - start;
+      entry.calls += 1;
+    }
+  };
+}
 
 type Engine = { detector: CardDetector; embedder: Embedder; ocr: CardOcr | null };
 
@@ -59,7 +105,12 @@ export function useCardRecognizer() {
     const parts = { detector: 0, embedder: 0, ocr: 0 };
     const report = () => {
       if (stale()) return;
-      setState({ status: "loading", progress: (parts.detector + parts.embedder + parts.ocr) / 3 });
+      const waitingOn = [
+        parts.detector < 1 ? "card finder" : null,
+        parts.embedder < 1 ? "card matcher" : null,
+        parts.ocr < 1 ? "text reader" : null,
+      ].filter((part): part is string => part !== null);
+      setState({ status: "loading", progress: (parts.detector + parts.embedder + parts.ocr) / 3, waitingOn });
     };
     report();
 
@@ -141,54 +192,123 @@ export function useCardRecognizer() {
     };
   }, []);
 
-  /** Find the card in one live frame, or null (also null until loaded). */
-  const detect = useCallback(async (frame: RgbaImage): Promise<Detection | null> => {
-    const engine = engineRef.current;
-    if (!engine) return null;
-    return engine.detector.detect(frame);
+  /**
+   * The detector runs one frame at a time. Snap mode identifies a card in
+   * the background (which runs the detector on each frame of its burst)
+   * while the live loop keeps looking for the next card, and the corner
+   * model's ONNX session isn't safe to run twice at once. So every detector
+   * call waits its turn here: the live loop waits for one frame at most.
+   */
+  const detectorTurnRef = useRef<Promise<unknown>>(Promise.resolve());
+  const detectInTurn = useCallback((detector: CardDetector, frame: RgbaImage): Promise<Detection | null> => {
+    const run = detectorTurnRef.current.then(() => detector.detect(frame));
+    detectorTurnRef.current = run.catch(() => undefined);
+    return run;
   }, []);
 
-  /** Burst of frames -> flat card -> embedding + OCR -> server match -> ranking. */
+  /** Find the card in one live frame, or null (also null until loaded). */
+  const detect = useCallback(
+    async (frame: RgbaImage): Promise<Detection | null> => {
+      const engine = engineRef.current;
+      if (!engine) return null;
+      return detectInTurn(engine.detector, frame);
+    },
+    [detectInTurn],
+  );
+
+  /**
+   * Burst of frames -> flat card -> embedding + OCR -> server match ->
+   * ranking, turning the card round first when upright doesn't match well
+   * (see ../orientation.ts).
+   */
   const recognize = useCallback(
     async (frames: RgbaImage[], options: { allowGuideFallback: boolean }): Promise<RecognitionOutcome> => {
       const engine = engineRef.current;
       if (!engine) throw new Error("The card scanner isn't loaded yet");
 
-      const capture = await captureCard(frames, engine.detector, {
+      const detector: CardDetector = {
+        kinds: engine.detector.kinds,
+        detect: (frame) => detectInTurn(engine.detector, frame),
+        dispose: () => engine.detector.dispose(),
+      };
+      const timings: StepTimings = {};
+      const found = await timed(timings, "find", captureCard)(frames, detector, {
         allowGuideFallback: options.allowGuideFallback,
       });
-      if (!capture) return { capture: null, ocr: null, server: null, result: null };
+      // Turn an upside-down card round before reading it, so the text reader
+      // gets it the right way up first time and the preview shows it upright.
+      const upright = found ? readUpright(found.best) : null;
+      const capture =
+        found && upright?.turn === 180
+          ? {
+              ...found,
+              cards: found.cards.map(rotate180),
+              best: rotate180(found.best),
+              loose: rotate180(found.loose),
+              text: rotate180(found.text),
+            }
+          : found;
+      if (!capture) {
+        return {
+          capture: null,
+          ocr: null,
+          server: null,
+          result: null,
+          orientation: null,
+          orientationsTried: [],
+          orientedCard: null,
+          setSymbol: null,
+          upright: null,
+          timings,
+        };
+      }
 
-      const [embedding, ocr] = await Promise.all([
-        embedBurst(engine.embedder, capture.cards),
-        engine.ocr
-          ? engine.ocr.read(capture.best).catch((error: unknown) => {
-              console.error("OCR failed for this card", error);
-              return null;
-            })
-          : Promise.resolve(null),
-      ]);
-
-      const collector = ocr?.collector ?? null;
-      const server = await utils.scan.match.fetch({
-        embedding,
-        modelId: EMBED_MODEL.id,
-        limit: MATCH_LIMIT,
-        printing:
-          collector?.setCode && collector?.collectorNumber
-            ? { set: collector.setCode, collectorNumber: collector.collectorNumber }
-            : undefined,
-      });
-
-      const result = rankRecognition({
-        matches: server.matches,
-        printing: server.printing,
-        ocrName: ocr?.name ?? null,
-        collector,
-      });
-      return { capture, ocr, server, result };
+      const ocr = engine.ocr;
+      const oriented = await recognizeOriented(
+        { cards: capture.cards, best: capture.best, quad: capture.detection.quad },
+        {
+          embedBurst: timed(timings, "embed", (cards: RgbaImage[]) => embedBurst(engine.embedder, cards)),
+          embed: timed(timings, "embed", (card: RgbaImage) => engine.embedder.embed(card)),
+          // The bottom line's small print is read from the bigger copy.
+          ocr: timed(timings, "read", (card: RgbaImage, orientation: Orientation) =>
+            ocr
+              ? ocr
+                  .read(card, rotateImage(capture.loose, orientation), rotateImage(capture.text, orientation))
+                  .catch((error: unknown) => {
+                  console.error("OCR failed for this card", error);
+                  return null;
+                })
+              : Promise.resolve(null),
+          ),
+          match: timed(timings, "match", ({ embedding, alternates, printing }: OrientedMatchInput) =>
+            utils.scan.match.fetch({
+              embedding,
+              ...(alternates ? { alternates } : {}),
+              modelId: EMBED_MODEL.id,
+              limit: MATCH_LIMIT,
+              printing,
+            }),
+          ),
+          setSymbols: timed(timings, "symbol", loadSetSymbols),
+          cardPicture: timed(timings, "pictures", (card: ScanCard, face: number) =>
+            cardPictureEmbedding(card, face, (image) => engine.embedder.embed(image)),
+          ),
+        },
+      );
+      return {
+        capture,
+        ocr: oriented.ocr,
+        server: oriented.server,
+        result: oriented.result,
+        orientation: oriented.orientation,
+        orientationsTried: oriented.orientationsTried,
+        orientedCard: oriented.card,
+        setSymbol: oriented.setSymbol ?? null,
+        upright,
+        timings,
+      };
     },
-    [utils],
+    [utils, detectInTurn],
   );
 
   return { state, load, detect, recognize };

@@ -4,9 +4,13 @@
  */
 import { beforeAll, describe, expect, it } from "@jest/globals";
 
-import { applyHomography, homography, rectToQuad, type Quad } from "../geometry";
+import { join } from "path";
+
+import { readPng } from "../__fixtures__/readPng";
+import { applyHomography, homography, isPlausibleCardQuad, rectToQuad, type Quad } from "../geometry";
+import { growToOuterBorder } from "../outerBorder";
 import type { RgbaImage } from "../preprocess";
-import { opencvDetect } from "./detector";
+import { opencvDetect, outermost, type Detection } from "./detector";
 import { loadOpenCv, type Cv } from "./opencv";
 
 const W = 960;
@@ -67,5 +71,49 @@ describe("opencvDetect", () => {
 
   it("returns null with no card in view", () => {
     expect(opencvDetect(cv, scene(null))).toBeNull();
+  });
+});
+
+describe("opencvDetect on a real frame", () => {
+  it("finds a black-bordered card on a dark mat, card-shaped and grown to its edge", () => {
+    // Mat's frame (see ../outerBorder.test.ts): the corner model locked on a
+    // skewed outline here. Edge search finds the inner frame; growing it
+    // reaches the card's edge.
+    const frame = readPng(join(__dirname, "../__fixtures__/black-border-on-dark-mat.png"));
+    const found = opencvDetect(cv, frame);
+    expect(found).not.toBeNull();
+    expect(isPlausibleCardQuad(found!.quad, frame.width, frame.height)).toBe(true);
+    const card: Quad = [
+      { x: 303, y: 18 },
+      { x: 622, y: 10 },
+      { x: 655, y: 472 },
+      { x: 309, y: 478 },
+    ];
+    growToOuterBorder(frame, found!.quad).forEach((p, i) => {
+      expect(Math.abs(p.x - card[i]!.x)).toBeLessThanOrEqual(10);
+      expect(Math.abs(p.y - card[i]!.y)).toBeLessThanOrEqual(10);
+    });
+  });
+});
+
+describe("outermost", () => {
+  const det = (quad: Quad, source: Detection["source"]): Detection => ({ quad, score: 0.6, source });
+  const inner = det(rectToQuad({ x: 300, y: 200, width: 200, height: 280 }), "pose");
+  const outer = det(rectToQuad({ x: 280, y: 180, width: 240, height: 330 }), "opencv");
+  const elsewhere = det(rectToQuad({ x: 600, y: 100, width: 300, height: 420 }), "opencv");
+
+  it("takes the larger outline when it surrounds the smaller", () => {
+    expect(outermost(inner, outer)).toBe(outer);
+    expect(outermost(outer, inner)).toBe(outer);
+  });
+
+  it("keeps the first when the larger one is somewhere else", () => {
+    expect(outermost(inner, elsewhere)).toBe(inner);
+  });
+
+  it("takes whichever there is", () => {
+    expect(outermost(null, outer)).toBe(outer);
+    expect(outermost(inner, null)).toBe(inner);
+    expect(outermost(null, null)).toBeNull();
   });
 });

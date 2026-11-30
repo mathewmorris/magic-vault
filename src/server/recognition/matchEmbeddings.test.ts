@@ -10,6 +10,7 @@ import {
   buildNearestSql,
   findNearestCards,
   findPrinting,
+  findPrintingsByName,
   normalizeCollectorNumber,
   type SqlExecutor,
   type SqlTransaction,
@@ -32,12 +33,19 @@ let exec: SqlExecutor;
 
 async function addCard(
   id: string,
-  fields: { set?: string; collector_number?: string; lang?: string } = {},
+  fields: { set?: string; collector_number?: string; lang?: string; name?: string; released_at?: string } = {},
 ) {
   await db.query(
-    `INSERT INTO "Card" (id, name, scryfall_uri, image_status, layout, "set", collector_number, lang)
-     VALUES ($1, $1, 'https://scryfall.test', 'highres_scan', 'normal', $2, $3, $4)`,
-    [id, fields.set ?? null, fields.collector_number ?? null, fields.lang ?? null],
+    `INSERT INTO "Card" (id, name, scryfall_uri, image_status, layout, "set", collector_number, lang, released_at)
+     VALUES ($1, $5, 'https://scryfall.test', 'highres_scan', 'normal', $2, $3, $4, $6)`,
+    [
+      id,
+      fields.set ?? null,
+      fields.collector_number ?? null,
+      fields.lang ?? null,
+      fields.name ?? id,
+      fields.released_at ?? null,
+    ],
   );
 }
 
@@ -57,6 +65,20 @@ beforeAll(async () => {
   await addCard("c", { set: "znr", collector_number: "12a", lang: "en" });
   await addCard("d-ja", { set: "war", collector_number: "1", lang: "ja" });
   await addCard("d-en", { set: "war", collector_number: "1", lang: "en" });
+  await addCard("bolt", { set: "clb", collector_number: "187", lang: "en", name: "Lightning Bolt" });
+  await addCard("clb-87", { set: "clb", collector_number: "87", lang: "en", name: "Some Other Card" });
+  await addCard("dfc", { set: "mid", collector_number: "51", lang: "en", name: "Delver of Secrets // Insectile Aberration" });
+
+  const grenade = (id: string, set: string, number: string, released: string, lang = "en") =>
+    addCard(id, { set, collector_number: number, lang, name: "Goblin Grenade", released_at: released });
+  await grenade("gg-fem", "fem", "56a", "1994-11-01");
+  await grenade("gg-m12", "m12", "140", "2011-07-15");
+  await grenade("gg-m12-de", "m12", "140", "2011-07-15", "de");
+  await grenade("gg-j22", "j22", "542", "2022-12-02");
+  await addCard("neo-12", { set: "neo", collector_number: "12", lang: "en", name: "Some Neo Card" });
+  await addCard("treasure-tneo", { set: "tneo", collector_number: "12", lang: "en", name: "Treasure" });
+  await addCard("servo-tkld", { set: "tkld", collector_number: "9", lang: "en", name: "Servo" });
+  await addCard("goblin-guide", { set: "zen", collector_number: "126", lang: "en", name: "Goblin Guide" });
 
   await addEmbedding("a", 0, unit(0));
   // A double-faced card: both faces sit near axis 1, face 1 closest.
@@ -201,6 +223,40 @@ describe("findPrinting", () => {
     await expect(findPrinting(exec, { set: "war", collectorNumber: "001" })).resolves.toEqual({ id: "d-en" });
   });
 
+  it("prefers the card in the set with the name read over a clipped number", async () => {
+    // OCR read "87" off "187": the exact number is another card.
+    await expect(
+      findPrinting(exec, { set: "clb", collectorNumber: "87", name: "Lightning Bolt" }),
+    ).resolves.toEqual({ id: "bolt" });
+    await expect(
+      findPrinting(exec, { set: "CLB", collectorNumber: "87", name: " lightning bolt " }),
+    ).resolves.toEqual({ id: "bolt" });
+  });
+
+  it("finds a token under its token set from the parent set's code it prints", async () => {
+    await expect(findPrinting(exec, { set: "NEO", collectorNumber: "12", name: "Treasure" })).resolves.toEqual({
+      id: "treasure-tneo",
+    });
+    await expect(findPrinting(exec, { set: "kld", collectorNumber: "9" })).resolves.toEqual({ id: "servo-tkld" });
+    // The set read still wins when the name doesn't say token.
+    await expect(findPrinting(exec, { set: "neo", collectorNumber: "12" })).resolves.toEqual({ id: "neo-12" });
+  });
+
+  it("finds a double-faced card by its front face's name", async () => {
+    await expect(
+      findPrinting(exec, { set: "mid", collectorNumber: "5", name: "Delver of Secrets" }),
+    ).resolves.toEqual({ id: "dfc" });
+  });
+
+  it("falls back to the exact number when no card in the set has the name", async () => {
+    await expect(findPrinting(exec, { set: "clb", collectorNumber: "87", name: "Lightnin Bot" })).resolves.toEqual({
+      id: "clb-87",
+    });
+    await expect(findPrinting(exec, { set: "clb", collectorNumber: "87", name: null })).resolves.toEqual({
+      id: "clb-87",
+    });
+  });
+
   it("returns null for unknown or empty input without a query", async () => {
     await expect(findPrinting(exec, { set: "xyz", collectorNumber: "1" })).resolves.toBeNull();
     const spy = jest.fn();
@@ -222,5 +278,43 @@ describe("normalizeCollectorNumber", () => {
     ["★1", "★1"],
   ])("%j -> %j", (input, expected) => {
     expect(normalizeCollectorNumber(input)).toBe(expected);
+  });
+});
+
+describe("findPrintingsByName", () => {
+  it("finds every printing of the name read, newest first, English before other languages", async () => {
+    await expect(findPrintingsByName(exec, { name: "Goblin Grenade" })).resolves.toEqual([
+      "gg-j22",
+      "gg-m12",
+      "gg-fem",
+      "gg-m12-de",
+    ]);
+  });
+
+  it("still finds it through a letter or two of OCR noise", async () => {
+    const ids = await findPrintingsByName(exec, { name: "Gob1in Grenadc" });
+    expect(ids).toContain("gg-m12");
+    expect(ids).not.toContain("goblin-guide");
+  });
+
+  it("puts the printing with the number read first, and the language read before English", async () => {
+    await expect(findPrintingsByName(exec, { name: "goblin grenade", collectorNumber: "0140" })).resolves.toEqual([
+      "gg-m12",
+      "gg-m12-de",
+      "gg-j22",
+      "gg-fem",
+    ]);
+    const german = await findPrintingsByName(exec, { name: "goblin grenade", lang: "de" });
+    expect(german[0]).toBe("gg-m12-de");
+  });
+
+  it("finds a double faced card by its front face", async () => {
+    await expect(findPrintingsByName(exec, { name: "Delver of Secrets" })).resolves.toEqual(["dfc"]);
+  });
+
+  it("finds nothing for garbage, too-short reads, or LIKE wildcards", async () => {
+    await expect(findPrintingsByName(exec, { name: "xq zzvw" })).resolves.toEqual([]);
+    await expect(findPrintingsByName(exec, { name: "Go" })).resolves.toEqual([]);
+    await expect(findPrintingsByName(exec, { name: "%" })).resolves.toEqual([]);
   });
 });

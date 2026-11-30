@@ -2,7 +2,17 @@
  * Find the card's 4 corners in a camera frame.
  *
  * Tries, in order: the corner model (DETRPose, ONNX) if it's configured and
- * loads; then OpenCV edge/contour search. Each one that fails to load is
+ * loads, with its corners snapped to the card's edges (../refineQuad.ts);
+ * then OpenCV edge/contour search. When the corner model isn't sure
+ * (under POSE_TRUSTED), OpenCV looks too and the outermost of the two wins:
+ * a card is the outermost rectangle, while a half-seen card's guess tends to
+ * fall inside it. Either way an outline that stopped at a black border's
+ * inner edge is grown out to the card's edge (../outerBorder.ts), every
+ * outline is squared into a card's rectangle (../squareCard.ts), a sleeve's
+ * edge is moved in to the card's (../sleeve.ts), and an
+ * outline with nothing card-like inside (a blank sheet of paper) is dropped
+ * (../cardContent.ts).
+ * Each one that fails to load is
  * logged once and skipped, so the detector always works with whatever's
  * left. When nothing finds a card, callers fall back to `guideDetection`,
  * the on-screen guide rectangle.
@@ -10,9 +20,15 @@
 
 import { POSE_MODEL, type PoseModelSpec } from "../model";
 import type { RgbaImage } from "../preprocess";
-import { rectToQuad, type Point, type Quad } from "../geometry";
+import { quadArea, rectToQuad, type Point, type Quad } from "../geometry";
 import { decodePoseOutputs } from "../poseDecode";
 import { pickCardQuad, rotatedRectPoints, type ContourCandidate } from "../contourPick";
+import { refineQuad } from "../refineQuad";
+import { growToOuterBorder } from "../outerBorder";
+import { squareCard } from "../squareCard";
+import { stripSleeve } from "../sleeve";
+import { cardDetail, cardShapeFit } from "../cardContent";
+import { knobs } from "../scoringConfig";
 import { cardGuideRect } from "../../scan/cardGuide";
 import { createSession, loadOrt, type Ort, type OrtSession } from "./ort";
 import {
@@ -25,7 +41,29 @@ import {
 } from "./tensorData";
 import type { Cv, CvMat } from "./opencv";
 
-export type Detection = { quad: Quad; score: number; source: "pose" | "opencv" | "guide" };
+export type Detection = {
+  quad: Quad;
+  score: number;
+  source: "pose" | "opencv" | "guide";
+  /** How card-shaped the final outline is, 0 to 1 (../cardContent.ts). */
+  fit?: number;
+  /** How much detail is inside it (../cardContent.ts). */
+  detail?: number;
+};
+
+/**
+ * The last steps for any outline found: square it into a card's rectangle
+ * (../squareCard.ts), find the card inside a coloured sleeve
+ * (../sleeve.ts), grow it past a black border (../outerBorder.ts), and
+ * drop it when there's no card inside, only something flat like a sheet of
+ * paper (../cardContent.ts).
+ */
+export function finishDetection(frame: RgbaImage, found: Detection): Detection | null {
+  const quad = growToOuterBorder(frame, stripSleeve(frame, squareCard(frame, found.quad).quad));
+  const detail = cardDetail(frame, quad);
+  if (detail < knobs.CARD_MIN_DETAIL) return null;
+  return { ...found, quad, fit: cardShapeFit(quad), detail };
+}
 
 export type CardDetector = {
   readonly kinds: ("pose" | "opencv")[];
@@ -47,6 +85,9 @@ function warnOnce(key: string, message: string, error?: unknown) {
 
 // ---------------------------------------------------------------------------
 // Pose model
+
+/** At or above this the corner model's outline is taken without a second look from OpenCV. */
+export const POSE_TRUSTED = 0.7;
 
 type PoseRunner = (frame: RgbaImage) => Promise<Detection | null>;
 
@@ -192,29 +233,60 @@ export function opencvDetect(cv: Cv, frame: RgbaImage): Detection | null {
 
 // ---------------------------------------------------------------------------
 
+function contains(quad: Quad, p: Point): boolean {
+  let sign = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = quad[i]!;
+    const b = quad[(i + 1) % 4]!;
+    const s = Math.sign((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x));
+    if (s === 0) continue;
+    if (sign === 0) sign = s;
+    else if (s !== sign) return false;
+  }
+  return true;
+}
+
+/**
+ * The larger of two outlines of the same card (either may be missing). The
+ * larger one only wins when it surrounds the other's centre, so OpenCV
+ * finding a book or the mat's edge elsewhere can't pull the outline away.
+ */
+export function outermost(a: Detection | null, b: Detection | null): Detection | null {
+  if (!a || !b) return a ?? b;
+  const [small, large] = quadArea(b.quad) > quadArea(a.quad) ? [a, b] : [b, a];
+  const c = {
+    x: small.quad.reduce((sum, p) => sum + p.x, 0) / 4,
+    y: small.quad.reduce((sum, p) => sum + p.y, 0) / 4,
+  };
+  return contains(large.quad, c) ? large : a;
+}
+
 export async function createCardDetector(
   options: { pose?: PoseModelSpec | null; useOpenCv?: boolean } = {},
 ): Promise<CardDetector> {
   const poseSpec = options.pose === undefined ? POSE_MODEL : options.pose;
   const useOpenCv = options.useOpenCv ?? true;
 
-  const [pose, cv] = await Promise.all([
+  const [pose, opencv] = await Promise.all([
     poseSpec
       ? createPoseRunner(poseSpec).catch((error: unknown) => {
           warnOnce("pose-load", "Card corner model didn't load; using OpenCV only.", error);
           return null;
         })
       : Promise.resolve(null),
+    // Keep OpenCV in its wrapper until we're out of the promise chain: the
+    // module has its own `then`, so resolving a promise with it re-resolves
+    // forever and freezes the tab (see ./opencv.ts).
     useOpenCv
       ? import("./opencv")
           .then((mod) => mod.loadOpenCv())
-          .then((wrapped) => wrapped.cv)
           .catch((error: unknown) => {
             warnOnce("opencv-load", "OpenCV didn't load; card edge detection is off.", error);
             return null;
           })
       : Promise.resolve(null),
   ]);
+  const cv = opencv?.cv ?? null;
 
   const kinds: ("pose" | "opencv")[] = [];
   if (pose) kinds.push("pose");
@@ -225,22 +297,27 @@ export async function createCardDetector(
     kinds,
     async detect(frame) {
       if (disposed) throw new Error("Detector was disposed");
+      let fromPose: Detection | null = null;
       if (pose) {
         try {
           const found = await pose.run(frame);
-          if (found) return found;
+          // The model's corners can be several percent off; snap them to the card's edges.
+          if (found) fromPose = finishDetection(frame, { ...found, quad: refineQuad(frame, found.quad) });
         } catch (error) {
           warnOnce("pose-run", "Card corner model failed on a frame.", error);
         }
       }
+      if (fromPose && fromPose.score >= POSE_TRUSTED) return fromPose;
+      let fromOpenCv: Detection | null = null;
       if (cv) {
         try {
-          return opencvDetect(cv, frame);
+          const found = opencvDetect(cv, frame);
+          if (found) fromOpenCv = finishDetection(frame, found);
         } catch (error) {
           warnOnce("opencv-run", "OpenCV card detection failed on a frame.", error);
         }
       }
-      return null;
+      return outermost(fromPose, fromOpenCv);
     },
     dispose() {
       disposed = true;
