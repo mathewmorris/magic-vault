@@ -38,6 +38,8 @@ type Props = {
   onRetry?: (itemId: number) => void;
   /** Mark it to rescan later, or take the mark off. */
   onLater?: (itemId: number, later: boolean) => void;
+  /** Show the dev numbers: each snap's steps and where the time goes. */
+  debug?: boolean;
 };
 
 const STATUS_LABEL: Record<SnapItem["status"], string> = {
@@ -64,6 +66,7 @@ export default function SnapQueue({
   onDismiss,
   onRetry,
   onLater,
+  debug = false,
 }: Props) {
   const summary = snapSummary(items);
   const newestFirst = [...items].reverse();
@@ -87,7 +90,7 @@ export default function SnapQueue({
         {formatSnapSummary(summary)}
       </p>
       <SnapPace items={items} working={summary.working} />
-      <SnapMetricsLine items={items} />
+      <SnapMetricsLine items={items} debug={debug} />
       {items.length === 0 ? (
         <p className="text-gray-400">Put a card down. Once the picture is good it snaps it and you can go to the next.</p>
       ) : (
@@ -117,7 +120,7 @@ export default function SnapQueue({
                   onUndo={onUndo}
                 />
                 <SnapActions item={item} busy={busy} onDismiss={onDismiss} onRetry={onRetry} onLater={onLater} />
-                {item.trace && item.trace.length > 0 && <SnapTraceList steps={item.trace} turned={item.turned} />}
+                {debug && item.trace && item.trace.length > 0 && <SnapTraceList steps={item.trace} turned={item.turned} />}
               </div>
             </li>
           ))}
@@ -137,7 +140,7 @@ const STEP_LABEL: Record<StepName, string> = {
 };
 
 /** Auto-add rate, pace, what a 100-card deck would take, and where the time goes. */
-function SnapMetricsLine({ items }: { items: SnapItem[] }) {
+function SnapMetricsLine({ items, debug }: { items: SnapItem[]; debug: boolean }) {
   const metrics = snapMetrics(items);
   if (metrics.autoRate === null) return null;
   const parts = [`${Math.round(metrics.autoRate * 100)}% added on their own`];
@@ -151,7 +154,7 @@ function SnapMetricsLine({ items }: { items: SnapItem[] }) {
   return (
     <div data-testid="snap-metrics" className="flex flex-col gap-1 text-xs text-gray-400">
       <p>{parts.join(", ")}</p>
-      {steps.length > 0 && <p>Average per card: {steps.join(", ")}</p>}
+      {debug && steps.length > 0 && <p>Average per card: {steps.join(", ")}</p>}
     </div>
   );
 }

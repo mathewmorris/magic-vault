@@ -398,9 +398,10 @@ describe("AiScanner", () => {
     const detectorLoad = jest.fn(() => new Promise(() => undefined));
     mockState.detectorLoad = detectorLoad;
 
-    render(<Harness onUnavailable={onUnavailable} />);
+    render(<Harness onUnavailable={onUnavailable} debug />);
 
     await waitFor(() => expect(detectorLoad).toHaveBeenCalled());
+    // The note on how it reads without pictures is for the debug view only.
     expect(screen.getByText(/No card pictures are indexed yet/)).toBeTruthy();
     expect(onUnavailable).not.toHaveBeenCalled();
   });
@@ -1010,14 +1011,14 @@ describe("snap mode", () => {
     expect(screen.queryByTestId("lock-banner")).toBeNull();
   });
 
-  test("a blurry card: it says hold still with the numbers, then snaps the sharpest picture but waits for a tap", async () => {
+  test("a blurry card: it says hold still (the numbers only in the debug view), then snaps the sharpest picture but waits for a tap", async () => {
     // Arrange
     snapOn();
     mockLook.sharpness = 120;
     cardInView();
 
     // Act
-    render(<Harness />);
+    render(<Harness debug />);
 
     // Assert: it tells you why it's waiting.
     // (A longer wait than the default second: CI's runner can be slow to get the first soft look in.)
@@ -1038,6 +1039,21 @@ describe("snap mode", () => {
     expect(mockAdd).toHaveBeenCalledWith(expect.objectContaining({ id: "bolt-m11" }));
   });
 
+
+  test("outside the debug view the blurry-card line has no numbers", async () => {
+    // Arrange
+    snapOn();
+    mockLook.sharpness = 120;
+    cardInView();
+
+    // Act
+    render(<Harness />);
+
+    // Assert
+    expect((await screen.findByTestId("scan-soft", undefined, { timeout: 5000 })).textContent).toBe(
+      "Hold still, getting a sharper picture.",
+    );
+  });
   test("a card that sharpens up after a soft look is snapped and added on its own", async () => {
     // Arrange
     snapOn();

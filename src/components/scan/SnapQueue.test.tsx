@@ -108,7 +108,9 @@ describe("SnapQueue buttons, trace and metrics", () => {
     ];
 
     // Act
-    show([item(1, { at: 0, status: "added", option: bolt, ms: 3000, trace, turned: true, timings: { read: { ms: 800 } } })]);
+    show([item(1, { at: 0, status: "added", option: bolt, ms: 3000, trace, turned: true, timings: { read: { ms: 800 } } })], {
+      debug: true,
+    });
 
     // Assert
     expect(screen.getByTestId("snap-trace").textContent).toContain("turned it right side up");
@@ -118,5 +120,18 @@ describe("SnapQueue buttons, trace and metrics", () => {
     ]);
     expect(screen.getByTestId("snap-metrics").textContent).toContain("100% added on their own");
     expect(screen.getByTestId("snap-metrics").textContent).toContain("read 800 ms");
+  });
+
+  test("without the debug view: no step list or per-step times, just the summary", () => {
+    // Arrange
+    const trace = [{ step: "Decision", detail: "Added Lightning Bolt.", tone: "ok" as const }];
+
+    // Act
+    show([item(1, { at: 0, status: "added", option: bolt, ms: 3000, trace, timings: { read: { ms: 800 } } })]);
+
+    // Assert
+    expect(screen.queryByTestId("snap-trace")).toBeNull();
+    expect(screen.getByTestId("snap-metrics").textContent).toContain("100% added on their own");
+    expect(screen.getByTestId("snap-metrics").textContent).not.toContain("read 800 ms");
   });
 });

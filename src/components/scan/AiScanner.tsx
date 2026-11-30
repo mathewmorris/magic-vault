@@ -1560,7 +1560,7 @@ export default function AiScanner({
   return (
     // Browsers only allow sound after a tap, so any tap here unlocks the chime.
     <div className="flex flex-col gap-4" onPointerDown={() => soundOn && signalRef.current?.unlock()}>
-      {textOnly && (
+      {debug && textOnly && (
         <p className="text-sm text-gray-400">
           No card pictures are indexed yet, so this reads the name, the set and number at the bottom (on
           older cards the number and copyright year) and the type line, then compares the card&apos;s art with each
@@ -1687,7 +1687,7 @@ export default function AiScanner({
         <p className="text-sm text-gray-400" data-testid="scan-soft">
           {snapMode
             ? `Hold still, getting a sharper picture${
-                softScore !== null
+                debug && softScore !== null
                   ? ` (text sharpness ${Math.round(softScore)}, needs ${knobs.TEXT_SHARPNESS_MIN})`
                   : ""
               }.`
@@ -1736,6 +1736,7 @@ export default function AiScanner({
       {(snapMode || snaps.length > 0) && (
         <SnapQueue
           items={snaps}
+          debug={debug}
           collectionName={scan.collectionName}
           canAdd={canAdd(scan)}
           undoId={snapUndoId}
