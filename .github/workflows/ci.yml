@@ -255,3 +255,59 @@ jobs:
             test-results/
             e2e-out/card.png
           retention-days: 7
+
+  homelab:
+    # The homelab image (compose.homelab.yaml) end to end: build it, start the
+    # stack, add three real cards, run the picture indexer and check the app
+    # matches each picture to its own card. Where Mat dials in the scanner on
+    # his own box (docs/homelab.md).
+    name: Homelab picture index
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      # On a PR, HEAD is the merge commit and HEAD^1 is the base branch.
+      - name: Check for homelab or scanner changes
+        id: changes
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || \
+             git diff --name-only HEAD^1 HEAD | grep -qE '^(Dockerfile\.homelab|compose\.homelab\.yaml|\.env\.homelab\.example|\.dockerignore|package(-lock)?\.json|prisma/|scripts/embed-cards\.ts|src/server/recognition/|src/utils/recognition/|src/server/api/routers/scan\.ts|e2e/homelab/|\.github/workflows/ci\.yml$)'; then
+            echo "homelab=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No homelab or scanner changes, skipping."
+          fi
+
+      - name: Settings for the stack
+        if: steps.changes.outputs.homelab == 'true'
+        run: |
+          sed -e 's|^NEXTAUTH_SECRET=.*|NEXTAUTH_SECRET=ci|' \
+              -e 's|^NEXTAUTH_URL=.*|NEXTAUTH_URL=http://localhost:3000|' \
+              -e 's|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=ci|' \
+              -e 's|^DATABASE_URL=.*|DATABASE_URL=postgresql://magic_vault:ci@db:5432/magic_vault|' \
+              .env.homelab.example > .env.homelab
+
+      - name: Build and start
+        if: steps.changes.outputs.homelab == 'true'
+        run: |
+          docker compose -f compose.homelab.yaml up -d --build
+          for i in $(seq 1 90); do curl -sf -o /dev/null http://127.0.0.1:3000 && break; sleep 2; done
+          curl -sf -o /dev/null http://127.0.0.1:3000
+
+      - name: Add cards
+        if: steps.changes.outputs.homelab == 'true'
+        run: docker compose -f compose.homelab.yaml exec -T app node e2e/homelab/check.mjs add-cards
+
+      - name: Index the pictures
+        if: steps.changes.outputs.homelab == 'true'
+        run: docker compose -f compose.homelab.yaml --profile index run --rm indexer
+
+      - name: Match each picture
+        if: steps.changes.outputs.homelab == 'true'
+        run: docker compose -f compose.homelab.yaml exec -T app node e2e/homelab/check.mjs match
+
+      - name: Stack logs
+        if: failure() && steps.changes.outputs.homelab == 'true'
+        run: docker compose -f compose.homelab.yaml logs --tail 200
