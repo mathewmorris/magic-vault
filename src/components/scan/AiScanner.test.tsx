@@ -930,9 +930,31 @@ describe("training log (debug view only)", () => {
     render(<Harness debug />);
     await waitFor(() => expect(mockAdd).toHaveBeenCalledTimes(1));
     expect(log()[0]).toMatchObject({ how: "auto", chosen: "bolt-m11", confident: true });
+    // What each part read, for the part-by-part report card.
+    expect(log()[0]!.reads).toMatchObject({ name: "Lightning Bolt", set: "m11", number: "149", foil: "nonfoil" });
 
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(log()[0]!.undone).toBe(true);
+  });
+
+  test("a card picked from the check later pile is logged too, with what each part read", async () => {
+    // Arrange: an unsure card goes in a deck run's pile.
+    mockRunCards.length = 0;
+    render(<Harness debug />);
+    fireEvent.click(await screen.findByRole("button", { name: "Start deck run" }));
+    makeUnsure();
+    cardInView();
+    await screen.findByTestId("deck-run-pile-note");
+    expect(log()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+
+    // Act
+    fireEvent.click(within(screen.getByTestId("deck-run-pile")).getByRole("button", { name: /Lightning Bolt M11 #149/ }));
+
+    // Assert
+    await waitFor(() => expect(log()).toHaveLength(1));
+    expect(log()[0]).toMatchObject({ how: "picked", chosen: "bolt-m11", confident: false });
+    expect(log()[0]!.reads?.name).toBe("Lightning Bolt");
   });
 
   test("nothing is logged outside the debug view", async () => {
