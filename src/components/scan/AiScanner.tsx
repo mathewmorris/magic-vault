@@ -22,10 +22,12 @@
  *      Rescan does that too and looks at the card again.
  *      Not sure: it looks again, up to MAX_SCAN_ATTEMPTS bursts on the same
  *      card, then shows the matches for a manual pick.
- *   5. Deck run (./DeckRun): a timed run through a whole deck. Sure cards
- *      are added even with "Auto add when sure" off, and a card it isn't sure
- *      about goes into a "check later" pile instead of the pick list, so the
- *      run keeps moving.
+ *   5. Deck run (./DeckRun): a timed run through a whole deck, which builds
+ *      a deck as it goes. Sure cards are added even with "Auto add when sure"
+ *      off. A card it isn't sure about after its looks is judged once more
+ *      (runVerdict): a good guess is added and marked as a guess, with a
+ *      one-tap fix; the rest go into a "check later" pile instead of the
+ *      pick list, so the run keeps moving.
  *   6. Snap mode (the "Snap mode" switch, for a signed-in user with a
  *      collection; works in a deck run too): taking the picture and working
  *      out the card are split, so you don't hold each card until it's known.
@@ -68,7 +70,7 @@ import type { RecognitionCandidate } from "~/utils/recognition/fuse";
 import { logScan, markLastUndone } from "~/utils/recognition/scanLog";
 import { encodeSymbol, SYMBOL_SIZE } from "~/utils/recognition/setSymbol";
 import type { SetSymbolOutcome } from "~/utils/recognition/orientation";
-import DeckRun, { type DeckRunState } from "./DeckRun";
+import DeckRun, { type DeckRunState, type RunDeck } from "./DeckRun";
 import SnapQueue from "./SnapQueue";
 import FocusCalibration, { type FocusReading } from "./FocusCalibration";
 import ScoringTuner from "./ScoringTuner";
@@ -84,9 +86,11 @@ import {
   MAX_SCAN_ATTEMPTS,
   bestOf,
   captureMaxSide,
+  runVerdict,
   sureMatch,
   AUTO_ADD_MIN_SCORE,
 } from "~/utils/recognition/scanLoop";
+import { applyRunChanges, diffCards } from "~/utils/scan/deckRun";
 import { cardDetail } from "~/utils/recognition/cardContent";
 import { turnUpright } from "~/utils/recognition/upright";
 import { buildSnapTrace } from "~/utils/scan/snapTrace";
@@ -254,6 +258,8 @@ type Lock = {
   autoAdded: boolean;
   /** ...and Undo took it back out. */
   undone: boolean;
+  /** A deck run added it on a good guess, not sure. */
+  guess?: boolean;
 };
 
 const CORNER_LABELS = ["TL", "TR", "BR", "BL"] as const;
@@ -602,6 +608,11 @@ function LockBanner({
         />
       )}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
+        {lock.guess && !lock.undone && (
+          <p className="text-xs font-semibold uppercase text-yellow-300" data-testid="locked-guess">
+            Best guess
+          </p>
+        )}
         <p data-testid="locked-name" className="truncate text-2xl font-bold leading-tight sm:text-3xl">
           {option.name}
         </p>
@@ -855,9 +866,9 @@ export default function AiScanner({
     return () => clearTimeout(id);
   }, [flashId, timing.flashMs]);
 
-  /** Sure about it: lock on, signal, and add it if allowed. */
+  /** Sure about it (or, in a deck run, a good guess): lock on, signal, and add it if allowed. */
   const lockOnto = useCallback(
-    (kept: KeptScan, candidate: RecognitionCandidate, reason: RearmReason | "manual") => {
+    (kept: KeptScan, candidate: RecognitionCandidate, reason: RearmReason | "manual", guess = false) => {
       const option = toOption(candidate);
       // The same card nudged in place (the outline jumped but never left):
       // nothing new to add or announce.
@@ -866,7 +877,7 @@ export default function AiScanner({
       const current = scanRef.current;
       const autoAdded = (autoAddRef.current || runRef.current?.phase === "running") && canAdd(current);
       currentCardRef.current = option.id;
-      updateLock({ scanId: kept.id, option, autoAdded, undone: false });
+      updateLock({ scanId: kept.id, option, autoAdded, undone: false, ...(guess ? { guess } : {}) });
       setView(kept);
       setSelectedCardId(option.id);
       setListOpen(!autoAdded);
@@ -884,7 +895,7 @@ export default function AiScanner({
           logScan({
             how: "auto",
             chosen: option.id,
-            confident: true,
+            confident: !guess,
             candidates: kept.result?.candidates ?? [],
             ...(kept.setSymbol ? { symbol: encodeSymbol(kept.setSymbol.mask) } : {}),
           });
@@ -916,15 +927,41 @@ export default function AiScanner({
       updateLock(null);
       currentCardRef.current = null;
       setNotice(null);
-      // In a deck run, an unsure card goes in the pile and the run goes on.
+      // In a deck run the best look gets one more, looser judging (see
+      // runVerdict): a good guess goes in, marked as a guess; anything else
+      // goes in the pile, and the run goes on.
       const candidates = shown.result?.candidates ?? [];
       if (runRef.current?.phase === "running" && candidates.length > 0) {
-        const item = { id: shown.id, ocrName: shown.ocr?.name ?? null, options: candidates.map(toOption) };
+        const ocrName = shown.ocr?.name ?? null;
+        const verdict = runVerdict(shown.result);
+        // Blurry text is never trusted, as a guess either.
+        const blurry = shown.textSharpness !== null && shown.textSharpness < knobs.TEXT_SHARPNESS_MIN;
+        if ((verdict.kind === "guess" || verdict.kind === "sure") && !blurry && canAdd(scanRef.current)) {
+          const option = toOption(verdict.pick);
+          // The same card nudged in place: already in, nothing new.
+          if (seriesReasonRef.current === "swap" && currentCardRef.current === option.id) return;
+          const guess = {
+            id: shown.id,
+            ocrName,
+            option,
+            options: candidates.filter((other) => other.card.id !== option.id).map(toOption),
+          };
+          lockOnto(shown, verdict.pick, seriesReasonRef.current, true);
+          setRun((current) => (current ? { ...current, guesses: [...current.guesses, guess] } : current));
+          setPileNote(`Best guess: ${option.name}. Fix it in the run panel if it's wrong.`);
+          return;
+        }
+        const noIdea = verdict.kind === "noIdea";
+        const item = { id: shown.id, ocrName, options: candidates.map(toOption), ...(noIdea ? { noIdea } : {}) };
         setRun((current) => (current ? { ...current, checkLater: [...current.checkLater, item] } : current));
         setView(null);
         setListOpen(false);
         setSelectedCardId(null);
-        setPileNote(`Not sure about ${item.ocrName ?? "that one"}, so it's in check later. Next card.`);
+        setPileNote(
+          noIdea
+            ? "No idea on that one, so it's in check later. Next card."
+            : `Not sure about ${ocrName ?? "that one"}, so it's in check later. Next card.`,
+        );
         scanRef.current.clearAdded();
         return;
       }
@@ -933,7 +970,7 @@ export default function AiScanner({
       setSelectedCardId(shown.result?.candidates[0]?.card.id ?? null);
       scanRef.current.clearAdded();
     },
-    [updateLock],
+    [updateLock, lockOnto],
   );
 
   /** Point the lens at the card again (not when focus is held: it's calibrated for this spot). */
@@ -1409,6 +1446,11 @@ export default function AiScanner({
 
   const undo = () => {
     const current = lockRef.current;
+    // A deck run's guess comes out the guess's way: into the pile.
+    if (current?.guess && !current.undone) {
+      void fixGuess(current.scanId, null);
+      return;
+    }
     if (!current || !lockOwnsLastAdd(current)) return;
     scan.undo();
     if (debug && loggedRef.current?.startsWith(`${current.scanId}:`)) {
@@ -1423,7 +1465,13 @@ export default function AiScanner({
   /** Clear the lock (taking its copy back out) and look at the card in view again. */
   const rescan = () => {
     const current = lockRef.current;
-    if (current && lockOwnsLastAdd(current)) scan.undo();
+    if (current && lockOwnsLastAdd(current)) {
+      scan.undo();
+      // A guess being looked at again isn't a guess any more.
+      if (current.guess) {
+        setRun((run) => (run ? { ...run, guesses: run.guesses.filter((guess) => guess.id !== current.scanId) } : run));
+      }
+    }
     updateLock(null);
     currentCardRef.current = null;
     attemptsRef.current = 0;
@@ -1452,35 +1500,26 @@ export default function AiScanner({
     scan.clearAdded();
   };
 
-  // A deck run counts each copy added while it's open, with the time
-  // (Undo takes the last one off again).
-  const addedCountRef = useRef(scan.added.length);
+  // A deck run counts each copy added while it's open, with the time. A
+  // copy taken back out (Undo, a fixed guess) comes off again.
   const addedListRef = useRef(scan.added);
   useEffect(() => {
-    const previous = addedCountRef.current;
     const previousList = addedListRef.current;
-    addedCountRef.current = scan.added.length;
     addedListRef.current = scan.added;
-    if (scan.added.length === previous) return;
+    const { added, removed } = diffCards(previousList, scan.added);
+    if (added.length === 0 && removed.length === 0) return;
     // A snap's copy taken back out (its Undo, or the session list's): that
     // snap goes back to picking.
-    for (const removed of previousList.slice(scan.added.length).reverse()) {
+    for (const cardId of removed) {
       const snapped = lastAdded(snapsRef.current);
-      if (snapped?.option?.id === removed.cardId) dispatchSnap({ type: "undone", id: snapped.id });
+      if (snapped?.option?.id === cardId) dispatchSnap({ type: "undone", id: snapped.id });
     }
-    const fresh = scan.added.slice(previous);
-    setRun((current) => {
-      if (!current) return current;
-      if (fresh.length > 0) {
-        const at = Date.now();
-        return { ...current, adds: [...current.adds, ...fresh.map((entry) => ({ cardId: entry.cardId, at }))] };
-      }
-      return { ...current, adds: current.adds.slice(0, Math.max(0, current.adds.length - (previous - scan.added.length))) };
-    });
+    const at = Date.now();
+    setRun((current) => (current ? { ...current, adds: applyRunChanges(current.adds, added, removed, at) } : current));
   }, [scan.added, dispatchSnap]);
 
-  const startRun = () => {
-    setRun({ phase: "running", startedAt: Date.now(), endedAt: null, adds: [], checkLater: [] });
+  const startRun = (deck: RunDeck) => {
+    setRun({ phase: "running", startedAt: Date.now(), endedAt: null, adds: [], checkLater: [], guesses: [], deck });
     setPileNote(null);
     if (soundOn) signalRef.current?.unlock();
   };
@@ -1492,6 +1531,49 @@ export default function AiScanner({
     setRun((current) =>
       current ? { ...current, checkLater: current.checkLater.filter((item) => item.id !== itemId) } : current,
     );
+  /**
+   * A deck run's guess was wrong: take its copy out and add the right one, or
+   * (no option) put it in the check later pile instead.
+   */
+  const fixGuess = async (itemId: number, option: MatchOption | null) => {
+    const guess = runRef.current?.guesses.find((entry) => entry.id === itemId);
+    if (!guess || (guess.fixed ?? false) || (guess.busy ?? false)) return;
+    const patch = (change: Partial<typeof guess>) =>
+      setRun((current) =>
+        current
+          ? { ...current, guesses: current.guesses.map((entry) => (entry.id === itemId ? { ...entry, ...change } : entry)) }
+          : current,
+      );
+    patch({ busy: true });
+    if (!(await scan.remove(guess.option.id))) {
+      patch({ busy: false });
+      return;
+    }
+    // Its lock is out of date now.
+    if (lockRef.current?.scanId === itemId) {
+      updateLock(null);
+      currentCardRef.current = null;
+      setView(null);
+      setListOpen(false);
+      setSelectedCardId(null);
+    }
+    setPileNote(null);
+    if (option && (await scan.add(option))) {
+      const others = [guess.option, ...guess.options.filter((other) => other.id !== option.id)];
+      patch({ option, options: others, fixed: true, busy: false });
+      return;
+    }
+    const item = { id: itemId, ocrName: guess.ocrName, options: [guess.option, ...guess.options] };
+    setRun((current) =>
+      current
+        ? {
+            ...current,
+            guesses: current.guesses.filter((entry) => entry.id !== itemId),
+            checkLater: [...current.checkLater, item],
+          }
+        : current,
+    );
+  };
   /** Snap mode: the right card picked for a snap it wasn't sure about. */
   const pickSnap = async (itemId: number, option: MatchOption) => {
     const item = snapsRef.current.find((entry) => entry.id === itemId);
@@ -1584,6 +1666,8 @@ export default function AiScanner({
         onClose={() => setRun(null)}
         onPick={pickFromPile}
         onSkip={dropFromPile}
+        onFixGuess={(itemId, option) => void fixGuess(itemId, option)}
+        onDeckRenamed={(name) => setRun((current) => (current ? { ...current, deck: { ...current.deck, name } } : current))}
       />
       {(loadState.status === "idle" || loadingProgress !== null) && (
         <div role="status" className="flex flex-col gap-1 text-sm">

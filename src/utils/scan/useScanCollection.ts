@@ -139,6 +139,28 @@ export function useScanCollection(requestedCollection: string | null) {
     );
   };
 
+  /**
+   * Take one copy of a card back out, not just the last add: the latest copy
+   * of it this session added, from the collection it went into. For fixing a
+   * deck run's guess after more cards went in. Resolves true once it's out.
+   */
+  const remove = (cardId: string): Promise<boolean> => {
+    const entry = [...added].reverse().find((item) => item.cardId === cardId);
+    if (!entry) return Promise.resolve(false);
+    return removeCard
+      .mutateAsync({ collectionId: entry.collectionId, cardId })
+      .then(() => {
+        setAdded((list) => {
+          const index = list.lastIndexOf(entry);
+          return index === -1 ? list : [...list.slice(0, index), ...list.slice(index + 1)];
+        });
+        setAddedName(null);
+        void utils.collection.cards.invalidate({ collectionId: entry.collectionId });
+        return true;
+      })
+      .catch(() => false); // removeCard.error shows it
+  };
+
   return {
     auth,
     signInUrl,
@@ -154,6 +176,7 @@ export function useScanCollection(requestedCollection: string | null) {
     clearAdded,
     add,
     undo,
+    remove,
     adding: addCard.isLoading || createCollection.isLoading,
     addError: addCard.error?.message ?? createCollection.error?.message ?? null,
     undoing: removeCard.isLoading,

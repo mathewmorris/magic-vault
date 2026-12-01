@@ -19,6 +19,15 @@ const GROUPS: { title: string; knobs: [KnobName, string][] }[] = [
     ],
   },
   {
+    title: "Deck run: guess or no idea (after 3 looks)",
+    knobs: [
+      ["GUESS_MIN_SCORE", "Score a good guess needs"],
+      ["GUESS_MARGIN", "Lead over the next card a guess needs"],
+      ["GUESS_SIGNALS", "Cues that must agree with a guess"],
+      ["NO_IDEA_SCORE", "Under this score it has no idea"],
+    ],
+  },
+  {
     title: "Finding the card",
     knobs: [
       ["DETECT_MIN_SCORE", "How sure of the outline before it locks"],
@@ -216,7 +225,9 @@ export default function ScoringTuner() {
                   <input
                     type="number"
                     step={
-                      name === "CONFIDENT_SIGNALS" || name === "CARD_MIN_CORNER_ANGLE" || name === "CARD_MIN_DETAIL"
+                      name === "CONFIDENT_SIGNALS" ||
+                      name === "GUESS_SIGNALS" ||
+                      name === "CARD_MIN_CORNER_ANGLE" || name === "CARD_MIN_DETAIL"
                         ? 1
                         : name === "TEXT_SHARPNESS_MIN"
                           ? 50

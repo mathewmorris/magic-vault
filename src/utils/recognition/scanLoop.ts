@@ -1,13 +1,22 @@
 /**
  * The rules behind the AI scanner's hands-free loop: when a scan is sure
  * enough to add the card by itself, how many looks it takes at a card it
- * isn't sure about before asking, and how big a camera frame has to be for
- * the models to read the card.
+ * isn't sure about before asking, what a deck run does with a card it never
+ * got sure of, and how big a camera frame has to be for the models to read
+ * the card.
  *
  * Pure, so the numbers are unit tested and live in one place.
  */
 
-import { CONFIDENT_SIMILARITY, type RecognitionCandidate, type RecognitionResult } from "./fuse";
+import {
+  CONFIDENT_SIMILARITY,
+  COUNTED_SIGNALS,
+  knobs,
+  signalAgrees,
+  signalContradicts,
+  type RecognitionCandidate,
+  type RecognitionResult,
+} from "./fuse";
 import type { Quad } from "./geometry";
 import { CARD_HEIGHT, TEXT_SCALE } from "./model";
 
@@ -38,6 +47,38 @@ export function sureMatch(result: RecognitionResult | null): RecognitionCandidat
   const top = result?.candidates[0];
   if (!result?.confident || !top) return null;
   return top.score >= AUTO_ADD_MIN_SCORE ? top : null;
+}
+
+/**
+ * What a deck run does with a card once its looks are used up, judged on
+ * the best look (see the deck run bars in scoringConfig.ts):
+ *  - sure: add it, like any sure scan.
+ *  - guess: add it anyway, marked as a guess the user can fix.
+ *  - unsure: the check later pile, as before.
+ *  - noIdea: the check later pile, marked as no idea.
+ */
+export type RunVerdict =
+  | { kind: "sure"; pick: RecognitionCandidate }
+  | { kind: "guess"; pick: RecognitionCandidate }
+  | { kind: "unsure" }
+  | { kind: "noIdea" };
+
+export function runVerdict(result: RecognitionResult | null): RunVerdict {
+  const sure = sureMatch(result);
+  if (sure) return { kind: "sure", pick: sure };
+  const top = result?.candidates[0];
+  if (!top || top.score < knobs.NO_IDEA_SCORE) return { kind: "noIdea" };
+
+  // Same veto as sure: anything read clearly that says it's another card.
+  if (top.signals.some(signalContradicts)) return { kind: "unsure" };
+  const runnerUp = result.candidates[1];
+  const margin = runnerUp ? top.score - runnerUp.score : Infinity;
+  const agreeing = new Set(
+    top.signals.filter((e) => COUNTED_SIGNALS.includes(e.signal) && signalAgrees(e)).map((e) => e.signal),
+  );
+  const good =
+    top.score >= knobs.GUESS_MIN_SCORE && margin >= knobs.GUESS_MARGIN && agreeing.size >= knobs.GUESS_SIGNALS;
+  return good ? { kind: "guess", pick: top } : { kind: "unsure" };
 }
 
 /**

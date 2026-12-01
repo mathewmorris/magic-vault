@@ -1,7 +1,11 @@
 import {
   DECK_RUN_GOAL_MS,
   DECK_RUN_TARGET,
+  applyRunChanges,
   countPips,
+  deckChanges,
+  defaultRunDeckName,
+  diffCards,
   deckRunStats,
   formatDuration,
   type RunAdd,
@@ -311,5 +315,119 @@ describe("formatDuration", () => {
     [NaN, "0:00"],
   ])("%p ms is %s", (ms, expected) => {
     expect(formatDuration(ms)).toBe(expected);
+  });
+});
+
+describe("diffCards", () => {
+  const list = (...ids: string[]) => ids.map((cardId) => ({ cardId }));
+
+  test("a copy added at the end is added", () => {
+    // Arrange
+    const prev = list("elf", "bolt");
+
+    // Act
+    const diff = diffCards(prev, list("elf", "bolt", "elf"));
+
+    // Assert
+    expect(diff).toEqual({ added: ["elf"], removed: [] });
+  });
+
+  test("a copy taken out of the middle is removed, whatever order the rest is in", () => {
+    // Arrange
+    const prev = list("elf", "bolt", "elf", "forest");
+
+    // Act
+    const diff = diffCards(prev, list("elf", "elf", "forest"));
+
+    // Assert
+    expect(diff).toEqual({ added: [], removed: ["bolt"] });
+  });
+
+  test("a guess swapped for another card is one out and one in", () => {
+    // Arrange
+    const prev = list("elf", "bolt-2xm", "forest");
+
+    // Act
+    const diff = diffCards(prev, list("elf", "forest", "bolt-m11"));
+
+    // Assert
+    expect(diff).toEqual({ added: ["bolt-m11"], removed: ["bolt-2xm"] });
+  });
+
+  test("no change is no change", () => {
+    expect(diffCards(list("a", "b"), list("a", "b"))).toEqual({ added: [], removed: [] });
+  });
+});
+
+describe("applyRunChanges", () => {
+  test("drops the latest add of a removed card and keeps the others' times", () => {
+    // Arrange
+    const adds: RunAdd[] = [
+      { cardId: "elf", at: 1 },
+      { cardId: "bolt", at: 2 },
+      { cardId: "elf", at: 3 },
+    ];
+
+    // Act
+    const next = applyRunChanges(adds, ["forest"], ["elf"], 9);
+
+    // Assert
+    expect(next).toEqual([
+      { cardId: "elf", at: 1 },
+      { cardId: "bolt", at: 2 },
+      { cardId: "forest", at: 9 },
+    ]);
+  });
+
+  test("removing a card that isn't there changes nothing", () => {
+    const adds: RunAdd[] = [{ cardId: "elf", at: 1 }];
+    expect(applyRunChanges(adds, [], ["bolt"], 9)).toEqual(adds);
+  });
+});
+
+describe("deckChanges", () => {
+  test("adds what the run has that the deck doesn't yet, in scan order", () => {
+    // Arrange
+    const adds: RunAdd[] = [
+      { cardId: "elf", at: 1 },
+      { cardId: "bolt", at: 2 },
+      { cardId: "elf", at: 3 },
+    ];
+
+    // Act
+    const changes = deckChanges(new Map([["elf", 1]]), adds);
+
+    // Assert
+    expect(changes).toEqual([
+      { cardId: "elf", delta: 1 },
+      { cardId: "bolt", delta: 1 },
+    ]);
+  });
+
+  test("takes out copies the run no longer has", () => {
+    // Arrange
+    const synced = new Map([
+      ["elf", 2],
+      ["bolt", 1],
+    ]);
+
+    // Act
+    const changes = deckChanges(synced, [{ cardId: "elf", at: 1 }]);
+
+    // Assert
+    expect(changes).toEqual([
+      { cardId: "elf", delta: -1 },
+      { cardId: "bolt", delta: -1 },
+    ]);
+  });
+
+  test("nothing to do once they match", () => {
+    expect(deckChanges(new Map([["elf", 1]]), [{ cardId: "elf", at: 1 }])).toEqual([]);
+  });
+});
+
+describe("defaultRunDeckName", () => {
+  test("names the run for the day", () => {
+    expect(defaultRunDeckName(new Date(2026, 11, 1, 12))).toBe("Deck run, Dec 1");
   });
 });

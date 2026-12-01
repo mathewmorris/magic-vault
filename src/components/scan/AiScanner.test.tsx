@@ -37,6 +37,12 @@ const mockFetch = jest.fn();
 const mockRunCards: unknown[] = [];
 const mockCaptureCard = jest.fn();
 const mockOcrRead = jest.fn();
+/** The deck a deck run builds: what the deck router was asked to do. */
+const mockDeckCreate = jest.fn((input: { name: string }) => Promise.resolve({ id: "deck-1", name: input.name }));
+const mockDeckAdd = jest.fn((_input: unknown) => Promise.resolve({}));
+const mockDeckRemove = jest.fn((_input: unknown) => Promise.resolve({ removed: true }));
+const mockDeckMove = jest.fn((_input: unknown) => Promise.resolve({}));
+const mockDecks: { id: string; name: string; cardCount: number }[] = [];
 
 jest.mock("~/utils/api", () => ({
   api: {
@@ -44,6 +50,14 @@ jest.mock("~/utils/api", () => ({
     scan: {
       status: { useQuery: () => mockState.status },
       runCards: { useQuery: () => ({ data: mockRunCards }) },
+    },
+    deck: {
+      getAll: { useQuery: () => ({ data: mockDecks }) },
+      create: { useMutation: () => ({ mutateAsync: mockDeckCreate, isLoading: false }) },
+      rename: { useMutation: () => ({ mutateAsync: jest.fn() }) },
+      addCard: { useMutation: () => ({ mutateAsync: mockDeckAdd }) },
+      removeCard: { useMutation: () => ({ mutateAsync: mockDeckRemove }) },
+      moveCard: { useMutation: () => ({ mutateAsync: mockDeckMove, isLoading: false }) },
     },
   },
 }));
@@ -215,6 +229,7 @@ const readyStatus: StatusResult = {
 
 const mockAdd = jest.fn();
 const mockUndo = jest.fn();
+const mockRemove = jest.fn();
 
 type HarnessProps = {
   onUnavailable?: (notice: string) => void;
@@ -254,6 +269,15 @@ function Harness({
       mockUndo(added[added.length - 1]);
       setAdded((list) => list.slice(0, -1));
       setAddedName(null);
+    },
+    remove: (cardId: string) => {
+      mockRemove(cardId);
+      setAdded((list) => {
+        const index = list.map((entry) => entry.cardId).lastIndexOf(cardId);
+        return index === -1 ? list : [...list.slice(0, index), ...list.slice(index + 1)];
+      });
+      setAddedName(null);
+      return Promise.resolve(true);
     },
     clearAdded: () => setAddedName(null),
   } as unknown as ScanCollection;
@@ -312,6 +336,18 @@ function makeUnsure() {
     matches: [
       { card: bolt2xm, face: 0, similarity: 0.84 },
       { card: bolt, face: 0, similarity: 0.83 },
+    ],
+    printing: null,
+  });
+}
+
+/** Same art, no set read, but the 2XM picture clearly closer: not sure, a good guess. */
+function makeGuessable() {
+  mockOcrRead.mockResolvedValue({ ...boltOcr, collector: null });
+  mockFetch.mockResolvedValue({
+    matches: [
+      { card: bolt2xm, face: 0, similarity: 0.84 },
+      { card: bolt, face: 0, similarity: 0.8 },
     ],
     printing: null,
   });
@@ -860,13 +896,22 @@ describe("deck run", () => {
     render(<Harness />);
     fireEvent.click(await screen.findByRole("checkbox", { name: "Auto add when sure" }));
     fireEvent.click(screen.getByRole("button", { name: "Start deck run" }));
-    expect(screen.getByTestId("deck-run-timer").textContent).toBe("0:00");
+    expect((await screen.findByTestId("deck-run-timer")).textContent).toBe("0:00");
+    // A new deck, named for today, is made for it.
+    const [created] = mockDeckCreate.mock.calls[0] ?? [];
+    expect(created?.name).toMatch(/^Deck run, /);
 
-    // A sure card is added though Auto add is off.
+    // A sure card is added though Auto add is off, to the collection and the deck.
     cardInView();
     await waitFor(() => expect(mockAdd).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByTestId("deck-run-count").textContent).toBe("1 of 100"));
     expect(screen.getByTestId("deck-run-value").textContent).toBe("$1.50");
+    await waitFor(() =>
+      expect(mockDeckAdd).toHaveBeenCalledWith({ deckId: "deck-1", cardId: "bolt-m11", board: "main" }),
+    );
+    // Only time, cards, pace and value while running.
+    expect(screen.queryByTestId("deck-run-pips")).toBeNull();
+    expect(screen.queryByTestId("deck-run-check-later")).toBeNull();
 
     // An unsure card goes to the pile: no pick list, and the run keeps going.
     cardGone();
@@ -875,30 +920,149 @@ describe("deck run", () => {
     cardInView();
     await screen.findByTestId("deck-run-pile-note");
     expect(screen.queryByText(/Not sure about this one/)).toBeNull();
-    expect(screen.getByTestId("deck-run-check-later").textContent).toBe("1");
     expect(mockAdd).toHaveBeenCalledTimes(1);
 
     // At the end, the pile is sorted out by tapping the right printing.
     fireEvent.click(screen.getByRole("button", { name: "Finish" }));
     expect(screen.getByTestId("deck-run-summary").textContent).toMatch(/^1 card in 0:0\d$/);
     expect(screen.getByTestId("deck-run-pips").textContent).toBe("Pips: 1 red");
+    expect(screen.getByTestId("deck-run-check-later").textContent).toBe("1");
+    expect(screen.getByTestId("deck-run-guesses").textContent).toBe("0");
     fireEvent.click(within(screen.getByTestId("deck-run-pile")).getByRole("button", { name: /Lightning Bolt M11 #149/ }));
     expect(mockAdd).toHaveBeenLastCalledWith(expect.objectContaining({ id: "bolt-m11" }));
     await waitFor(() => expect(screen.getByTestId("deck-run-count").textContent).toBe("2 of 100"));
     expect(screen.queryByTestId("deck-run-pile")).toBeNull();
+    await waitFor(() => expect(mockDeckAdd).toHaveBeenCalledTimes(2));
+
+    // The commander moves to the commander board.
+    fireEvent.change(screen.getByTestId("deck-run-commander"), { target: { value: "bolt-m11" } });
+    await waitFor(() =>
+      expect(mockDeckMove).toHaveBeenCalledWith({
+        deckId: "deck-1",
+        cardId: "bolt-m11",
+        from: "main",
+        to: "commander",
+        count: 1,
+      }),
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.getByRole("button", { name: "Start deck run" })).toBeTruthy();
   });
 
-  test("Undo during a run takes the card off the count", async () => {
+  test("Undo during a run takes the card off the count and out of the deck", async () => {
     mockRunCards.length = 0;
     render(<Harness />);
     fireEvent.click(await screen.findByRole("button", { name: "Start deck run" }));
+    await screen.findByTestId("deck-run-timer");
     cardInView();
     await waitFor(() => expect(screen.getByTestId("deck-run-count").textContent).toBe("1 of 100"));
+    await waitFor(() => expect(mockDeckAdd).toHaveBeenCalledTimes(1));
     fireEvent.click(within(screen.getByTestId("lock-banner")).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(screen.getByTestId("deck-run-count").textContent).toBe("0 of 100"));
+    await waitFor(() =>
+      expect(mockDeckRemove).toHaveBeenCalledWith({ deckId: "deck-1", cardId: "bolt-m11", board: "main" }),
+    );
+  });
+
+  test("a run can build a deck you already have", async () => {
+    // Arrange
+    mockRunCards.length = 0;
+    mockDecks.splice(0, mockDecks.length, { id: "elves", name: "Elves", cardCount: 12 });
+    render(<Harness />);
+
+    // Act
+    fireEvent.change(await screen.findByRole("combobox", { name: "Deck to build" }), { target: { value: "elves" } });
+    fireEvent.click(screen.getByRole("button", { name: "Start deck run" }));
+    await screen.findByTestId("deck-run-timer");
+    cardInView();
+
+    // Assert
+    await waitFor(() =>
+      expect(mockDeckAdd).toHaveBeenCalledWith({ deckId: "elves", cardId: "bolt-m11", board: "main" }),
+    );
+    expect(mockDeckCreate).not.toHaveBeenCalled();
+    expect(screen.getByText("Deck run into Elves")).toBeTruthy();
+    mockDecks.length = 0;
+  });
+
+  test("a good guess goes in marked as a guess, and one tap swaps it", async () => {
+    // Arrange: same art, no set read, and the 2XM picture a little closer.
+    // Not sure, but a good guess.
+    mockRunCards.length = 0;
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("button", { name: "Start deck run" }));
+    await screen.findByTestId("deck-run-timer");
+    makeGuessable();
+
+    // Act
+    cardInView();
+
+    // Assert: after its looks, the guess went in.
+    await waitFor(() => expect(mockAdd).toHaveBeenCalledWith(expect.objectContaining({ id: "bolt-2xm" })));
+    expect(screen.getByTestId("locked-guess")).toBeTruthy();
+    const lastGuess = screen.getByTestId("deck-run-last-guess");
+    expect(lastGuess.textContent).toMatch(/Best guess: Lightning Bolt/);
+    await waitFor(() =>
+      expect(mockDeckAdd).toHaveBeenCalledWith({ deckId: "deck-1", cardId: "bolt-2xm", board: "main" }),
+    );
+
+    // Act: it was the M11 one.
+    fireEvent.click(within(lastGuess).getByRole("button", { name: /Lightning Bolt M11 #149/ }));
+
+    // Assert: swapped in the collection and the deck, still one card.
+    await waitFor(() => expect(mockAdd).toHaveBeenLastCalledWith(expect.objectContaining({ id: "bolt-m11" })));
+    expect(mockRemove).toHaveBeenCalledWith("bolt-2xm");
+    await waitFor(() =>
+      expect(mockDeckRemove).toHaveBeenCalledWith({ deckId: "deck-1", cardId: "bolt-2xm", board: "main" }),
+    );
+    await waitFor(() =>
+      expect(mockDeckAdd).toHaveBeenCalledWith({ deckId: "deck-1", cardId: "bolt-m11", board: "main" }),
+    );
+    expect(screen.getByTestId("deck-run-count").textContent).toBe("1 of 100");
+    fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+    expect(screen.getByTestId("deck-run-guesses").textContent).toBe("1 (1 fixed)");
+  });
+
+  test("Undo on a guess takes it out and puts it in check later", async () => {
+    // Arrange
+    mockRunCards.length = 0;
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("button", { name: "Start deck run" }));
+    await screen.findByTestId("deck-run-timer");
+    makeGuessable();
+    cardInView();
+    await screen.findByTestId("locked-guess");
+
+    // Act
+    fireEvent.click(within(screen.getByTestId("lock-banner")).getByRole("button", { name: "Undo" }));
+
+    // Assert
+    await waitFor(() => expect(screen.getByTestId("deck-run-count").textContent).toBe("0 of 100"));
+    expect(mockRemove).toHaveBeenCalledWith("bolt-2xm");
+    fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+    expect(screen.getByTestId("deck-run-guesses").textContent).toBe("0");
+    expect(screen.getByTestId("deck-run-check-later").textContent).toBe("1");
+  });
+
+  test("a card it has no idea about goes in check later as no idea", async () => {
+    // Arrange: the no idea bar turned up in the tuning panel, over this
+    // unsure card's best score.
+    mockRunCards.length = 0;
+    setKnobs({ NO_IDEA_SCORE: 2 });
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("button", { name: "Start deck run" }));
+    await screen.findByTestId("deck-run-timer");
+    makeUnsure();
+
+    // Act
+    cardInView();
+
+    // Assert
+    expect((await screen.findByTestId("deck-run-pile-note")).textContent).toMatch(/No idea/);
+    expect(mockAdd).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+    expect(screen.getByTestId("deck-run-check-later").textContent).toBe("1 (1 no idea)");
   });
 
   test("signed out, a deck run can't start", async () => {
@@ -1233,6 +1397,7 @@ describe("snap mode", () => {
     snapOn();
     render(<Harness />);
     fireEvent.click(await screen.findByRole("button", { name: "Start deck run" }));
+    await screen.findByTestId("deck-run-timer");
 
     // Act
     cardInView();
@@ -1244,9 +1409,9 @@ describe("snap mode", () => {
     await waitFor(() => expect(statuses()).toEqual(["unsure", "added"]));
 
     // Assert
-    expect(screen.getByTestId("deck-run-check-later").textContent).toBe("1");
     // Picking it from the pile at the end marks the snap added as well.
     fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+    expect(screen.getByTestId("deck-run-check-later").textContent).toBe("1");
     fireEvent.click(within(screen.getByTestId("deck-run-pile")).getByRole("button", { name: /Lightning Bolt M11 #149/ }));
     await waitFor(() => expect(statuses()).toEqual(["added", "added"]));
     await waitFor(() => expect(screen.getByTestId("deck-run-count").textContent).toBe("2 of 100"));

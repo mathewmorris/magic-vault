@@ -13,6 +13,9 @@ let collectionsData: { id: string; name: string | null }[] | undefined = [];
 const addCardMutate = jest.fn<Promise<unknown>, [{ collectionId: string; cardId: string }]>(() => Promise.resolve({}));
 const createMutateAsync = jest.fn();
 const invalidateAll = jest.fn();
+const removeCardMutateAsync = jest.fn<Promise<unknown>, [{ collectionId: string; cardId: string }]>(() =>
+  Promise.resolve({}),
+);
 
 jest.mock("~/utils/api", () => ({
   api: {
@@ -24,7 +27,9 @@ jest.mock("~/utils/api", () => ({
       addCard: {
         useMutation: () => ({ mutateAsync: addCardMutate, reset: jest.fn(), isLoading: false, error: null }),
       },
-      removeCard: { useMutation: () => ({ mutate: jest.fn(), isLoading: false, error: null }) },
+      removeCard: {
+        useMutation: () => ({ mutate: jest.fn(), mutateAsync: removeCardMutateAsync, isLoading: false, error: null }),
+      },
       create: { useMutation: () => ({ mutateAsync: createMutateAsync, isLoading: false, error: null }) },
     },
   },
@@ -36,6 +41,8 @@ beforeEach(() => {
   addCardMutate.mockImplementation(() => Promise.resolve({}));
   createMutateAsync.mockReset();
   invalidateAll.mockReset();
+  removeCardMutateAsync.mockReset();
+  removeCardMutateAsync.mockImplementation(() => Promise.resolve({}));
   window.localStorage.clear();
 });
 
@@ -137,5 +144,52 @@ describe("useScanCollection adds", () => {
     // Assert
     await expect(outcome).resolves.toBe(false);
     expect(result.current.added).toEqual([]);
+  });
+});
+
+describe("useScanCollection remove", () => {
+  test("takes out the latest copy of that card, even with others added after it", async () => {
+    // Arrange
+    collectionsData = [{ id: "burn", name: "Burn" }];
+    const { result } = renderHook(() => useScanCollection(null));
+    await waitFor(() => expect(result.current.collectionName).toBe("Burn"));
+    for (const card of ["bolt", "shock", "bolt", "elf"]) {
+      await act(async () => {
+        await result.current.add({ id: card, name: card });
+      });
+    }
+
+    // Act
+    let outcome: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      outcome = result.current.remove("bolt");
+    });
+
+    // Assert
+    await expect(outcome).resolves.toBe(true);
+    expect(removeCardMutateAsync).toHaveBeenCalledWith({ collectionId: "burn", cardId: "bolt" });
+    await waitFor(() =>
+      expect(result.current.added.map((entry) => entry.cardId)).toEqual(["bolt", "shock", "elf"]),
+    );
+  });
+
+  test("a card this session didn't add, or a failed removal, resolves false", async () => {
+    // Arrange
+    collectionsData = [{ id: "burn", name: "Burn" }];
+    const { result } = renderHook(() => useScanCollection(null));
+    await waitFor(() => expect(result.current.collectionName).toBe("Burn"));
+    await act(async () => {
+      await result.current.add({ id: "bolt", name: "bolt" });
+    });
+    removeCardMutateAsync.mockImplementationOnce(() => Promise.reject(new Error("nope")));
+
+    // Act
+    const missing = result.current.remove("shock");
+    const failed = result.current.remove("bolt");
+
+    // Assert
+    await expect(missing).resolves.toBe(false);
+    await expect(failed).resolves.toBe(false);
+    expect(result.current.added).toHaveLength(1);
   });
 });
