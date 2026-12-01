@@ -1,3 +1,70 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/*
+ * After Hours look: the quiet end of the night. Plum dusk, rose lamps, warm
+ * amber light and rain on the window. No scanlines, no flicker, just calm.
+ * Inspired by the mood of VA-11 Hall-A, with our own styling.
+ */
+@layer base {
+  html {
+    color-scheme: dark;
+    background-color: theme("colors.gray.950");
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: theme("fontFamily.display");
+    letter-spacing: -0.01em;
+  }
+
+  ::selection {
+    background: theme("colors.purple.300");
+    color: theme("colors.gray.950");
+  }
+}
+
+@layer components {
+  /* A warm lamp glow from above, and faint rain streaks on the glass. */
+  .look-shell {
+    position: relative;
+    isolation: isolate;
+    background-image:
+      radial-gradient(70rem 30rem at 50% -10%, rgb(230 159 60 / 0.16), transparent 70%),
+      radial-gradient(40rem 30rem at 100% 60%, rgb(224 84 121 / 0.08), transparent 70%),
+      repeating-linear-gradient(
+        105deg,
+        transparent 0,
+        transparent 38px,
+        rgb(255 255 255 / 0.018) 38px,
+        rgb(255 255 255 / 0.018) 39px
+      );
+    background-attachment: fixed;
+  }
+
+  .look-nav {
+    background: linear-gradient(to bottom, theme("colors.gray.950"), rgb(20 13 18 / 0.85));
+    border-bottom: 1px solid rgb(230 159 60 / 0.25);
+  }
+
+  .look-wordmark {
+    background: linear-gradient(90deg, theme("colors.purple.300"), theme("colors.pink.400"));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    font-weight: 700;
+  }
+
+  .look-badge {
+    color: theme("colors.gray.400");
+  }
+}
+
+/* Panels sit like glasses on a lit counter: a soft warm halo. */
+@layer utilities {
+  .dark .border.rounded-2xl {
+    box-shadow: 0 10px 30px -12px rgb(230 159 60 / 0.18);
+  }
+}
