@@ -84,7 +84,9 @@ function ReportCard({ entries }: { entries: ScanLogEntry[] }) {
           <p data-testid="teach-next">
             {weakest
               ? `Teach this next: ${PART_LABELS[weakest.part].toLowerCase()}. Scan more cards like the ones it misses.`
-              : "Every part that was read got it right. Nice."}
+              : report.parts.some((score) => score.wrong > 0)
+                ? `A few parts read wrong. Scan a few more cards so it can tell which one to teach first.`
+                : "Every part that was read got it right. Nice."}
           </p>
         </>
       )}

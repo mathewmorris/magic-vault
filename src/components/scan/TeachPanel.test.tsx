@@ -54,6 +54,21 @@ describe("TeachPanel", () => {
     expect(screen.getByTestId("teach-next").textContent).toContain("Teach this next: collector number");
   });
 
+  test("with too few scans to pick one, it doesn't claim every part was right", () => {
+    // Arrange / Act
+    setup([entry("1", "999")]);
+    // Assert
+    expect(screen.getByTestId("part-score-number").textContent).toContain("0 of 1 right");
+    expect(screen.getByTestId("teach-next").textContent).toContain("A few parts read wrong");
+  });
+
+  test("with nothing wrong, says every part was right", () => {
+    // Arrange / Act
+    setup([entry("1", "140")]);
+    // Assert
+    expect(screen.getByTestId("teach-next").textContent).toContain("Every part that was read got it right");
+  });
+
   test("grades only the last N scans", () => {
     // Arrange
     setup([entry("1", "999"), entry("2", "999"), entry("3", "140")]);
