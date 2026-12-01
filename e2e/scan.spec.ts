@@ -246,11 +246,13 @@ type ScanCase = {
   snapMode?: boolean;
   /** Open /scan?view=user: what regular users see, with none of the debug view. */
   userView?: boolean;
+  /** Once added, open the Teach panel: the scan is graded part by part and opens in the Teach view. */
+  teach?: boolean;
 };
 
 const CASES: ScanCase[] = [
   { id: "preview-user-newcomer", label: "Nova, no collections yet", video: videoFile },
-  { id: "preview-user-collector", label: "Casey, has collections", video: videoFile },
+  { id: "preview-user-collector", label: "Casey, has collections", video: videoFile, teach: true },
   { id: "preview-user-collector", label: "Casey, camera refocusing", video: refocusVideoFile },
   { id: "preview-user-newcomer", label: "Nova, card held in a hand", video: heldVideoFile, staysQuiet: true },
   { id: "preview-user-deckbuilder", label: "Dana, card held upside down", video: flippedVideoFile },
@@ -500,6 +502,22 @@ function defineScanTest(user: ScanCase) {
         mark(`deck run end screen: ${(await deckRun.innerText()).replace(/\s+/g, " ")}`);
         const runShot = await deckRun.screenshot({ type: "png" }).catch(() => null);
         if (runShot) console.log(`E2E_IMAGE deck-run ${user.id} data:image/png;base64,${runShot.toString("base64")}`);
+      }
+      if (user.teach) {
+        // The card just kept is graded part by part in the tuning panel.
+        await page.getByTestId("scoring-tuner").locator("summary").first().click();
+        const teach = page.getByTestId("teach-panel");
+        await teach.locator("summary").first().click();
+        await expect(teach.getByTestId("part-report"), "the report card").toBeVisible();
+        await expect(teach.locator('[data-testid^="part-score-"]').first(), "at least one part graded").toBeVisible();
+        mark(`teach report: ${(await teach.getByTestId("part-report").innerText()).replace(/\s+/g, " ")}`);
+        const reportShot = await teach.screenshot({ type: "png" }).catch(() => null);
+        if (reportShot) console.log(`E2E_IMAGE teach-report ${user.id} data:image/png;base64,${reportShot.toString("base64")}`);
+        await teach.getByTestId("recent-scans").getByRole("button").first().click();
+        await expect(teach.getByTestId("teach-scan"), "the Teach view of the scan").toBeVisible();
+        mark(`teach view: ${(await teach.getByTestId("teach-scan").innerText()).replace(/\s+/g, " ")}`);
+        const viewShot = await teach.screenshot({ type: "png" }).catch(() => null);
+        if (viewShot) console.log(`E2E_IMAGE teach-view ${user.id} data:image/png;base64,${viewShot.toString("base64")}`);
       }
       if (user.calibrate) {
         // Held focus stays held: nothing during the scan asked for autofocus
