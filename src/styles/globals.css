@@ -1,3 +1,101 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/*
+ * Neon Bar look: a late-night bar under neon signs. Deep blue-violet night,
+ * magenta and cyan tubes, a soft hum of scanlines. Inspired by the mood of
+ * VA-11 Hall-A, with our own styling.
+ */
+@layer base {
+  html {
+    color-scheme: dark;
+    background-color: theme("colors.gray.950");
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: theme("fontFamily.display");
+    letter-spacing: 0.01em;
+  }
+
+  h1 {
+    text-shadow: 0 0 18px rgb(255 43 179 / 0.35);
+  }
+
+  ::selection {
+    background: theme("colors.pink.500");
+    color: theme("colors.gray.950");
+  }
+}
+
+@layer components {
+  /* Two neon glows bleeding onto the wall, plus faint scanlines on top. */
+  .look-shell {
+    position: relative;
+    isolation: isolate;
+    background-image:
+      radial-gradient(60rem 40rem at 0% 0%, rgb(255 43 179 / 0.12), transparent 60%),
+      radial-gradient(50rem 40rem at 100% 100%, rgb(45 208 230 / 0.12), transparent 60%);
+    background-attachment: fixed;
+  }
+
+  .look-shell::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 60;
+    background: repeating-linear-gradient(
+      to bottom,
+      rgb(255 255 255 / 0.025) 0,
+      rgb(255 255 255 / 0.025) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+  }
+
+  /* The nav is the bar's sign: a magenta tube along the bottom edge. */
+  .look-nav {
+    border-bottom: 1px solid theme("colors.pink.500");
+    box-shadow: 0 1px 14px rgb(255 43 179 / 0.45);
+  }
+
+  .look-wordmark {
+    color: theme("colors.pink.300");
+    text-shadow:
+      0 0 4px theme("colors.pink.400"),
+      0 0 14px theme("colors.pink.500");
+    animation: neon-flicker 7s infinite;
+  }
+
+  .look-badge {
+    color: theme("colors.purple.300");
+    text-shadow: 0 0 8px theme("colors.purple.400");
+  }
+
+  .look-dot {
+    display: inline-block;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 9999px;
+    background: theme("colors.purple.300");
+    box-shadow: 0 0 8px theme("colors.purple.400");
+  }
+}
+
+@keyframes neon-flicker {
+  0%, 18%, 22%, 62%, 64%, 100% {
+    opacity: 1;
+  }
+  20%, 63% {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .look-wordmark {
+    animation: none;
+  }
+}
