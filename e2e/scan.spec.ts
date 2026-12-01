@@ -447,6 +447,10 @@ function defineScanTest(user: ScanCase) {
         lastSays = says;
         await page.waitForTimeout(2000);
       }
+      if (user.sleeve) {
+        const label = await page.getByTestId("debug-detector").textContent().catch(() => null);
+        mark(`detector label in a ${user.sleeve} sleeve: ${label ?? "none"}`);
+      }
       await expect(added, "the card was added").toBeVisible({ timeout: 1000 });
       mark(picked ? `added ${card!.name} after picking it` : `added ${card!.name} on its own`);
       const corners = await page
@@ -456,7 +460,6 @@ function defineScanTest(user: ScanCase) {
       if (corners.length) mark(`debug corner labels: ${corners.join(" ")}`);
       if (user.sleeve) {
         const label = page.getByTestId("debug-detector");
-        mark(`detector label in a ${user.sleeve} sleeve: ${(await label.textContent().catch(() => null)) ?? "none"}`);
         const camera = page.locator("svg").filter({ has: label }).first();
         const sleeveShot = await camera.screenshot({ type: "png" }).catch(() => null);
         if (sleeveShot) console.log(`E2E_IMAGE ${user.sleeve}-sleeve ${user.id} data:image/png;base64,${sleeveShot.toString("base64")}`);
