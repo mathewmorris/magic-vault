@@ -6,19 +6,34 @@ name. Tailnet only. Nothing is port-forwarded.
 
 | What | Address | Container |
 |---|---|---|
-| App | http://magicvault.internal | `magic-vault` on 127.0.0.1:3000 |
+| App | https://magicvault.internal | `magic-vault` on 127.0.0.1:3000 |
 | Sign-in inbox | http://mailpit.internal | `magic-vault-mailpit` on 127.0.0.1:8025 |
 | Database | inside the compose network only | `magic-vault-db` (Postgres 16) |
 
 ## First time
 
-On bananajuice:
+Check first: `docker compose version`, `caddy version`, and about 10 GB free
+(`df -h ~`). On bananajuice:
 
 ```bash
-git clone https://github.com/mathewmorris/magic-vault ~/apps/magic-vault
-cd ~/apps/magic-vault
+mkdir -p ~/apps && cd ~/apps
+git clone https://github.com/mathewmorris/magic-vault
+cd magic-vault
 cp .env.homelab.example .env.homelab
-nano .env.homelab   # fill in NEXTAUTH_SECRET and the Postgres password (twice)
+```
+
+Fill in the secrets on the box, so they never get pasted anywhere (hex keeps
+the password safe inside `DATABASE_URL`):
+
+```bash
+PW=$(openssl rand -hex 24)
+sed -i "s|^NEXTAUTH_SECRET=.*|NEXTAUTH_SECRET=$(openssl rand -base64 32)|; s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$PW|; s|PASSWORD_HERE|$PW|" .env.homelab
+chmod 600 .env.homelab
+```
+
+Set up Caddy, Pi-hole and the certificate (below), then start it:
+
+```bash
 docker compose -f compose.homelab.yaml up -d --build
 ```
 
@@ -51,7 +66,8 @@ docker compose -f compose.homelab.yaml exec db psql -U magic_vault -d magic_vaul
 Add to `/etc/caddy/Caddyfile`, then `sudo systemctl reload caddy`:
 
 ```
-http://magicvault.internal {
+magicvault.internal {
+	tls internal
 	reverse_proxy 127.0.0.1:3000
 }
 
@@ -60,7 +76,24 @@ http://mailpit.internal {
 }
 ```
 
-The `http://` prefix keeps Caddy from trying to get certificates for `.internal`.
+`tls internal` has Caddy sign the app's certificate with its own local CA,
+because browsers only open the camera on HTTPS. Nothing goes to a public
+certificate log. Mailpit stays plain `http://`.
+
+### Trust Caddy's certificate
+
+Do this once on each device that opens the app:
+
+```bash
+# on bananajuice
+sudo cp /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt ~/caddy-root.crt
+sudo chown "$USER" ~/caddy-root.crt
+```
+
+Copy `caddy-root.crt` to the device and add it to its trusted root
+certificates. On Windows, double-click it, choose Install Certificate, then
+Local Machine, then Trusted Root Certification Authorities. Restart the
+browser.
 
 ### Pi-hole (applejuice)
 
@@ -92,20 +125,9 @@ The homelab build has the AI scanner on with the debug view (scorecard,
 tuning, step trace). `/scan?view=user` hides the debug view. This is where
 picture matching gets dialed in for free before it goes on Neon.
 
-### HTTPS, for the camera
-
-Browsers only open the camera on HTTPS (or localhost), so
-`http://magicvault.internal` can't scan. Tailscale gives bananajuice a real
-certificate on the tailnet:
-
-1. Tailscale admin console > DNS: MagicDNS and HTTPS Certificates on.
-2. On bananajuice: `sudo tailscale serve --bg --https=8443 http://127.0.0.1:3000`
-3. In `.env.homelab`, set `NEXTAUTH_URL=https://<bananajuice>.<tailnet>.ts.net:8443`
-   (the name `tailscale status` shows), then
-   `docker compose -f compose.homelab.yaml up -d` to restart the app.
-
-Port 8443 keeps it off anything already served on 443. Still tailnet only:
-`serve` is not `funnel`.
+The camera needs HTTPS, which Caddy's `tls internal` gives
+https://magicvault.internal once your device trusts Caddy's certificate (see
+"Trust Caddy's certificate" above).
 
 ### Load the ready-made index (quickest)
 
@@ -157,12 +179,12 @@ matches come from the picture as well as the text.
 
 ## Sign in
 
-1. Open http://magicvault.internal and sign in with any email address.
+1. Open https://magicvault.internal and sign in with any email address.
 2. Open http://mailpit.internal and click the link in the message.
 
 Mailpit catches every message, so no mail leaves the house. Discord and GitHub
 sign-in turn on only if you put their credentials in `.env.homelab` and add
-`http://magicvault.internal/api/auth/callback/discord` (or `/github`) to that
+`https://magicvault.internal/api/auth/callback/discord` (or `/github`) to that
 OAuth app. Google won't accept a `.internal` address.
 
 ## Updating
