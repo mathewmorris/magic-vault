@@ -17,10 +17,18 @@ const FLAG_ENV = {
   aiScanDebug: "NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG",
   /**
    * Scanned cards wait in a review list on /scan (kept in this browser) and
-   * only go into the collection on "Add all". Left unset, it follows aiScan,
-   * so it's on wherever the AI scanner is (previews) and off in production.
+   * only go into the collection on "Add all". Left unset, it follows
+   * aiScanDebug, which is on in previews and the homelab and unset in
+   * production, so it's off in production until it's turned on there.
    */
   scanReview: "NEXT_PUBLIC_FEATURE_SCAN_REVIEW",
+  /**
+   * Deck run v2 (issue 124): good guesses, building a deck, the new live
+   * numbers and end screen, and finishes from the scanner's foil read.
+   * Off, a deck run works as it did before. Follows aiScanDebug while unset,
+   * like scanReview.
+   */
+  deckRunV2: "NEXT_PUBLIC_FEATURE_DECK_RUN_V2",
 } as const;
 
 export type FeatureFlag = keyof typeof FLAG_ENV;
@@ -38,11 +46,12 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     aiScan: process.env.NEXT_PUBLIC_FEATURE_AI_SCAN,
     aiScanDebug: process.env.NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG,
     scanReview: process.env.NEXT_PUBLIC_FEATURE_SCAN_REVIEW,
+    deckRunV2: process.env.NEXT_PUBLIC_FEATURE_DECK_RUN_V2,
   };
 }
 
 /** Flags that follow another one while their own variable is unset (or blank). */
-const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = { scanReview: "aiScan" };
+const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = { scanReview: "aiScanDebug", deckRunV2: "aiScanDebug" };
 
 export function isFeatureEnabled(flag: FeatureFlag): boolean {
   const own = rawFlagValues()[flag];

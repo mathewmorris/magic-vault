@@ -53,12 +53,19 @@ export type ScanMatch = { id: string; name: string } & Partial<Omit<MatchOption,
 /** Added on a guess, with what else it might be (shown in the review list). */
 export type AddExtra = { guess?: { tier: GuessTier; options: MatchOption[] } };
 
-export function useScanCollection(requestedCollection: string | null, options: { review?: boolean } = {}) {
+export function useScanCollection(
+  requestedCollection: string | null,
+  options: { review?: boolean; suggestFinish?: boolean } = {},
+) {
   const utils = api.useUtils();
   const { status, data: sessionData } = useSession();
   const auth: ScanAuth =
     status === "authenticated" ? "signed-in" : status === "unauthenticated" ? "signed-out" : "loading";
   const [review] = useState(() => options.review ?? isFeatureEnabled("scanReview"));
+  // The scanner's finish (nonfoil unless it's sure of foil) is part of deck
+  // run v2. Without it, a card goes in with no finish, so the server picks
+  // its usual one, as before.
+  const [suggestFinish] = useState(() => options.suggestFinish ?? isFeatureEnabled("deckRunV2"));
   // Whose review list this is: each user has their own in this browser.
   const owner = auth === "signed-in" ? (sessionData?.user?.id ?? "signed-in") : null;
 
@@ -171,7 +178,7 @@ export function useScanCollection(requestedCollection: string | null, options: {
       ...(match.detail ? { detail: match.detail } : {}),
       ...(match.finishes ? { finishes: match.finishes } : {}),
       // Nonfoil unless the scanner was sure enough of another finish (stagedFinish).
-      finish: match.finish ?? (match.finishes ? "nonfoil" : null),
+      finish: suggestFinish ? (match.finish ?? (match.finishes ? "nonfoil" : null)) : null,
       ...(extra.guess ? { guess: extra.guess } : {}),
       ...(deckKey ? { deckKey, board: "main" as const } : {}),
     };

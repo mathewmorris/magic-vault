@@ -240,6 +240,8 @@ type HarnessProps = {
   timing?: Partial<ScannerTiming>;
   /** Scans wait in the review list (the scanReview flag). */
   review?: boolean;
+  /** Deck run v2 (the deckRunV2 flag); on unless a test says. */
+  deckRunV2?: boolean;
 };
 
 /** A stand-in for useScanCollection: adds and undoes instantly. */
@@ -250,6 +252,7 @@ function Harness({
   collectionName = "Burn",
   timing = FAST,
   review = false,
+  deckRunV2 = true,
 }: HarnessProps) {
   const [addedName, setAddedName] = useState<string | null>(null);
   const [added, setAdded] = useState<{ cardId: string; name: string }[]>([]);
@@ -289,7 +292,9 @@ function Harness({
     },
     clearAdded: () => setAddedName(null),
   } as unknown as ScanCollection;
-  return <AiScanner scan={scan} onUnavailable={onUnavailable} timing={timing} debug={debug} />;
+  return (
+    <AiScanner scan={scan} onUnavailable={onUnavailable} timing={timing} debug={debug} deckRunV2={deckRunV2} />
+  );
 }
 
 const wait = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
@@ -953,13 +958,16 @@ describe("deck run", () => {
     fireEvent.click(await screen.findByRole("checkbox", { name: "Auto add when sure" }));
     fireEvent.click(screen.getByRole("button", { name: "Start deck run" }));
     expect((await screen.findByTestId("deck-run-timer")).textContent).toBe("0:00");
-    // A new deck, named for today, is made for it.
-    const [created] = mockDeckCreate.mock.calls[0] ?? [];
-    expect(created?.name).toMatch(/^Deck run, /);
+    // No deck yet: it's made with the first card.
+    expect(mockDeckCreate).not.toHaveBeenCalled();
 
-    // A sure card is added though Auto add is off, to the collection and the deck.
+    // A sure card is added though Auto add is off, to the collection and the
+    // deck, made now and named for today.
     cardInView();
     await waitFor(() => expect(mockAdd).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockDeckCreate).toHaveBeenCalledTimes(1));
+    const [created] = mockDeckCreate.mock.calls[0] ?? [];
+    expect(created?.name).toMatch(/^Deck run, /);
     await waitFor(() => expect(screen.getByTestId("deck-run-count").textContent).toBe("1 of 100"));
     expect(screen.getByTestId("deck-run-value").textContent).toBe("$1.50");
     await waitFor(() =>
@@ -1153,6 +1161,65 @@ describe("deck run", () => {
     render(<Harness auth="signed-out" />);
     expect((await screen.findByRole("button", { name: "Start deck run" })).hasAttribute("disabled")).toBe(true);
     expect(screen.getByText("Sign in to start a deck run.")).toBeTruthy();
+  });
+});
+
+describe("deck run with deck run v2 off (as before)", () => {
+  test("Start asks for no deck, and a card goes in the collection only", async () => {
+    // Arrange
+    mockRunCards.length = 0;
+    render(<Harness deckRunV2={false} />);
+
+    // Act
+    fireEvent.click(await screen.findByRole("button", { name: "Start deck run" }));
+    await screen.findByTestId("deck-run-timer");
+    cardInView();
+
+    // Assert
+    await waitFor(() => expect(screen.getByTestId("deck-run-count").textContent).toBe("1 of 100"));
+    expect(screen.queryByRole("combobox", { name: "Deck to build" })).toBeNull();
+    expect(screen.getByText("Deck run into Burn")).toBeTruthy();
+    // Today's live numbers, check later count included.
+    expect(screen.getByTestId("deck-run-check-later").textContent).toBe("0");
+    await wait(50);
+    expect(mockDeckCreate).not.toHaveBeenCalled();
+    expect(mockDeckAdd).not.toHaveBeenCalled();
+    expect(mockSetRunDeck).not.toHaveBeenCalled();
+  });
+
+  test("an unsure card goes to check later after its looks, even when every look agreed", async () => {
+    // Arrange: with v2 on this would go in as "pretty sure".
+    mockRunCards.length = 0;
+    render(<Harness deckRunV2={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Start deck run" }));
+    await screen.findByTestId("deck-run-timer");
+    makeUnsure();
+
+    // Act
+    cardInView();
+
+    // Assert
+    await waitFor(() => expect(screen.getByTestId("deck-run-check-later").textContent).toBe("1"));
+    expect(mockCaptureCard).toHaveBeenCalledTimes(MAX_SCAN_ATTEMPTS);
+    expect(mockAdd).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("locked-guess")).toBeNull();
+    expect(screen.getByTestId("deck-run-pile-note").textContent).toMatch(/so it's in check later/);
+    fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+    expect(screen.queryByTestId("deck-run-guesses")).toBeNull();
+    expect(screen.getByTestId("deck-run-pile")).toBeTruthy();
+  });
+
+  test("with review on, plain scanning makes no guesses either", async () => {
+    // Arrange
+    makeUnsure();
+    cardInView();
+
+    // Act
+    render(<Harness review deckRunV2={false} />);
+
+    // Assert
+    await screen.findByText(/Not sure about this one/);
+    expect(mockAdd).not.toHaveBeenCalled();
   });
 });
 

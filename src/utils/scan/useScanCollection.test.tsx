@@ -215,7 +215,7 @@ describe("useScanCollection with review on", () => {
   test("adds go on the review list, not into the collection", async () => {
     // Arrange
     collectionsData = [{ id: "burn", name: "Burn" }];
-    const { result } = renderHook(() => useScanCollection(null, { review: true }));
+    const { result } = renderHook(() => useScanCollection(null, { review: true, suggestFinish: true }));
     await waitFor(() => expect(result.current.collectionId).toBe("burn"));
 
     // Act
@@ -231,6 +231,21 @@ describe("useScanCollection with review on", () => {
     expect(result.current.staged[0]).toMatchObject({ cardId: "bolt", finish: "nonfoil", imageUrl: "bolt.jpg" });
     expect(result.current.added).toHaveLength(1);
     expect(readStaging("user-1").cards).toHaveLength(1);
+  });
+
+  test("without deck run v2 a card goes on with no finish, so the server picks as before", async () => {
+    // Arrange
+    collectionsData = [{ id: "burn", name: "Burn" }];
+    const { result } = renderHook(() => useScanCollection(null, { review: true, suggestFinish: false }));
+    await waitFor(() => expect(result.current.collectionId).toBe("burn"));
+
+    // Act
+    await act(async () => {
+      await result.current.add({ ...bolt, finish: "foil" });
+    });
+
+    // Assert
+    expect(result.current.staged[0]?.finish).toBeNull();
   });
 
   test("the list comes back after a refresh, and undo and remove take cards off it", async () => {

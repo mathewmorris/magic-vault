@@ -19,6 +19,10 @@
  * list with everything else scanned: a new deck is only made, and cards only
  * go into it, at Add all. Guesses and the commander are sorted out there.
  *
+ * A new deck is only made once the first card goes into it, so a run
+ * abandoned before then leaves no empty deck. This is deck run v2, behind
+ * the deckRunV2 flag; ./DeckRunV1 is the run from before, used while it's off.
+ *
  * AiScanner owns the run (it decides what's a guess and what goes in the
  * pile); this is the panel. The numbers come from ~/utils/scan/deckRun.
  */
@@ -123,6 +127,8 @@ type Props = {
   /** Swap a guess for another candidate, or (null) take it out and put it in the pile. */
   onFixGuess: (itemId: number, option: MatchOption | null) => void;
   onDeckRenamed: (name: string) => void;
+  /** A new deck was made for the run (when its first card went in). */
+  onDeckCreated: (id: string) => void;
   /** Cards wait in the review list (the scanReview flag). */
   review?: boolean;
 };
@@ -138,6 +144,7 @@ export default function DeckRun({
   onSkip,
   onFixGuess,
   onDeckRenamed,
+  onDeckCreated,
   review = false,
 }: Props) {
   const [now, setNow] = useState(() => Date.now());
@@ -151,7 +158,7 @@ export default function DeckRun({
   }, [running]);
 
   // With review on nothing goes into the deck until Add all.
-  const deckSync = useRunDeckSync(review ? null : (run?.deck.id ?? null), run?.adds ?? NO_ADDS);
+  const deckSync = useRunDeckSync(review ? null : (run?.deck ?? null), run?.adds ?? NO_ADDS, onDeckCreated);
 
   const ids = useMemo(() => [...new Set(run?.adds.map((add) => add.cardId) ?? [])], [run?.adds]);
   const cardsQuery = api.scan.runCards.useQuery(
@@ -177,7 +184,7 @@ export default function DeckRun({
             guesses go in marked so you can fix them, and the rest go in a check later pile so you keep going.
           </p>
         </div>
-        {canAdd ? <StartRun onStart={onStart} review={review} /> : <SignedOutStart />}
+        {canAdd ? <StartRun onStart={onStart} /> : <SignedOutStart />}
       </section>
     );
   }
@@ -305,19 +312,18 @@ function SignedOutStart() {
 }
 
 /** Before a run: which deck it builds, then Start. */
-function StartRun({ onStart, review }: { onStart: (deck: RunDeck) => void; review: boolean }) {
+function StartRun({ onStart }: { onStart: (deck: RunDeck) => void }) {
   const decks = api.deck.getAll.useQuery();
-  const create = api.deck.create.useMutation();
   /** "new", or an existing deck's id. */
   const [choice, setChoice] = useState("new");
   const [name, setName] = useState(() => defaultRunDeckName(new Date()));
   const [error, setError] = useState<string | null>(null);
 
-  const start = async () => {
+  const start = () => {
     setError(null);
     if (choice !== "new") {
       const deck = decks.data?.find((entry) => entry.id === choice);
-      if (deck) onStart({ key: review ? newStagedKey() : deck.id, id: deck.id, name: deck.name });
+      if (deck) onStart({ key: newStagedKey(), id: deck.id, name: deck.name });
       return;
     }
     const problem = validateDeckName(name);
@@ -325,17 +331,8 @@ function StartRun({ onStart, review }: { onStart: (deck: RunDeck) => void; revie
       setError(problem);
       return;
     }
-    // With review on, Add all makes the deck.
-    if (review) {
-      onStart({ key: newStagedKey(), id: null, name: name.trim() });
-      return;
-    }
-    try {
-      const deck = await create.mutateAsync({ name: name.trim(), format: "commander" });
-      onStart({ key: deck.id, id: deck.id, name: deck.name });
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Couldn't make the deck.");
-    }
+    // Made when its first card goes in (with review on, at Add all).
+    onStart({ key: newStagedKey(), id: null, name: name.trim() });
   };
 
   return (
@@ -363,7 +360,7 @@ function StartRun({ onStart, review }: { onStart: (deck: RunDeck) => void; revie
             aria-label="New deck name"
           />
         )}
-        <Button type="button" onClick={() => void start()} disabled={create.isLoading}>
+        <Button type="button" onClick={start}>
           Start deck run
         </Button>
       </div>

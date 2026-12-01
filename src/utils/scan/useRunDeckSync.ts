@@ -6,6 +6,10 @@
  * guess) comes out of it. This keeps the deck in step with the run's adds,
  * one copy at a time, in the background, so scanning never waits on it.
  *
+ * A new deck (no id yet) is only made when the first card goes in, so a run
+ * abandoned before any card leaves no empty deck behind. onCreated hears its
+ * id.
+ *
  * It only counts what this run put in, so a run into a deck that already
  * has cards leaves those alone.
  */
@@ -14,16 +18,27 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "~/utils/api";
 import { deckChanges, type RunAdd } from "~/utils/scan/deckRun";
 
-export function useRunDeckSync(deckId: string | null, adds: readonly RunAdd[]) {
+/** The run's deck: key tells runs apart, id is null until it's made. */
+export type SyncDeck = { key: string; id: string | null; name: string };
+
+export function useRunDeckSync(
+  deck: SyncDeck | null,
+  adds: readonly RunAdd[],
+  onCreated?: (id: string) => void,
+) {
+  const createDeck = api.deck.create.useMutation();
   const addCard = api.deck.addCard.useMutation();
   const removeCard = api.deck.removeCard.useMutation();
   // The mutation objects change every render; the loop reads the latest.
-  const callsRef = useRef({ add: addCard.mutateAsync, remove: removeCard.mutateAsync });
-  callsRef.current = { add: addCard.mutateAsync, remove: removeCard.mutateAsync };
+  const callsRef = useRef({ create: createDeck.mutateAsync, add: addCard.mutateAsync, remove: removeCard.mutateAsync });
+  callsRef.current = { create: createDeck.mutateAsync, add: addCard.mutateAsync, remove: removeCard.mutateAsync };
+  const onCreatedRef = useRef(onCreated);
+  onCreatedRef.current = onCreated;
 
   /** Copies of each card this run has put in the deck so far. */
   const syncedRef = useRef(new Map<string, number>());
-  const deckRef = useRef<string | null>(null);
+  /** This hook's own copy of the deck, so a deck it made keeps its id. */
+  const deckRef = useRef<SyncDeck | null>(null);
   const addsRef = useRef(adds);
   addsRef.current = adds;
   const busyRef = useRef(false);
@@ -36,11 +51,18 @@ export function useRunDeckSync(deckId: string | null, adds: readonly RunAdd[]) {
     setBusy(true);
     try {
       for (;;) {
-        const id = deckRef.current;
-        const change = id ? deckChanges(syncedRef.current, addsRef.current)[0] : undefined;
-        if (!id || !change) break;
-        const input = { deckId: id, cardId: change.cardId, board: "main" as const };
+        const current = deckRef.current;
+        const change = current ? deckChanges(syncedRef.current, addsRef.current)[0] : undefined;
+        if (!current || !change) break;
         try {
+          if (!current.id) {
+            // Nothing's in it yet, so the first change is always an add.
+            const made = await callsRef.current.create({ name: current.name, format: "commander" });
+            current.id = made.id;
+            onCreatedRef.current?.(made.id);
+            continue;
+          }
+          const input = { deckId: current.id, cardId: change.cardId, board: "main" as const };
           if (change.delta > 0) await callsRef.current.add(input);
           else await callsRef.current.remove(input);
         } catch (failure) {
@@ -49,7 +71,7 @@ export function useRunDeckSync(deckId: string | null, adds: readonly RunAdd[]) {
           break;
         }
         // A new run (another deck) started meanwhile: its own count starts fresh.
-        if (deckRef.current !== id) continue;
+        if (deckRef.current !== current) continue;
         const now = (syncedRef.current.get(change.cardId) ?? 0) + Math.sign(change.delta);
         if (now > 0) syncedRef.current.set(change.cardId, now);
         else syncedRef.current.delete(change.cardId);
@@ -61,14 +83,22 @@ export function useRunDeckSync(deckId: string | null, adds: readonly RunAdd[]) {
     }
   }, []);
 
+  const key = deck?.key ?? null;
+  const id = deck?.id ?? null;
+  const name = deck?.name ?? "";
   useEffect(() => {
-    if (deckRef.current !== deckId) {
-      deckRef.current = deckId;
+    const current = deckRef.current;
+    if ((current?.key ?? null) !== key) {
+      deckRef.current = key === null ? null : { key, id, name };
       syncedRef.current = new Map();
       setError(null);
+    } else if (current) {
+      // Renamed before it was made: it's made with the new name.
+      current.name = name;
+      current.id ??= id;
     }
     void pump();
-  }, [deckId, adds, pump]);
+  }, [key, id, name, adds, pump]);
 
   return {
     /** Still putting cards in (or taking them out). */

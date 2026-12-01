@@ -50,42 +50,50 @@ describe("aiScanDebug", () => {
   });
 });
 
-describe("scanReview", () => {
+describe.each([
+  ["scanReview", "NEXT_PUBLIC_FEATURE_SCAN_REVIEW"],
+  ["deckRunV2", "NEXT_PUBLIC_FEATURE_DECK_RUN_V2"],
+] as const)("%s", (flag, envName) => {
   const original = {
-    review: process.env.NEXT_PUBLIC_FEATURE_SCAN_REVIEW,
+    own: process.env[envName],
+    debug: process.env.NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG,
     ai: process.env.NEXT_PUBLIC_FEATURE_AI_SCAN,
   };
+  const restore = (name: string, value: string | undefined) => {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  };
   afterEach(() => {
-    if (original.review === undefined) delete process.env.NEXT_PUBLIC_FEATURE_SCAN_REVIEW;
-    else process.env.NEXT_PUBLIC_FEATURE_SCAN_REVIEW = original.review;
-    if (original.ai === undefined) delete process.env.NEXT_PUBLIC_FEATURE_AI_SCAN;
-    else process.env.NEXT_PUBLIC_FEATURE_AI_SCAN = original.ai;
+    restore(envName, original.own);
+    restore("NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG", original.debug);
+    restore("NEXT_PUBLIC_FEATURE_AI_SCAN", original.ai);
   });
 
-  it("follows aiScan while unset, so it's off where the AI scanner is (production)", () => {
-    // Arrange
-    delete process.env.NEXT_PUBLIC_FEATURE_SCAN_REVIEW;
+  it("follows aiScanDebug while unset, so it's off in production even with the AI scanner on", () => {
+    // Arrange: production has the AI scanner on and no debug flag.
+    delete process.env[envName];
+    process.env.NEXT_PUBLIC_FEATURE_AI_SCAN = "true";
 
     // Act
-    delete process.env.NEXT_PUBLIC_FEATURE_AI_SCAN;
-    const offWithScanner = isFeatureEnabled("scanReview");
-    process.env.NEXT_PUBLIC_FEATURE_AI_SCAN = "true";
-    const onWithScanner = isFeatureEnabled("scanReview");
+    delete process.env.NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG;
+    const production = isFeatureEnabled(flag);
+    process.env.NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG = "true";
+    const preview = isFeatureEnabled(flag);
 
     // Assert
-    expect(offWithScanner).toBe(false);
-    expect(onWithScanner).toBe(true);
+    expect(production).toBe(false);
+    expect(preview).toBe(true);
   });
 
   it("its own variable wins when set", () => {
     // Arrange
-    process.env.NEXT_PUBLIC_FEATURE_AI_SCAN = "true";
-    process.env.NEXT_PUBLIC_FEATURE_SCAN_REVIEW = "off";
+    process.env.NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG = "true";
+    process.env[envName] = "off";
 
     // Act, Assert
-    expect(isFeatureEnabled("scanReview")).toBe(false);
-    process.env.NEXT_PUBLIC_FEATURE_AI_SCAN = "false";
-    process.env.NEXT_PUBLIC_FEATURE_SCAN_REVIEW = "on";
-    expect(isFeatureEnabled("scanReview")).toBe(true);
+    expect(isFeatureEnabled(flag)).toBe(false);
+    process.env.NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG = "false";
+    process.env[envName] = "on";
+    expect(isFeatureEnabled(flag)).toBe(true);
   });
 });

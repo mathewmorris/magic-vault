@@ -31,6 +31,9 @@
  *      With review on (scan.review, the scanReview flag), every add goes on
  *      the review list instead (see useScanCollection) and plain scanning
  *      with auto add guesses the same way, marked in that list.
+ *      All of that is deck run v2 (the deckRunV2 flag). With it off, the run
+ *      is the one from before (./DeckRunV1): no guesses, no deck, and an
+ *      unsure card always goes in the pile.
  *   6. Snap mode (the "Snap mode" switch, for a signed-in user with a
  *      collection; works in a deck run too): taking the picture and working
  *      out the card are split, so you don't hold each card until it's known.
@@ -74,6 +77,7 @@ import { logScan, markLastUndone } from "~/utils/recognition/scanLog";
 import { encodeSymbol, SYMBOL_SIZE } from "~/utils/recognition/setSymbol";
 import type { SetSymbolOutcome } from "~/utils/recognition/orientation";
 import DeckRun, { type DeckRunState, type RunDeck } from "./DeckRun";
+import DeckRunV1 from "./DeckRunV1";
 import SnapQueue from "./SnapQueue";
 import FocusCalibration, { type FocusReading } from "./FocusCalibration";
 import ScoringTuner from "./ScoringTuner";
@@ -211,6 +215,8 @@ type Props = {
   timing?: Partial<ScannerTiming>;
   /** Show the debug view. Defaults to the aiScanDebug flag, unless the page asks for the regular view. */
   debug?: boolean;
+  /** Deck run v2: good guesses and building a deck. Defaults to the deckRunV2 flag. */
+  deckRunV2?: boolean;
 };
 
 /**
@@ -352,6 +358,9 @@ function keepScan(
     frame: debug && capture ? rgbaToDataUrl(capture.frame, "image/jpeg", 0.85) : null,
   };
 }
+
+/** A run with deck run v2 off builds no deck. */
+const NO_RUN_DECK: RunDeck = { key: "", id: null, name: "" };
 
 function toOption(candidate: RecognitionCandidate): MatchOption {
   const finishes = cardFinishes(candidate.card);
@@ -654,6 +663,7 @@ export default function AiScanner({
   onUnavailable,
   timing: timingOverrides,
   debug = isFeatureEnabled("aiScanDebug") && !userViewRequested(),
+  deckRunV2 = isFeatureEnabled("deckRunV2"),
 }: Props) {
   const timing = useMemo(() => ({ ...DEFAULT_TIMING, ...timingOverrides }), [timingOverrides]);
   const status = api.scan.status.useQuery(undefined, {
@@ -760,6 +770,8 @@ export default function AiScanner({
   /** The scan and card last written to the training log ("scanId:cardId"). */
   const loggedRef = useRef<string | null>(null);
   const debugRef = useRef(debug);
+  // Read once: a flag doesn't change while the page is open.
+  const v2Ref = useRef(deckRunV2);
   debugRef.current = debug;
   /** The latest scan, for the debug panel. */
   const [lastScan, setLastScan] = useState<KeptScan | null>(null);
@@ -956,7 +968,7 @@ export default function AiScanner({
       const candidates = shown.result?.candidates ?? [];
       const inRun = runRef.current?.phase === "running";
       const reviewGuess = scanRef.current.review && autoAddRef.current;
-      if ((inRun || reviewGuess) && candidates.length > 0) {
+      if (v2Ref.current && (inRun || reviewGuess) && candidates.length > 0) {
         const ocrName = shown.ocr?.name ?? null;
         const verdict = runVerdict(shown.result, { looksAgree: mode === "auto" && looksAgree(looksRef.current) });
         // Blurry text is never trusted, as a guess either.
@@ -981,8 +993,7 @@ export default function AiScanner({
       }
       if (inRun && candidates.length > 0) {
         const ocrName = shown.ocr?.name ?? null;
-        const verdict = runVerdict(shown.result);
-        const noIdea = verdict.kind === "noIdea";
+        const noIdea = v2Ref.current && runVerdict(shown.result).kind === "noIdea";
         const item = { id: shown.id, ocrName, options: candidates.map(toOption), ...(noIdea ? { noIdea } : {}) };
         setRun((current) => (current ? { ...current, checkLater: [...current.checkLater, item] } : current));
         setView(null);
@@ -1551,14 +1562,14 @@ export default function AiScanner({
 
   const startRun = (deck: RunDeck) => {
     setRun({ phase: "running", startedAt: Date.now(), endedAt: null, adds: [], checkLater: [], guesses: [], deck });
-    // With review on, what's scanned now is for this deck.
-    if (scan.review) scan.setRunDeck(deck);
+    // With review on, what's scanned now is for this deck (v2 only: v1 builds no deck).
+    if (scan.review && deckRunV2) scan.setRunDeck(deck);
     setPileNote(null);
     if (soundOn) signalRef.current?.unlock();
   };
   const finishRun = () => {
     setRun((current) => (current ? { ...current, phase: "done", endedAt: Date.now() } : current));
-    if (scan.review) scan.setRunDeck(null);
+    if (scan.review && deckRunV2) scan.setRunDeck(null);
     setPileNote(null);
   };
   const dropFromPile = (itemId: number) =>
@@ -1691,25 +1702,41 @@ export default function AiScanner({
           likely printing&apos;s picture. When more than one printing fits, it asks you which.
         </p>
       )}
-      <DeckRun
-        run={run}
-        canAdd={canAdd(scan)}
-        collectionName={scan.collectionName}
-        onStart={startRun}
-        onFinish={finishRun}
-        onClose={() => setRun(null)}
-        review={scan.review}
-        onPick={pickFromPile}
-        onSkip={dropFromPile}
-        onFixGuess={(itemId, option) => void fixGuess(itemId, option)}
-        onDeckRenamed={(name) => {
-          const deck = run ? { ...run.deck, name } : null;
-          setRun((current) => (current ? { ...current, deck: { ...current.deck, name } } : current));
-          // Keeps the review list's name for the deck Add all makes, without
-          // pointing new scans at it again.
-          if (scan.review && deck) scan.renameRunDeck(deck);
-        }}
-      />
+      {deckRunV2 ? (
+        <DeckRun
+          run={run}
+          canAdd={canAdd(scan)}
+          collectionName={scan.collectionName}
+          onStart={startRun}
+          onFinish={finishRun}
+          onClose={() => setRun(null)}
+          review={scan.review}
+          onPick={pickFromPile}
+          onSkip={dropFromPile}
+          onFixGuess={(itemId, option) => void fixGuess(itemId, option)}
+          onDeckRenamed={(name) => {
+            const deck = run ? { ...run.deck, name } : null;
+            setRun((current) => (current ? { ...current, deck: { ...current.deck, name } } : current));
+            // Keeps the review list's name for the deck Add all makes, without
+            // pointing new scans at it again.
+            if (scan.review && deck) scan.renameRunDeck(deck);
+          }}
+          onDeckCreated={(id) =>
+            setRun((current) => (current ? { ...current, deck: { ...current.deck, id } } : current))
+          }
+        />
+      ) : (
+        <DeckRunV1
+          run={run}
+          canAdd={canAdd(scan)}
+          collectionName={scan.collectionName}
+          onStart={() => startRun(NO_RUN_DECK)}
+          onFinish={finishRun}
+          onClose={() => setRun(null)}
+          onPick={pickFromPile}
+          onSkip={dropFromPile}
+        />
+      )}
       {(loadState.status === "idle" || loadingProgress !== null) && (
         <div role="status" className="flex flex-col gap-1 text-sm">
           <span>
