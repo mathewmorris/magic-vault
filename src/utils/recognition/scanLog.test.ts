@@ -8,6 +8,7 @@ import {
   clearScanLog,
   logScan,
   markLastUndone,
+  markUndone,
   MAX_LOG_ENTRIES,
   partReads,
   readScanLog,
@@ -53,6 +54,15 @@ describe("toLoggedCandidate", () => {
   });
 });
 
+/** A second entry, a moment later than the first. */
+function writeLater() {
+  const entries = readScanLog();
+  window.localStorage.setItem(
+    SCAN_LOG_KEY,
+    JSON.stringify([...entries, { ...entries[0]!, at: "2999-01-01T00:00:00.000Z", chosen: "b" }]),
+  );
+}
+
 describe("the log", () => {
   test("keeps each kept card, and Undo marks the last one", () => {
     logScan({ how: "auto", chosen: "a", confident: true, candidates: [candidate("a", []), candidate("b", [])] });
@@ -64,8 +74,19 @@ describe("the log", () => {
   });
 
   test("a scan with no candidates isn't logged", () => {
-    logScan({ how: "picked", chosen: "a", confident: false, candidates: [] });
+    expect(logScan({ how: "picked", chosen: "a", confident: false, candidates: [] })).toBeNull();
     expect(readScanLog()).toEqual([]);
+  });
+
+  test("markUndone marks the entry it's given, not just the last", () => {
+    // Arrange
+    const at = logScan({ how: "auto", chosen: "a", confident: false, candidates: [candidate("a", []), candidate("b", [])] });
+    writeLater();
+    // Act
+    markUndone(at!);
+    // Assert
+    expect(readScanLog()[0]!.undone).toBe(true);
+    expect(readScanLog()[1]!.undone).toBeUndefined();
   });
 
   test("drops the oldest past the cap", () => {

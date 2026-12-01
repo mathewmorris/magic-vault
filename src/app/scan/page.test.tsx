@@ -23,6 +23,10 @@ jest.mock("~/utils/api", () => ({
       removeCard: { useMutation: () => mutation },
       create: { useMutation: () => mutation },
     },
+    deck: {
+      create: { useMutation: () => mutation },
+      addCard: { useMutation: () => mutation },
+    },
   },
 }));
 

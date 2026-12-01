@@ -1,13 +1,23 @@
 /**
  * The rules behind the AI scanner's hands-free loop: when a scan is sure
  * enough to add the card by itself, how many looks it takes at a card it
- * isn't sure about before asking, and how big a camera frame has to be for
- * the models to read the card.
+ * isn't sure about before asking, what a deck run does with a card it never
+ * got sure of, and how big a camera frame has to be for the models to read
+ * the card.
  *
  * Pure, so the numbers are unit tested and live in one place.
  */
 
-import { CONFIDENT_SIMILARITY, type RecognitionCandidate, type RecognitionResult } from "./fuse";
+import {
+  CONFIDENT_SIMILARITY,
+  COUNTED_SIGNALS,
+  FOIL_SUGGEST_MIN_CONFIDENCE,
+  knobs,
+  signalAgrees,
+  signalContradicts,
+  type RecognitionCandidate,
+  type RecognitionResult,
+} from "./fuse";
 import type { Quad } from "./geometry";
 import { CARD_HEIGHT, TEXT_SCALE } from "./model";
 
@@ -38,6 +48,73 @@ export function sureMatch(result: RecognitionResult | null): RecognitionCandidat
   const top = result?.candidates[0];
   if (!result?.confident || !top) return null;
   return top.score >= AUTO_ADD_MIN_SCORE ? top : null;
+}
+
+/**
+ * What to do with a card once its looks are used up and none was sure,
+ * judged on the best look (see the guess and no idea bars in
+ * scoringConfig.ts). Used by a deck run, and by plain scanning when scans
+ * wait in the review list:
+ *  - sure: add it, like any sure scan.
+ *  - guess: add it anyway, marked so the user can fix it. Tier "prettySure"
+ *    when every look picked this same card (house rule 10 on issue 119),
+ *    "guess" when only the guess bar says so.
+ *  - unsure: the check later pile (or the pick list), as before.
+ *  - noIdea: the same, marked as no idea.
+ */
+export type GuessTier = "prettySure" | "guess";
+export type RunVerdict =
+  | { kind: "sure"; pick: RecognitionCandidate }
+  | { kind: "guess"; pick: RecognitionCandidate; tier: GuessTier }
+  | { kind: "unsure" }
+  | { kind: "noIdea" };
+
+export function runVerdict(
+  result: RecognitionResult | null,
+  options: { looksAgree?: boolean } = {},
+): RunVerdict {
+  const sure = sureMatch(result);
+  if (sure) return { kind: "sure", pick: sure };
+  const top = result?.candidates[0];
+  if (!top || top.score < knobs.NO_IDEA_SCORE) return { kind: "noIdea" };
+
+  // Same veto as sure: anything read clearly that says it's another card.
+  if (top.signals.some(signalContradicts)) return { kind: "unsure" };
+  if (options.looksAgree) return { kind: "guess", pick: top, tier: "prettySure" };
+  const runnerUp = result.candidates[1];
+  const margin = runnerUp ? top.score - runnerUp.score : Infinity;
+  const agreeing = new Set(
+    top.signals.filter((e) => COUNTED_SIGNALS.includes(e.signal) && signalAgrees(e)).map((e) => e.signal),
+  );
+  const good =
+    top.score >= knobs.GUESS_MIN_SCORE && margin >= knobs.GUESS_MARGIN && agreeing.size >= knobs.GUESS_SIGNALS;
+  return good ? { kind: "guess", pick: top, tier: "guess" } : { kind: "unsure" };
+}
+
+/**
+ * Whether every look at a card picked the same top card: at least
+ * MAX_SCAN_ATTEMPTS looks, all naming the same card id (null for a look
+ * that found nothing, which never agrees).
+ */
+export function looksAgree(topIds: readonly (string | null)[]): boolean {
+  const [first] = topIds;
+  return topIds.length >= MAX_SCAN_ATTEMPTS && !!first && topIds.every((id) => id === first);
+}
+
+/**
+ * The finish a scanned card goes in: nonfoil, unless the scanner suggests
+ * another finish and is more than FOIL_SUGGEST_MIN_CONFIDENCE sure of it.
+ * A printing that doesn't come in nonfoil goes in its first finish.
+ */
+export function stagedFinish(
+  suggested: { finish: string; confidence: number } | null,
+  finishes: readonly string[] | null,
+): string {
+  if (suggested && suggested.finish !== "nonfoil" && suggested.confidence > FOIL_SUGGEST_MIN_CONFIDENCE) {
+    return suggested.finish;
+  }
+  if (!finishes || finishes.length === 0 || finishes.includes("nonfoil")) return "nonfoil";
+  return finishes[0] ?? "nonfoil";
 }
 
 /**

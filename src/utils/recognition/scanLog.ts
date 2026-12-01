@@ -233,13 +233,18 @@ function writeScanLog(entries: ScanLogEntry[]): void {
   }
 }
 
-/** Log a kept card. Candidates are the ranking it was picked from. */
-export function logScan(entry: Omit<ScanLogEntry, "at" | "candidates"> & { candidates: RecognitionCandidate[] }): void {
-  if (entry.candidates.length === 0) return;
-  writeScanLog([
-    ...readScanLog(),
-    { ...entry, at: new Date().toISOString(), candidates: entry.candidates.map(toLoggedCandidate) },
-  ]);
+/**
+ * Log a kept card. Candidates are the ranking it was picked from. Returns the
+ * entry's `at`, to find it again (relabelScan, markUndone), or null if nothing
+ * was logged.
+ */
+export function logScan(
+  entry: Omit<ScanLogEntry, "at" | "candidates"> & { candidates: RecognitionCandidate[] },
+): string | null {
+  if (entry.candidates.length === 0) return null;
+  const at = new Date().toISOString();
+  writeScanLog([...readScanLog(), { ...entry, at, candidates: entry.candidates.map(toLoggedCandidate) }]);
+  return at;
 }
 
 /**
@@ -270,6 +275,15 @@ export function markLastUndone(): void {
   const last = entries[entries.length - 1];
   if (!last) return;
   last.undone = true;
+  writeScanLog(entries);
+}
+
+/** One logged card was taken back out (a deck run guess sent to check later). Entries are found by `at`. */
+export function markUndone(at: string): void {
+  const entries = readScanLog();
+  const entry = entries.find((e) => e.at === at);
+  if (!entry) return;
+  entry.undone = true;
   writeScanLog(entries);
 }
 
