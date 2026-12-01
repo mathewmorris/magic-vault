@@ -23,7 +23,9 @@
  * his webcam (E2E_FAKE_CAMERA_ONS, E2E_ONS_TARGET), which the scanner used to
  * read as the Magic Online promo. Then a deck run, and snap mode: the card is
  * snapped into the queue, added there once it's worked out, and the card
- * left in view isn't snapped again.
+ * left in view isn't snapped again. Last, the card in a clear and a black
+ * sleeve with glare across it (E2E_FAKE_CAMERA_CLEAR_SLEEVE,
+ * E2E_FAKE_CAMERA_BLACK_SLEEVE).
  *
  * Findings are also printed as GitHub annotations, so they show on the PR's
  * checks without opening the log.
@@ -37,6 +39,8 @@ const refocusVideoFile = process.env.E2E_FAKE_CAMERA_REFOCUS;
 const heldVideoFile = process.env.E2E_FAKE_CAMERA_HELD;
 const oldVideoFile = process.env.E2E_FAKE_CAMERA_OLD;
 const onsVideoFile = process.env.E2E_FAKE_CAMERA_ONS;
+const clearSleeveVideoFile = process.env.E2E_FAKE_CAMERA_CLEAR_SLEEVE;
+const blackSleeveVideoFile = process.env.E2E_FAKE_CAMERA_BLACK_SLEEVE;
 
 type Target = { name: string; set: string; collectorNumber: string };
 function readTarget(file: string | undefined): Target | null {
@@ -248,6 +252,8 @@ type ScanCase = {
   userView?: boolean;
   /** Once added, open the Teach panel: the scan is graded part by part and opens in the Teach view. */
   teach?: boolean;
+  /** The card is in a sleeve: once added, note what the detector said and picture the camera. */
+  sleeve?: "clear" | "black";
 };
 
 const CASES: ScanCase[] = [
@@ -263,6 +269,8 @@ const CASES: ScanCase[] = [
   { id: "preview-user-deckbuilder", label: "Dana, in a deck run", video: videoFile, deckRun: true },
   { id: "preview-user-collector", label: "Casey, in snap mode", video: videoFile, snapMode: true },
   { id: "preview-user-newcomer", label: "Nova, snap mode as a regular user", video: videoFile, snapMode: true, userView: true },
+  { id: "preview-user-collector", label: "Casey, card in a clear sleeve with glare", video: clearSleeveVideoFile, sleeve: "clear" },
+  { id: "preview-user-deckbuilder", label: "Dana, card in a black sleeve with glare", video: blackSleeveVideoFile, sleeve: "black" },
 ];
 
 // Each case needs its own camera video (a browser launch flag), so each
@@ -446,6 +454,13 @@ function defineScanTest(user: ScanCase) {
         .allTextContents()
         .catch(() => []);
       if (corners.length) mark(`debug corner labels: ${corners.join(" ")}`);
+      if (user.sleeve) {
+        const label = page.getByTestId("debug-detector");
+        mark(`detector label in a ${user.sleeve} sleeve: ${(await label.textContent().catch(() => null)) ?? "none"}`);
+        const camera = page.locator("svg").filter({ has: label }).first();
+        const sleeveShot = await camera.screenshot({ type: "png" }).catch(() => null);
+        if (sleeveShot) console.log(`E2E_IMAGE ${user.sleeve}-sleeve ${user.id} data:image/png;base64,${sleeveShot.toString("base64")}`);
+      }
       // With the review list on (it follows the AI scanner flag), the card
       // waits there for Add all instead.
       await expect(page.getByText(/Added this session: 1 card|To add: 1 card/)).toBeVisible();

@@ -60,6 +60,7 @@ function foundStep(input: TraceInput): TraceStep {
   const by = d.source === "guide" ? "the on-screen guide (no outline found)" : `the ${d.source === "pose" ? "corner model" : "edge finder"} (${d.score.toFixed(2)})`;
   const bits = [`Outline from ${by}`];
   if (d.fit !== undefined) bits.push(`card shape ${d.fit.toFixed(2)}`);
+  if (d.sleeve) bits.push(`inside a ${d.sleeve} sleeve`);
   if (d.detail !== undefined) bits.push(`detail inside ${Math.round(d.detail)}`);
   bits.push(`${input.frames} frame${input.frames === 1 ? "" : "s"}`);
   if (input.textSharpness !== null) bits.push(`text sharpness ${Math.round(input.textSharpness)}`);

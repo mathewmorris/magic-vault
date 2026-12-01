@@ -184,6 +184,8 @@ jobs:
       E2E_FAKE_CAMERA_OLD: ${{ github.workspace }}/e2e-out/old-card.y4m
       E2E_OLD_TARGET: ${{ github.workspace }}/e2e-out/old-target.json
       E2E_FAKE_CAMERA_ONS: ${{ github.workspace }}/e2e-out/goblin-piledriver-ons.y4m
+      E2E_FAKE_CAMERA_CLEAR_SLEEVE: ${{ github.workspace }}/e2e-out/card-clear-sleeve.y4m
+      E2E_FAKE_CAMERA_BLACK_SLEEVE: ${{ github.workspace }}/e2e-out/card-black-sleeve.y4m
       E2E_ONS_TARGET: ${{ github.workspace }}/e2e-out/ons-target.json
       E2E_SCAN_TARGET: ${{ github.workspace }}/e2e-out/target.json
       E2E_SOURCE_MAPS: "1"
@@ -231,6 +233,18 @@ jobs:
           ffmpeg -loglevel error -loop 1 -i e2e/fixtures/goblin-piledriver-ons.png \
             -vf "scale=1280:720,format=yuv420p" \
             -t 4 -r 15 e2e-out/goblin-piledriver-ons.y4m
+          # In a clear sleeve on a wooden desk: the plastic sticks out 1.5 mm
+          # (10 px at this size), a shade greyer than the desk, with a bright
+          # edge where it catches the light and a streak of glare across it.
+          ffmpeg -loglevel error -loop 1 -i e2e-out/card.png \
+            -vf "scale=-2:600,pad=iw+16:ih+16:8:8:color=0xa88d6c,pad=iw+4:ih+4:2:2:color=0xd8cbb4,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=0xb59a78,drawbox=x=470:y=0:w=5:h=ih:color=white:t=fill,format=yuv420p" \
+            -t 4 -r 15 e2e-out/card-clear-sleeve.y4m
+          # The same card in a black sleeve, with glare. Its own black border
+          # doesn't show inside black plastic, so the scanner keeps the
+          # sleeve's outline; this checks that still scans.
+          ffmpeg -loglevel error -loop 1 -i e2e-out/card.png \
+            -vf "scale=-2:600,pad=iw+16:ih+16:8:8:color=0x141416,pad=iw+4:ih+4:2:2:color=0x3c3c3c,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=0xb59a78,drawbox=x=470:y=0:w=5:h=ih:color=white:t=fill,format=yuv420p" \
+            -t 4 -r 15 e2e-out/card-black-sleeve.y4m
 
       - name: Build
         run: npm run build

@@ -29,6 +29,12 @@ const FLAG_ENV = {
    * like scanReview.
    */
   deckRunV2: "NEXT_PUBLIC_FEATURE_DECK_RUN_V2",
+  /**
+   * The scanner finds the card inside clear and black sleeves too, not only
+   * coloured ones (src/utils/recognition/sleeve.ts). Follows aiScanDebug
+   * while unset, like scanReview.
+   */
+  plainSleeves: "NEXT_PUBLIC_FEATURE_PLAIN_SLEEVES",
 } as const;
 
 export type FeatureFlag = keyof typeof FLAG_ENV;
@@ -47,11 +53,16 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     aiScanDebug: process.env.NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG,
     scanReview: process.env.NEXT_PUBLIC_FEATURE_SCAN_REVIEW,
     deckRunV2: process.env.NEXT_PUBLIC_FEATURE_DECK_RUN_V2,
+    plainSleeves: process.env.NEXT_PUBLIC_FEATURE_PLAIN_SLEEVES,
   };
 }
 
 /** Flags that follow another one while their own variable is unset (or blank). */
-const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = { scanReview: "aiScanDebug", deckRunV2: "aiScanDebug" };
+const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
+  scanReview: "aiScanDebug",
+  deckRunV2: "aiScanDebug",
+  plainSleeves: "aiScanDebug",
+};
 
 export function isFeatureEnabled(flag: FeatureFlag): boolean {
   const own = rawFlagValues()[flag];

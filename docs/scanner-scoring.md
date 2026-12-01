@@ -46,7 +46,19 @@ Every outline then goes through three more checks:
   square corners and a card's proportions.
 - **Sleeves** (`sleeve.ts`): a coloured sleeve shows as a colourful band just
   inside the outline that stops at the card's own black or white border. When
-  3 or 4 sides show it, the outline moves in to the card's edge.
+  3 or 4 sides show it, the outline moves in to the card's edge. With the
+  `plainSleeves` flag (on in previews and the homelab, off in production for
+  now), clear and black sleeves count too. A clear sleeve's band looks like
+  the table just outside it, then steps to the card's border; a black
+  sleeve's band is flat and dark, then steps up to a lighter card edge. Both
+  are snug (1 to 2 mm, under 3% of the card), so only a step that close in
+  counts, and 3 sides must agree on the sleeve's width to within 1.2 mm; a
+  card's own black border runs 3.5% or more and isn't mistaken for one.
+  Blown-out glare is left out of every look and each look takes the middle
+  value, so a shine streak across the sleeve doesn't move the edge. A
+  black-bordered card in a black sleeve, or in a clear sleeve on a dark
+  table, shows no edge and is left alone: its outline is a couple of percent
+  big, which costs little.
 - **Is there a card here** (`cardContent.ts`): a card face is busy; a blank
   sheet of paper or a table isn't. The inside of the outline needs at least
   `CARD_MIN_DETAIL` (8) of detail, or it isn't a card and nothing is snapped.
