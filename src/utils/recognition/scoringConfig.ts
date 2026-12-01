@@ -305,6 +305,14 @@ export const FINISH_FROM_MARK_CONFIDENCE = 0.7;
 export const FINISH_MARK_UNCHECKED_CONFIDENCE = 0.5;
 /** Nothing to go on: a guess. */
 export const FINISH_DEFAULT_CONFIDENCE = 0.2;
+/**
+ * A scanned card goes in nonfoil unless the suggested finish is another one
+ * and it's more sure than this (house rule from issue 119: "over 85%").
+ * Today only a printing that comes in one finish clears it; the foil mark
+ * alone (FINISH_FROM_MARK_CONFIDENCE) doesn't. There's a foil toggle on each
+ * card in the review list either way.
+ */
+export const FOIL_SUGGEST_MIN_CONFIDENCE = 0.85;
 
 // ===== Changing knobs for one session (the tuning panel on /scan) =====
 

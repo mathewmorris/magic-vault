@@ -444,7 +444,9 @@ function defineScanTest(user: ScanCase) {
         .allTextContents()
         .catch(() => []);
       if (corners.length) mark(`debug corner labels: ${corners.join(" ")}`);
-      await expect(page.getByText(/Added this session: 1 card/)).toBeVisible();
+      // With the review list on (it follows the AI scanner flag), the card
+      // waits there for Add all instead.
+      await expect(page.getByText(/Added this session: 1 card|To add: 1 card/)).toBeVisible();
       if (user.snapMode) {
         // The card stays in view: it's done, so it isn't snapped again.
         await page.waitForTimeout(QUIET_MS);

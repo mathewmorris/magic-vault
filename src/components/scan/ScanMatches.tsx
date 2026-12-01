@@ -11,6 +11,10 @@ export interface MatchOption {
   imageUrl: string | null;
   /** Which printing this is, e.g. "M21 #157 · EN". */
   detail?: string;
+  /** The finishes this printing comes in ("nonfoil", "foil", "etched"), when known. */
+  finishes?: string[];
+  /** The finish to add it in, when the scanner is sure enough (see stagedFinish). */
+  finish?: string;
 }
 
 interface ScanMatchesProps {

@@ -230,6 +230,7 @@ const readyStatus: StatusResult = {
 const mockAdd = jest.fn();
 const mockUndo = jest.fn();
 const mockRemove = jest.fn();
+const mockSetRunDeck = jest.fn();
 
 type HarnessProps = {
   onUnavailable?: (notice: string) => void;
@@ -237,6 +238,8 @@ type HarnessProps = {
   auth?: "signed-in" | "signed-out" | "loading";
   collectionName?: string | null;
   timing?: Partial<ScannerTiming>;
+  /** Scans wait in the review list (the scanReview flag). */
+  review?: boolean;
 };
 
 /** A stand-in for useScanCollection: adds and undoes instantly. */
@@ -246,21 +249,26 @@ function Harness({
   auth = "signed-in",
   collectionName = "Burn",
   timing = FAST,
+  review = false,
 }: HarnessProps) {
   const [addedName, setAddedName] = useState<string | null>(null);
   const [added, setAdded] = useState<{ cardId: string; name: string }[]>([]);
   const scan = {
+    review,
+    setRunDeck: mockSetRunDeck,
     auth,
     signInUrl: "/api/auth/signin",
     collectionName,
+    addsTo: review && collectionName !== null ? "your review list" : collectionName,
     adding: false,
     addError: null,
     undoing: false,
     undoError: null,
     addedName,
     added,
-    add: (match: { id: string; name: string }) => {
-      mockAdd(match);
+    add: (match: { id: string; name: string }, extra?: unknown) => {
+      if (extra) mockAdd(match, extra);
+      else mockAdd(match);
       setAdded((list) => [...list, { cardId: match.id, name: match.name }]);
       setAddedName(match.name);
       return Promise.resolve(true);
@@ -338,6 +346,23 @@ function makeUnsure() {
       { card: bolt, face: 0, similarity: 0.83 },
     ],
     printing: null,
+  });
+}
+
+/** Like makeUnsure, but the looks can't agree which printing it is. */
+function makeWobbly() {
+  mockOcrRead.mockResolvedValue({ ...boltOcr, collector: null });
+  let look = 0;
+  mockFetch.mockImplementation(() => {
+    look += 1;
+    const [first, second] = look % 2 ? [bolt2xm, bolt] : [bolt, bolt2xm];
+    return Promise.resolve({
+      matches: [
+        { card: first, face: 0, similarity: 0.84 },
+        { card: second, face: 0, similarity: 0.83 },
+      ],
+      printing: null,
+    });
   });
 }
 
@@ -679,6 +704,37 @@ describe("AiScanner", () => {
     expect(screen.queryByText(/Not sure about this one/)).toBeNull();
   });
 
+  test("with review on, a card every look agreed on goes on the list as pretty sure", async () => {
+    // Arrange
+    makeUnsure();
+    cardInView();
+
+    // Act
+    render(<Harness review />);
+
+    // Assert
+    await waitFor(() => expect(mockAdd).toHaveBeenCalledTimes(1));
+    const [added, extra] = mockAdd.mock.calls[0] as [{ id: string }, { guess?: { tier: string } }];
+    expect(added.id).toBe("bolt-2xm");
+    expect(extra.guess?.tier).toBe("prettySure");
+    expect(screen.getByTestId("locked-guess").textContent).toBe("Pretty sure");
+    expect(screen.getByTestId("deck-run-pile-note").textContent).toMatch(/Check it in the review list/);
+    expect(screen.getByText(/to your review list/)).toBeTruthy();
+  });
+
+  test("with review on, looks that can't agree still show the matches to pick from", async () => {
+    // Arrange
+    makeWobbly();
+    cardInView();
+
+    // Act
+    render(<Harness review />);
+
+    // Assert
+    await screen.findByText(/Not sure about this one/);
+    expect(mockAdd).not.toHaveBeenCalled();
+  });
+
   test("Undo takes the copy back out and shows the matches to pick the right one", async () => {
     cardInView();
     render(<Harness />);
@@ -916,7 +972,7 @@ describe("deck run", () => {
     // An unsure card goes to the pile: no pick list, and the run keeps going.
     cardGone();
     await wait(100);
-    makeUnsure();
+    makeWobbly();
     cardInView();
     await screen.findByTestId("deck-run-pile-note");
     expect(screen.queryByText(/Not sure about this one/)).toBeNull();
@@ -999,10 +1055,14 @@ describe("deck run", () => {
     cardInView();
 
     // Assert: after its looks, the guess went in.
-    await waitFor(() => expect(mockAdd).toHaveBeenCalledWith(expect.objectContaining({ id: "bolt-2xm" })));
-    expect(screen.getByTestId("locked-guess")).toBeTruthy();
+    await waitFor(() => expect(mockAdd).toHaveBeenCalledTimes(1));
+    const [added, extra] = mockAdd.mock.calls[0] as [{ id: string; finish?: string }, { guess?: { tier: string } }];
+    expect(added).toMatchObject({ id: "bolt-2xm", finish: "nonfoil" });
+    expect(extra.guess?.tier).toBe("prettySure");
+    expect(screen.getByTestId("locked-guess").textContent).toBe("Pretty sure");
     const lastGuess = screen.getByTestId("deck-run-last-guess");
-    expect(lastGuess.textContent).toMatch(/Best guess: Lightning Bolt/);
+    // Every look picked the 2XM one, so it's pretty sure.
+    expect(lastGuess.textContent).toMatch(/Pretty sure: Lightning Bolt/);
     await waitFor(() =>
       expect(mockDeckAdd).toHaveBeenCalledWith({ deckId: "deck-1", cardId: "bolt-2xm", board: "main" }),
     );
@@ -1022,6 +1082,30 @@ describe("deck run", () => {
     expect(screen.getByTestId("deck-run-count").textContent).toBe("1 of 100");
     fireEvent.click(screen.getByRole("button", { name: "Finish" }));
     expect(screen.getByTestId("deck-run-guesses").textContent).toBe("1 (1 fixed)");
+  });
+
+  test("with review on, a run makes no deck until Add all, and the commander is picked in review", async () => {
+    // Arrange
+    mockRunCards.length = 0;
+    render(<Harness review />);
+
+    // Act
+    fireEvent.change(await screen.findByRole("textbox", { name: "New deck name" }), { target: { value: "Goblins" } });
+    fireEvent.click(screen.getByRole("button", { name: "Start deck run" }));
+    await screen.findByTestId("deck-run-timer");
+    cardInView();
+    await waitFor(() => expect(mockAdd).toHaveBeenCalledTimes(1));
+    await wait(50);
+    fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+
+    // Assert
+    expect(mockDeckCreate).not.toHaveBeenCalled();
+    expect(mockDeckAdd).not.toHaveBeenCalled();
+    expect(mockSetRunDeck).toHaveBeenCalledWith(expect.objectContaining({ id: null, name: "Goblins" }));
+    expect(mockSetRunDeck).toHaveBeenLastCalledWith(null);
+    expect(screen.getByTestId("deck-run-review-note").textContent).toMatch(/Add all/);
+    expect(screen.queryByTestId("deck-run-commander")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open deck" })).toBeNull();
   });
 
   test("Undo on a guess takes it out and puts it in check later", async () => {

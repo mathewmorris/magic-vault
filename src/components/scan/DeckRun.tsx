@@ -15,6 +15,10 @@
  * rest: pips, curve, artists, the priciest card, guesses, the pile, and
  * picking the commander.
  *
+ * With review on (the scanReview flag), the run's cards wait in the review
+ * list with everything else scanned: a new deck is only made, and cards only
+ * go into it, at Add all. Guesses and the commander are sorted out there.
+ *
  * AiScanner owns the run (it decides what's a guess and what goes in the
  * pile); this is the panel. The numbers come from ~/utils/scan/deckRun.
  */
@@ -39,6 +43,8 @@ import {
   type RunCardInfo,
 } from "~/utils/scan/deckRun";
 import { useRunDeckSync } from "~/utils/scan/useRunDeckSync";
+import { newStagedKey } from "~/utils/scan/stagedScans";
+import type { GuessTier } from "~/utils/recognition/scanLoop";
 import type { MatchOption } from "./ScanMatches";
 
 /** A card the scanner wasn't sure about, kept with what it might be. */
@@ -62,14 +68,19 @@ export type GuessItem = {
   option: MatchOption;
   /** The other candidates, best first. */
   options: MatchOption[];
+  /** Pretty sure (every look picked it) or a best guess. */
+  tier?: GuessTier;
   /** Swapped for one of the others. */
   fixed?: boolean;
   /** A fix is on its way. */
   busy?: boolean;
 };
 
-/** The deck a run builds. */
-export type RunDeck = { id: string; name: string };
+/**
+ * The deck a run builds. With review on a new deck has no id yet: Add all
+ * makes it. key tells the review list which run a card came from.
+ */
+export type RunDeck = { key: string; id: string | null; name: string };
 
 export type DeckRunState = {
   phase: "running" | "done";
@@ -112,6 +123,8 @@ type Props = {
   /** Swap a guess for another candidate, or (null) take it out and put it in the pile. */
   onFixGuess: (itemId: number, option: MatchOption | null) => void;
   onDeckRenamed: (name: string) => void;
+  /** Cards wait in the review list (the scanReview flag). */
+  review?: boolean;
 };
 
 export default function DeckRun({
@@ -125,6 +138,7 @@ export default function DeckRun({
   onSkip,
   onFixGuess,
   onDeckRenamed,
+  review = false,
 }: Props) {
   const [now, setNow] = useState(() => Date.now());
   const running = run?.phase === "running";
@@ -136,7 +150,8 @@ export default function DeckRun({
     return () => clearInterval(id);
   }, [running]);
 
-  const deckSync = useRunDeckSync(run?.deck.id ?? null, run?.adds ?? NO_ADDS);
+  // With review on nothing goes into the deck until Add all.
+  const deckSync = useRunDeckSync(review ? null : (run?.deck.id ?? null), run?.adds ?? NO_ADDS);
 
   const ids = useMemo(() => [...new Set(run?.adds.map((add) => add.cardId) ?? [])], [run?.adds]);
   const cardsQuery = api.scan.runCards.useQuery(
@@ -162,7 +177,7 @@ export default function DeckRun({
             guesses go in marked so you can fix them, and the rest go in a check later pile so you keep going.
           </p>
         </div>
-        {canAdd ? <StartRun onStart={onStart} /> : <SignedOutStart />}
+        {canAdd ? <StartRun onStart={onStart} review={review} /> : <SignedOutStart />}
       </section>
     );
   }
@@ -189,7 +204,7 @@ export default function DeckRun({
           </Button>
         </div>
         <LiveNumbers stats={stats} />
-        {lastGuess && (
+        {lastGuess && !review && (
           <ul data-testid="deck-run-last-guess">
             <GuessRow item={lastGuess} canAdd={canAdd} onFix={onFixGuess} />
           </ul>
@@ -216,9 +231,11 @@ export default function DeckRun({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <Link href={`/deck/${run.deck.id}`} className="text-sm underline">
-            Open deck
-          </Link>
+          {run.deck.id && !review && (
+            <Link href={`/deck/${run.deck.id}`} className="text-sm underline">
+              Open deck
+            </Link>
+          )}
           {/* Not while cards are still going into the deck, or they'd be left out. */}
           <Button type="button" onClick={onClose} disabled={deckSync.syncing}>
             Done
@@ -240,8 +257,17 @@ export default function DeckRun({
       </div>
       <EndNumbers stats={stats} />
       {syncNote}
-      <CommanderPick deckId={run.deck.id} adds={run.adds} cards={cards} waiting={deckSync.syncing} />
-      {run.guesses.length > 0 && (
+      {review ? (
+        <p className="text-sm text-gray-400" data-testid="deck-run-review-note">
+          The cards are in the review list. Check the guesses, pick the commander, then Add all to put them in{" "}
+          {run.deck.name}.
+        </p>
+      ) : (
+        run.deck.id && (
+          <CommanderPick deckId={run.deck.id} adds={run.adds} cards={cards} waiting={deckSync.syncing} />
+        )
+      )}
+      {run.guesses.length > 0 && !review && (
         <div className="flex flex-col gap-2" data-testid="deck-run-guess-list">
           <h3 className="font-semibold">Guesses</h3>
           <p className="text-sm text-gray-400">
@@ -279,7 +305,7 @@ function SignedOutStart() {
 }
 
 /** Before a run: which deck it builds, then Start. */
-function StartRun({ onStart }: { onStart: (deck: RunDeck) => void }) {
+function StartRun({ onStart, review }: { onStart: (deck: RunDeck) => void; review: boolean }) {
   const decks = api.deck.getAll.useQuery();
   const create = api.deck.create.useMutation();
   /** "new", or an existing deck's id. */
@@ -291,7 +317,7 @@ function StartRun({ onStart }: { onStart: (deck: RunDeck) => void }) {
     setError(null);
     if (choice !== "new") {
       const deck = decks.data?.find((entry) => entry.id === choice);
-      if (deck) onStart({ id: deck.id, name: deck.name });
+      if (deck) onStart({ key: review ? newStagedKey() : deck.id, id: deck.id, name: deck.name });
       return;
     }
     const problem = validateDeckName(name);
@@ -299,9 +325,14 @@ function StartRun({ onStart }: { onStart: (deck: RunDeck) => void }) {
       setError(problem);
       return;
     }
+    // With review on, Add all makes the deck.
+    if (review) {
+      onStart({ key: newStagedKey(), id: null, name: name.trim() });
+      return;
+    }
     try {
       const deck = await create.mutateAsync({ name: name.trim(), format: "commander" });
-      onStart({ id: deck.id, name: deck.name });
+      onStart({ key: deck.id, id: deck.id, name: deck.name });
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Couldn't make the deck.");
     }
@@ -348,6 +379,11 @@ function DeckRunName({ deck, onRenamed }: { deck: RunDeck; onRenamed: (name: str
     <DeckName
       name={deck.name}
       onSave={async (name) => {
+        // Not made yet (review on): Add all makes it with this name.
+        if (!deck.id) {
+          onRenamed(name.trim());
+          return;
+        }
         const saved = await rename.mutateAsync({ id: deck.id, name });
         onRenamed(saved.name);
       }}
@@ -369,7 +405,7 @@ function GuessRow({
     <li className="flex flex-col gap-2 border-t border-gray-700 pt-2 text-sm" data-testid="deck-run-guess">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span>
-          {item.fixed ? "Fixed: " : "Best guess: "}
+          {item.fixed ? "Fixed: " : item.tier === "prettySure" ? "Pretty sure: " : "Best guess: "}
           <span className="font-semibold">{item.option.name}</span>
           {item.option.detail ? ` (${item.option.detail})` : ""}
         </span>
