@@ -14,7 +14,12 @@ const SHOTS = process.env.E2E_SHOTS;
 const PRINT_SHOTS = process.env.E2E_LOOK_SHOTS === "1";
 
 test.skip(process.env.E2E_PREVIEW_LOGIN !== "on", "needs the preview test-user login");
-test.use({ viewport: { width: 1440, height: 900 } });
+// The scan page asks for a camera; Chromium's stand-in camera answers it.
+test.use({
+  viewport: { width: 1440, height: 900 },
+  launchOptions: { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] },
+  permissions: ["camera"],
+});
 
 /** Logs the details of any 4xx/5xx the page gets, to help explain a failure. */
 function logBadResponses(page: Page) {
