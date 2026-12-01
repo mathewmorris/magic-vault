@@ -3,10 +3,18 @@
  * "Teaching it"). Kept in this browser only, never sent anywhere: each card
  * added keeps what every candidate scored on each cue and which card was the
  * one kept. Download it from the tuning panel and run
- * `node scripts/fit-scorecard.mjs <file>` to see what the cues are worth.
+ * `npm run scan:fit -- <file>` to see what the cues are worth.
+ *
+ * Each entry also keeps what every part of the card read (name, set, number,
+ * year...) and a few facts about each candidate printing, so teach.ts can
+ * check each part against the card kept, part by part.
  */
 
-import type { RecognitionCandidate, SignalName } from "./fuse";
+import type { ScanCard } from "~/server/api/routers/scan";
+import type { CardOcrResult } from "./ocr";
+import type { SetSymbolOutcome } from "./orientation";
+import { isDigitalOnly } from "./printingCues";
+import type { RecognitionCandidate, RecognitionResult, SignalName } from "./fuse";
 
 export const SCAN_LOG_KEY = "magic-vault:scan:log";
 /** Oldest entries drop off past this, so the log can't fill the browser's storage. */
@@ -27,6 +35,41 @@ export type LoggedCandidate = {
    * more than once, or null when the cue wasn't read for this candidate.
    */
   cues: Partial<Record<SignalName, number | null>>;
+  /** What this printing is, to check each part's read against. Absent in older logs. */
+  facts?: CardFacts;
+};
+
+/** The few things about a printing that the parts are checked against. */
+export type CardFacts = {
+  set?: string | null;
+  number?: string | null;
+  /** Release year. */
+  year?: number | null;
+  /** Release date ("2011-07-15"), for whether the symbol's colour shows rarity. */
+  released?: string | null;
+  rarity?: string | null;
+  finishes?: string[] | null;
+  border?: string | null;
+  frame?: string | null;
+  /** Each face's name, for cards with more than one. */
+  faces?: string[];
+};
+
+/** What each part of the card read, as read. Null or absent: not read. */
+export type PartReads = {
+  name?: string | null;
+  set?: string | null;
+  number?: string | null;
+  /** The last copyright year on the bottom line. */
+  year?: number | null;
+  foil?: "foil" | "nonfoil" | null;
+  /** The best-fitting set symbol among the candidates' sets, and how well it fit (0..1). */
+  symbol?: { set: string; score: number } | null;
+  /** The rarity letter on the collector line (C, U, R, M, S...). */
+  rarityLetter?: string | null;
+  /** The set symbol's colour. */
+  rarityColour?: string | null;
+  border?: string | null;
 };
 
 export type ScanLogEntry = {
@@ -44,6 +87,12 @@ export type ScanLogEntry = {
    * for training the symbol matcher on real photos. Absent when none was read.
    */
   symbol?: string;
+  /** What each part read. Absent in older logs. */
+  reads?: PartReads;
+  /** Fixed in the Teach view: the card first kept, before `chosen` was changed. */
+  relabelledFrom?: string;
+  /** Teach view: the right card isn't among the candidates, so this one can't teach anything. */
+  notListed?: boolean;
   candidates: LoggedCandidate[];
 };
 
@@ -56,6 +105,32 @@ export function cueValues(candidate: RecognitionCandidate): Partial<Record<Signa
   return cues;
 }
 
+type FactFields = {
+  border_color?: string | null;
+  finishes?: unknown;
+  frame?: string | null;
+  released_at?: string | null;
+};
+
+export function cardFacts(card: ScanCard): CardFacts {
+  const { border_color, finishes, frame, released_at } = card as ScanCard & FactFields;
+  const year = released_at ? Number(released_at.slice(0, 4)) : NaN;
+  const faces = Array.isArray(card.card_faces)
+    ? (card.card_faces as { name?: unknown }[]).map((f) => (typeof f?.name === "string" ? f.name : "")).filter(Boolean)
+    : [];
+  return {
+    set: card.set ?? null,
+    number: card.collector_number ?? null,
+    year: Number.isFinite(year) ? year : null,
+    released: released_at ?? null,
+    rarity: card.rarity ?? null,
+    finishes: Array.isArray(finishes) ? finishes.filter((f): f is string => typeof f === "string") : null,
+    border: border_color ?? null,
+    frame: frame ?? null,
+    ...(faces.length > 1 ? { faces } : {}),
+  };
+}
+
 export function toLoggedCandidate(candidate: RecognitionCandidate): LoggedCandidate {
   const { card } = candidate;
   return {
@@ -65,6 +140,60 @@ export function toLoggedCandidate(candidate: RecognitionCandidate): LoggedCandid
     score: round(candidate.score),
     similarity: candidate.similarity === null ? null : round(candidate.similarity),
     cues: cueValues(candidate),
+    facts: cardFacts(card),
+  };
+}
+
+/** The set whose symbol fits the outline read best (digital-only sets never), or null. */
+function bestSymbol(read: SetSymbolOutcome | null | undefined): PartReads["symbol"] {
+  let best: { set: string; score: number } | null = null;
+  for (const [set, score] of Object.entries(read?.scores ?? {})) {
+    if (isDigitalOnly({ set })) continue;
+    if (!best || score > best.score) best = { set, score: round(score) };
+  }
+  return best;
+}
+
+/** What each part of the card read, from a scan's OCR, symbol and colour reads. */
+export function partReads(scan: {
+  ocr?: CardOcrResult | null;
+  setSymbol?: SetSymbolOutcome | null;
+  result?: RecognitionResult | null;
+}): PartReads {
+  const { ocr, setSymbol, result } = scan;
+  const collector = ocr?.collector ?? null;
+  return {
+    name: ocr?.name ?? null,
+    set: collector?.setCode ?? null,
+    number: collector?.collectorNumber ?? ocr?.bottom?.collectorNumber ?? null,
+    year: ocr?.bottom?.year ?? null,
+    foil: collector?.foilMark ?? null,
+    symbol: bestSymbol(setSymbol),
+    rarityLetter: collector?.rarity ?? null,
+    rarityColour: result?.colours?.rarityColour?.value ?? null,
+    border: result?.colours?.border?.value ?? null,
+  };
+}
+
+/** Everything logScan needs from a scan, minus how it was kept. */
+export type ScanForLog = {
+  candidates: RecognitionCandidate[];
+  reads: PartReads;
+  symbol?: string;
+};
+
+/**
+ * The pieces of a scan the log keeps. `encode` turns the symbol outline into
+ * text (setSymbol.ts encodeSymbol), passed in so this file stays light.
+ */
+export function scanForLog(
+  scan: { ocr?: CardOcrResult | null; setSymbol?: SetSymbolOutcome | null; result?: RecognitionResult | null },
+  encode?: (mask: SetSymbolOutcome["mask"]) => string,
+): ScanForLog {
+  return {
+    candidates: scan.result?.candidates ?? [],
+    reads: partReads(scan),
+    ...(scan.setSymbol && encode ? { symbol: encode(scan.setSymbol.mask) } : {}),
   };
 }
 
@@ -91,10 +220,16 @@ export function readScanLog(): ScanLogEntry[] {
 }
 
 function writeScanLog(entries: ScanLogEntry[]): void {
-  try {
-    storage()?.setItem(SCAN_LOG_KEY, JSON.stringify(entries.slice(-MAX_LOG_ENTRIES)));
-  } catch {
-    // Storage full or blocked: the log is a nice-to-have.
+  let kept = entries.slice(-MAX_LOG_ENTRIES);
+  // Storage full: drop the oldest half and try again, so new scans still get in.
+  while (kept.length > 0) {
+    try {
+      storage()?.setItem(SCAN_LOG_KEY, JSON.stringify(kept));
+      return;
+    } catch {
+      if (kept.length === 1) return;
+      kept = kept.slice(Math.floor(kept.length / 2));
+    }
   }
 }
 
@@ -105,6 +240,28 @@ export function logScan(entry: Omit<ScanLogEntry, "at" | "candidates"> & { candi
     ...readScanLog(),
     { ...entry, at: new Date().toISOString(), candidates: entry.candidates.map(toLoggedCandidate) },
   ]);
+}
+
+/**
+ * Teach view: the card kept was wrong. `chosen` becomes the right one (one of
+ * the candidates), or with null the entry is marked as not listed and stops
+ * counting. The first card kept is remembered. Entries are found by `at`.
+ */
+export function relabelScan(at: string, chosen: string | null): ScanLogEntry[] {
+  const entries = readScanLog();
+  const entry = entries.find((e) => e.at === at);
+  if (!entry) return entries;
+  if (chosen === null) {
+    entry.notListed = true;
+  } else if (entry.candidates.some((c) => c.id === chosen)) {
+    if (chosen !== entry.chosen) {
+      entry.relabelledFrom ??= entry.chosen;
+      entry.chosen = chosen;
+    }
+    delete entry.notListed;
+  }
+  writeScanLog(entries);
+  return entries;
 }
 
 /** Undo took the last kept card back out. */
@@ -126,7 +283,7 @@ export function clearScanLog(): void {
 
 /** How many kept cards are logged, and how many of those were picked from the list. */
 export function scanLogCounts(entries: ScanLogEntry[]): { kept: number; picked: number; corrected: number } {
-  const kept = entries.filter((e) => !e.undone);
+  const kept = entries.filter((e) => !e.undone && !e.notListed);
   return {
     kept: kept.length,
     picked: kept.filter((e) => e.how === "picked").length,

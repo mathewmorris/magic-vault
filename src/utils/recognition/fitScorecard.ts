@@ -12,18 +12,19 @@
  */
 
 import type { ScanLogEntry } from "./scanLog";
+import { partReport, type PartScore } from "./teach";
 
 /** The columns: the picture similarity, then each read cue's agreement times quality. */
 export const FIT_FEATURES = ["image", "name", "collector", "year", "symbol", "rarity", "border", "foil", "type", "frame"] as const;
 export type FitFeature = (typeof FIT_FEATURES)[number];
 
-type Scan = { rows: number[][]; chosen: number; top: number };
+export type Scan = { rows: number[][]; chosen: number; top: number };
 
 /** The scans that can teach something: kept, not undone, more than one candidate, the kept card among them. */
 export function trainingScans(entries: ScanLogEntry[]): Scan[] {
   const scans: Scan[] = [];
   for (const entry of entries) {
-    if (entry.undone === true || entry.candidates.length < 2) continue;
+    if (entry.undone === true || entry.notListed === true || entry.candidates.length < 2) continue;
     const chosen = entry.candidates.findIndex((c) => c.id === entry.chosen);
     if (chosen < 0) continue;
     const rows = entry.candidates.map((c) =>
@@ -55,7 +56,62 @@ export type FitResult = {
    * card was right: the line to set "add on its own" at.
    */
   calibration: { from: number; to: number; scans: number; right: number }[];
+  /** Each cue on its own, so a few scans where one cue mattered still say something. */
+  perCue: CueFit[];
+  /** How often each part of the card read right, over every logged scan with its reads. */
+  perPart: PartScore[];
 };
+
+export type CueFit = {
+  feature: FitFeature;
+  /** Scans where this cue was read and differed between candidates. */
+  scans: number;
+  /** ...where the kept card had this cue's highest value, alone. */
+  pointedRight: number;
+  /** ...where the kept card tied for the highest. */
+  tied: number;
+  /** ...where another candidate had a higher value: the cue pointed the wrong way. */
+  pointedWrong: number;
+  /** This cue's weight fitted on its own scans, with only it in the model. */
+  weight: number;
+};
+
+/**
+ * One cue on its own: only the scans where it tells candidates apart, one
+ * weight. With one number to learn, ten scans are already a fair hint, where
+ * the full fit wants about ten per cue at once.
+ */
+export function fitCue(
+  scans: Scan[],
+  feature: FitFeature,
+  { iterations = 2000, rate = 0.5, l2 = 0.01 }: { iterations?: number; rate?: number; l2?: number } = {},
+): CueFit {
+  const i = FIT_FEATURES.indexOf(feature);
+  const columns = scans
+    .map((scan) => ({ values: scan.rows.map((row) => row[i]!), chosen: scan.chosen }))
+    .filter(({ values }) => values.some((v) => v !== values[0]));
+  let pointedRight = 0;
+  let tied = 0;
+  let pointedWrong = 0;
+  for (const { values, chosen } of columns) {
+    const top = Math.max(...values);
+    if (values[chosen]! < top) pointedWrong++;
+    else if (values.filter((v) => v === top).length > 1) tied++;
+    else pointedRight++;
+  }
+  let weight = 0;
+  if (columns.length > 0) {
+    for (let step = 0; step < iterations; step++) {
+      let gradient = 0;
+      for (const { values, chosen } of columns) {
+        const p = probabilities(values.map((v) => [v]), [weight]);
+        gradient += values[chosen]! - values.reduce((sum, v, r) => sum + p[r]! * v, 0);
+      }
+      weight += (rate * (gradient - l2 * weight * columns.length)) / columns.length;
+    }
+  }
+  return { feature, scans: columns.length, pointedRight, tied, pointedWrong, weight };
+}
 
 /**
  * Fit by gradient ascent with a little shrinkage toward 0 (`l2`), so a cue
@@ -109,5 +165,7 @@ export function fitScorecard(
     scorecardRight,
     fittedRight,
     calibration: calibration.filter((b) => b.scans > 0),
+    perCue: FIT_FEATURES.map((feature) => fitCue(scans, feature)),
+    perPart: partReport(entries, Infinity).parts,
   };
 }
