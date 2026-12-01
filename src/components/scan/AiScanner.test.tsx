@@ -1059,7 +1059,7 @@ describe("snap mode", () => {
     fireEvent.click(within(item).getByRole("button", { name: /Lightning Bolt M11 #149/ }));
     await waitFor(() => expect(statuses()).toEqual(["added"]));
     expect(mockAdd).toHaveBeenCalledWith(expect.objectContaining({ id: "bolt-m11" }));
-  });
+  }, 20_000); // its first wait alone can take 5 s on a slow runner, the default test timeout
 
 
   test("outside the debug view the blurry-card line has no numbers", async () => {
