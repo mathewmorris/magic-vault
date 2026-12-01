@@ -383,7 +383,7 @@ function TitleOcrScanner({ scan }: { scan: ScanCollection }) {
           }}
           auth={scan.auth}
           signInUrl={scan.signInUrl}
-          collectionName={scan.collectionName}
+          collectionName={scan.addsTo}
           onAdd={handleAdd}
           adding={scan.adding}
           addedName={scan.addedName}

@@ -217,3 +217,86 @@ export function formatDuration(ms: number): string {
     ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`
     : `${minutes}:${seconds}`;
 }
+
+// ===== Keeping the run and its deck in step with what's been added =====
+
+/** Copies per card id. */
+function countIds(cardIds: Iterable<string>): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const id of cardIds) counts.set(id, (counts.get(id) ?? 0) + 1);
+  return counts;
+}
+
+/**
+ * What changed between two lists of added copies, as card ids, one per
+ * copy: copies in `next` and not `prev`, and the other way round. Order
+ * doesn't matter, so a copy taken out of the middle (a fixed guess) counts
+ * the same as the last one undone.
+ */
+export function diffCards(
+  prev: readonly { cardId: string }[],
+  next: readonly { cardId: string }[],
+): { added: string[]; removed: string[] } {
+  const before = countIds(prev.map((entry) => entry.cardId));
+  const after = countIds(next.map((entry) => entry.cardId));
+  const added: string[] = [];
+  const removed: string[] = [];
+  for (const entry of next) {
+    const left = before.get(entry.cardId) ?? 0;
+    if (left > 0) before.set(entry.cardId, left - 1);
+    else added.push(entry.cardId);
+  }
+  for (const entry of [...prev].reverse()) {
+    const left = after.get(entry.cardId) ?? 0;
+    if (left > 0) after.set(entry.cardId, left - 1);
+    else removed.push(entry.cardId);
+  }
+  return { added, removed };
+}
+
+/**
+ * The run's adds after some copies were added (at `at`) and some taken out.
+ * A copy taken out drops that card's latest add, so the others keep their
+ * times.
+ */
+export function applyRunChanges(
+  adds: readonly RunAdd[],
+  added: readonly string[],
+  removed: readonly string[],
+  at: number,
+): RunAdd[] {
+  const next = [...adds];
+  for (const cardId of removed) {
+    for (let i = next.length - 1; i >= 0; i--) {
+      if (next[i]?.cardId === cardId) {
+        next.splice(i, 1);
+        break;
+      }
+    }
+  }
+  return [...next, ...added.map((cardId) => ({ cardId, at }))];
+}
+
+/**
+ * What the run's deck still needs, given how many copies of each card this
+ * run already put in it: +n copies to add, -n to take out. Cards in the
+ * order they were first added, so the deck fills up the way you scanned.
+ */
+export function deckChanges(
+  synced: ReadonlyMap<string, number>,
+  adds: readonly RunAdd[],
+): { cardId: string; delta: number }[] {
+  const wanted = countIds(adds.map((add) => add.cardId));
+  const ids = new Set([...wanted.keys(), ...synced.keys()]);
+  const changes: { cardId: string; delta: number }[] = [];
+  for (const cardId of ids) {
+    const delta = (wanted.get(cardId) ?? 0) - (synced.get(cardId) ?? 0);
+    if (delta !== 0) changes.push({ cardId, delta });
+  }
+  return changes;
+}
+
+/** A new run's deck name: "Deck run, Dec 1". */
+export function defaultRunDeckName(date: Date): string {
+  return `Deck run, ${date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+}

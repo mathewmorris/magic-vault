@@ -216,6 +216,37 @@ export const IMAGE_ALONE_MARGIN = 2 * CONFIDENT_MARGIN;
 /** d: how close the name read must be. */
 export const NAME_ALONE_SCORE = 0.95;
 
+// ===== Deck run: a good guess, or no idea =====
+//
+// Only in a deck run, and only after MAX_SCAN_ATTEMPTS looks (scanLoop.ts)
+// didn't get to sure. The best of those looks is judged again against two
+// looser bars (runVerdict in scanLoop.ts), so a run of 100 cards doesn't pile
+// up every card that was nearly sure:
+//  - a good guess goes in anyway, marked as a guess with a one-tap fix. It
+//    needs a score of GUESS_MIN_SCORE, a lead of GUESS_MARGIN over the next
+//    card and GUESS_SIGNALS of the COUNTED_SIGNALS agreeing. Never when a
+//    well-read cue contradicts it, same as sure.
+//  - under NO_IDEA_SCORE the scanner has no idea what the card is: it goes in
+//    the check later pile marked "no idea", its picks shown as long shots.
+//  - anything between goes in the check later pile as now.
+
+/**
+ * Score a guess needs. Under the sure bar (CONFIDENT_SIMILARITY plus what
+ * the cues add, usually 0.65+), over an image match that's barely evidence
+ * plus a half-right name.
+ */
+export const GUESS_MIN_SCORE = 0.5;
+/** A guess's lead over the next card: half of CONFIDENT_MARGIN. */
+export const GUESS_MARGIN = 0.03;
+/** How many of the COUNTED_SIGNALS must agree with a guess (sure needs CONFIDENT_SIGNALS). */
+export const GUESS_SIGNALS = 1;
+/**
+ * Under this the best look is no idea. About a picture-only start score
+ * (PRINTING_ONLY_SIMILARITY) or an image similarity barely over IMAGE_ZERO
+ * with nothing else agreeing.
+ */
+export const NO_IDEA_SCORE = 0.4;
+
 // ===== Sharp enough to read =====
 
 /**
@@ -274,6 +305,14 @@ export const FINISH_FROM_MARK_CONFIDENCE = 0.7;
 export const FINISH_MARK_UNCHECKED_CONFIDENCE = 0.5;
 /** Nothing to go on: a guess. */
 export const FINISH_DEFAULT_CONFIDENCE = 0.2;
+/**
+ * A scanned card goes in nonfoil unless the suggested finish is another one
+ * and it's more sure than this (house rule from issue 119: "over 85%").
+ * Today only a printing that comes in one finish clears it; the foil mark
+ * alone (FINISH_FROM_MARK_CONFIDENCE) doesn't. There's a foil toggle on each
+ * card in the review list either way.
+ */
+export const FOIL_SUGGEST_MIN_CONFIDENCE = 0.85;
 
 // ===== Changing knobs for one session (the tuning panel on /scan) =====
 
@@ -348,6 +387,10 @@ export const DEFAULT_KNOBS = {
   CONFIDENT_SIGNALS,
   IMAGE_ALONE_SIMILARITY,
   NAME_ALONE_SCORE,
+  GUESS_MIN_SCORE,
+  GUESS_MARGIN,
+  GUESS_SIGNALS,
+  NO_IDEA_SCORE,
 } as const;
 
 export type KnobName = keyof typeof DEFAULT_KNOBS;
