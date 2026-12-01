@@ -16,6 +16,20 @@ const PRINT_SHOTS = process.env.E2E_LOOK_SHOTS === "1";
 test.skip(process.env.E2E_PREVIEW_LOGIN !== "on", "needs the preview test-user login");
 test.use({ viewport: { width: 1440, height: 900 } });
 
+/** Logs the details of any 4xx/5xx the page gets, to help explain a failure. */
+function logBadResponses(page: Page) {
+  page.on("response", async (response) => {
+    if (response.status() < 400) return;
+    const request = response.request();
+    const headers = await request.allHeaders().catch(() => ({}));
+    const body = await response.text().catch(() => "");
+    console.log(
+      `BAD_RESPONSE ${response.status()} ${request.method()} ${response.url()} type=${request.resourceType()} ` +
+        `headers=${JSON.stringify(headers)} body=${body.slice(0, 300).replace(/\s+/g, " ")}`,
+    );
+  });
+}
+
 async function shot(page: Page, name: string, fullPage = false) {
   if (!SHOTS && !PRINT_SHOTS) return;
   const image = await page.screenshot({
@@ -56,6 +70,7 @@ async function visit(page: Page, problems: string[], path: string) {
 
 test("signed out: home, about and search", async ({ page }) => {
   const problems = watchPage(page);
+  logBadResponses(page);
   await visit(page, problems, "/");
   await shot(page, "signed-out-home", true);
   await visit(page, problems, "/about");
@@ -65,6 +80,7 @@ test("signed out: home, about and search", async ({ page }) => {
 
 test("Nova: empty dashboard, search, a card, scan and settings", async ({ page }) => {
   const problems = watchPage(page);
+  logBadResponses(page);
   await signIn(page, "Nova");
   await expectLooksRight(page, problems, "Nova home");
   await shot(page, "nova-home");
@@ -85,6 +101,7 @@ test("Nova: empty dashboard, search, a card, scan and settings", async ({ page }
 
 test("Casey: dashboard and a full collection", async ({ page }) => {
   const problems = watchPage(page);
+  logBadResponses(page);
   await signIn(page, "Casey");
   await expectLooksRight(page, problems, "Casey home");
   await shot(page, "casey-home");
@@ -99,6 +116,7 @@ test("Casey: dashboard and a full collection", async ({ page }) => {
 
 test("Dana: decks list and a deck", async ({ page }) => {
   const problems = watchPage(page);
+  logBadResponses(page);
   await signIn(page, "Dana");
   await expectLooksRight(page, problems, "Dana home");
 
@@ -112,6 +130,7 @@ test("Dana: decks list and a deck", async ({ page }) => {
 
 test("Vic: dashboard, collections and decks", async ({ page }) => {
   const problems = watchPage(page);
+  logBadResponses(page);
   await signIn(page, "Vic");
   await expectLooksRight(page, problems, "Vic home");
   await shot(page, "vic-home");
