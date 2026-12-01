@@ -597,7 +597,7 @@ function defineScanTest(user: ScanCase) {
         page
           .locator("details:not([data-testid=scoring-tuner])")
           .allTextContents()
-          .then((texts) => texts.join("\n").replace(/[ \t]+/g, " ").slice(0, 3000))
+          .then((texts) => texts.join("\n").replace(/[ \t]+/g, " ").slice(0, 6000))
           .catch(() => ""),
         5000,
       );

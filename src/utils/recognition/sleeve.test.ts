@@ -85,4 +85,33 @@ describe("stripSleeve", () => {
     expect(found.kind).toBe("coloured");
     expect(cornerError(found.quad, card)).toBeLessThan(5);
   });
+
+  it("lands on the card's own edge to the pixel in a clear sleeve, so the set and number line reads", () => {
+    // The CI clear-sleeve video, drawn by hand: a 430 x 600 black-bordered card
+    // at (424, 60), 8 px of plastic, a 2 px bright edge, a pale desk, and the
+    // sleeve's outer edge as the starting outline, a little skewed.
+    const width = 1280;
+    const height = 720;
+    const data = new Uint8ClampedArray(width * height * 4);
+    const card = q(424, 60, 854, 60, 854, 660, 424, 660);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const within = (grow: number) => x >= 424 - grow && x < 854 + grow && y >= 60 - grow && y < 660 + grow;
+        let c = [0xb4, 0xad, 0xa2];
+        if (within(10)) c = [0xd4, 0xcf, 0xc6];
+        if (within(8)) c = [0xa9, 0xa2, 0x97];
+        if (within(0)) {
+          const u = (x - 424) / 430;
+          const v = (y - 60) / 600;
+          const border = u < 0.05 || u > 0.95 || v < 0.04 || v > 0.96;
+          c = border ? [12, 12, 14] : v < 0.55 ? [120 + ((x * 7 + y * 3) % 60), 70, 50] : [225, 220, 210];
+        }
+        data.set([c[0]!, c[1]!, c[2]!, 255], (y * width + x) * 4);
+      }
+    }
+    const found = findInSleeve({ width, height, data }, q(418, 54, 860, 52, 861, 667, 416, 668));
+    expect(found.kind).toBe("clear");
+    // Corners sit half a pixel out from the pixel grid (refineQuad's convention).
+    expect(cornerError(found.quad, card)).toBeLessThan(1);
+  });
 });

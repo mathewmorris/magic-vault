@@ -37,6 +37,7 @@
 
 import { applyHomography, homography, isPlausibleCardQuad, type Point, type Quad } from "./geometry";
 import type { RgbaImage } from "./preprocess";
+import { refineQuad } from "./refineQuad";
 
 /** How far in (fraction of the card's width or height) to look for the card's edge. */
 const SEARCH_FROM = 0.012;
@@ -65,6 +66,14 @@ const BLACK_MAX_COLOUR = 30;
 const MAX_WIDTH_SPREAD_MM = 1.2;
 /** A sleeve's size, to turn a fraction of the outline into millimetres. */
 const SLEEVE_MM = { x: 66, y: 91 };
+/**
+ * After a clear or black sleeve is stripped, the outline is snapped onto the
+ * card's own edge within this far (a fraction of the card's short side, about
+ * 3 px at 430 px wide): the sleeve search moves in steps of a pixel or two,
+ * and that much off moves the tiny set and number line enough to misread it.
+ * Short of a snug sleeve's own edge, so it can't jump back out to it.
+ */
+const PLAIN_SNAP = 0.008;
 /** A pixel at least this bright in every channel is glare and left out. */
 const GLARE = 245;
 
@@ -231,7 +240,9 @@ export function findInSleeve(frame: RgbaImage, quad: Quad, options: SleeveOption
     { x: 1 - right, y: 1 - bottom },
     { x: left, y: 1 - bottom },
   ].map((p: Point) => applyHomography(toFrame, p)) as Quad;
-  return isPlausibleCardQuad(inner, frame.width, frame.height) ? { quad: inner, kind } : { quad, kind: null };
+  if (!isPlausibleCardQuad(inner, frame.width, frame.height)) return { quad, kind: null };
+  if (kind === "coloured") return { quad: inner, kind };
+  return { quad: refineQuad(frame, inner, { searchFraction: PLAIN_SNAP, maxMoveFraction: PLAIN_SNAP }), kind };
 }
 
 /** The card's outline inside a sleeve, or `quad` itself when there's no sleeve to see. */
