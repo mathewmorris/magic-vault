@@ -3,12 +3,12 @@
 #   docker compose -f compose.homelab.yaml up -d --build
 #
 # Ports bind to 127.0.0.1 so only Caddy on the host can reach them.
-# Caddy serves http://magicvault.internal and http://mailpit.internal.
+# Caddy serves https://magicvault.internal (tls internal) and http://mailpit.internal.
 # Do NOT port-forward any of this to the internet.
 name: magic-vault
 
 services:
-  app: # http://magicvault.internal -> 127.0.0.1:3000
+  app: # https://magicvault.internal -> 127.0.0.1:3000
     build:
       context: .
       dockerfile: Dockerfile.homelab
