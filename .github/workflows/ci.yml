@@ -274,7 +274,7 @@ jobs:
         id: changes
         run: |
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || \
-             git diff --name-only HEAD^1 HEAD | grep -qE '^(Dockerfile\.homelab|compose\.homelab\.yaml|\.env\.homelab\.example|\.dockerignore|package(-lock)?\.json|prisma/|scripts/embed-cards\.ts|src/server/recognition/|src/utils/recognition/|src/server/api/routers/scan\.ts|e2e/homelab/|\.github/workflows/ci\.yml$)'; then
+             git diff --name-only HEAD^1 HEAD | grep -qE '^(Dockerfile\.homelab|compose\.homelab\.yaml|\.env\.homelab\.example|\.dockerignore|package(-lock)?\.json|prisma/|scripts/embed-cards\.ts|src/server/recognition/|src/utils/recognition/|src/server/api/routers/scan\.ts|e2e/homelab/|scripts/homelab/|\.github/workflows/ci\.yml$)'; then
             echo "homelab=true" >> "$GITHUB_OUTPUT"
           else
             echo "No homelab or scanner changes, skipping."
@@ -305,6 +305,23 @@ jobs:
         run: docker compose -f compose.homelab.yaml --profile index run --rm indexer
 
       - name: Match each picture
+        if: steps.changes.outputs.homelab == 'true'
+        run: docker compose -f compose.homelab.yaml exec -T app node e2e/homelab/check.mjs match
+
+      # The ready-made index file route (picture-index.yml): save the index
+      # the way that workflow does, wipe it, load it back with the script
+      # Mat runs on bananajuice, and match again.
+      - name: Load an index file
+        if: steps.changes.outputs.homelab == 'true'
+        run: |
+          docker compose -f compose.homelab.yaml exec -T db psql -U magic_vault -d magic_vault -v ON_ERROR_STOP=1 -c \
+            "\copy (SELECT \"cardId\", \"face\", \"modelId\", \"embedding\"::text FROM \"CardEmbedding\" ORDER BY 1, 2) TO STDOUT WITH (FORMAT csv)" \
+            | gzip > picture-index.csv.gz
+          docker compose -f compose.homelab.yaml exec -T db psql -U magic_vault -d magic_vault -v ON_ERROR_STOP=1 -c 'DELETE FROM "CardEmbedding"'
+          python3 -c 'import zipfile; z = zipfile.ZipFile("picture-index.zip", "w"); z.write("picture-index.csv.gz"); z.close()'
+          scripts/homelab/load-picture-index.sh picture-index.zip
+
+      - name: Match each picture after loading the file
         if: steps.changes.outputs.homelab == 'true'
         run: docker compose -f compose.homelab.yaml exec -T app node e2e/homelab/check.mjs match
 

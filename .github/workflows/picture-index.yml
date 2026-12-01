@@ -1,0 +1,134 @@
+name: Picture index file
+# Builds the AI scanner's whole picture index (CardEmbedding for every card)
+# on GitHub's machines and saves it as one file, picture-index.csv.gz, in
+# the run's "picture-index" artifact. Load it on the homelab with
+# scripts/homelab/load-picture-index.sh (docs/homelab.md), so bananajuice
+# doesn't spend a night downloading and reading every card picture.
+#
+# Touches no real database: each job starts its own throwaway Postgres,
+# loads the cards from Scryfall and indexes one slice of them.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: picture-index
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  SLICES: 8
+
+jobs:
+  slice:
+    name: Index slice ${{ matrix.slice }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [0, 1, 2, 3, 4, 5, 6, 7]
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: magic_vault
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: magic_vault
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U magic_vault -d magic_vault"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://magic_vault:ci@localhost:5432/magic_vault
+      PGPASSWORD: ci
+      SKIP_ENV_VALIDATION: "true"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Set up the database
+        run: npx prisma migrate deploy
+
+      - name: Load the cards from Scryfall
+        run: npx prisma db seed
+
+      # Every job loads all the cards, then marks the ones outside its slice
+      # as having no picture, which the indexer skips.
+      - name: Keep this job's slice
+        run: |
+          psql -h localhost -U magic_vault -d magic_vault -v ON_ERROR_STOP=1 -c \
+            "UPDATE \"Card\" SET \"image_status\" = 'missing' WHERE abs(hashtext(\"id\")) % ${SLICES} <> ${{ matrix.slice }}"
+
+      - name: Read model id
+        id: model
+        run: |
+          id=$(node -e "require('ts-node').register({transpileOnly:true,compilerOptions:{module:'CommonJS'}}); console.log(require('./src/utils/recognition/model').EMBED_MODEL.id)")
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+      - name: Cache model
+        uses: actions/cache@v5
+        with:
+          path: .cache/models
+          key: card-embed-model-${{ steps.model.outputs.id }}
+
+      - name: Index the pictures
+        run: npm run embed:cards -- --limit 200000
+
+      - name: Save this slice
+        run: |
+          psql -h localhost -U magic_vault -d magic_vault -v ON_ERROR_STOP=1 -c \
+            "\copy (SELECT \"cardId\", \"face\", \"modelId\", \"embedding\"::text FROM \"CardEmbedding\" ORDER BY 1, 2) TO STDOUT WITH (FORMAT csv)" \
+            | gzip -9 > slice-${{ matrix.slice }}.csv.gz
+          echo "Slice ${{ matrix.slice }}: $(gunzip -c slice-${{ matrix.slice }}.csv.gz | wc -l) pictures"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: slice-${{ matrix.slice }}
+          path: slice-${{ matrix.slice }}.csv.gz
+          retention-days: 3
+          compression-level: 0
+
+  combine:
+    name: Combine into one file
+    needs: slice
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: slice-*
+          merge-multiple: true
+
+      # Gzip files joined end to end are still one valid gzip file.
+      - name: Join the slices
+        run: |
+          cat slice-*.csv.gz > picture-index.csv.gz
+          total=$(gunzip -c picture-index.csv.gz | wc -l)
+          models=$(gunzip -c picture-index.csv.gz | cut -d, -f3 | sort -u | tr '\n' ' ')
+          size=$(du -h picture-index.csv.gz | cut -f1)
+          {
+            echo "### Picture index"
+            echo ""
+            echo "- Pictures: $total"
+            echo "- Model: $models"
+            echo "- File: picture-index.csv.gz, $size"
+            echo ""
+            echo "Load it on the homelab with scripts/homelab/load-picture-index.sh (docs/homelab.md)."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "$total pictures, $size"
+          test "$total" -gt 0
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: picture-index
+          path: picture-index.csv.gz
+          retention-days: 30
+          compression-level: 0
