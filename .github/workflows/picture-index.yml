@@ -9,10 +9,6 @@ name: Picture index file
 # loads the cards from Scryfall and indexes one slice of them.
 on:
   workflow_dispatch:
-  push:
-    # First full run, from this branch, before it merges.
-    branches: [picture-index-file]
-    paths: [.github/workflows/picture-index.yml]
 
 concurrency:
   group: picture-index

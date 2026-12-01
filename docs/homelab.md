@@ -110,18 +110,19 @@ Port 8443 keeps it off anything already served on 443. Still tailnet only:
 ### Load the ready-made index (quickest)
 
 GitHub builds the whole index for you: Actions > "Picture index file" > Run
-workflow (`.github/workflows/picture-index.yml`). It takes a few hours on
-GitHub's machines and touches no real database. When it's done, the run's
-page has a `picture-index` download (a .zip, around 100 MB).
+workflow (`.github/workflows/picture-index.yml`). It takes about 20 minutes
+on GitHub's machines and touches no real database. When it's done, the run's
+page has a `picture-index` download (a .zip of about 90 MB, all ~124,000
+pictures).
 
 Get it onto bananajuice, either by downloading it in the browser and
 copying it over (`scp picture-index.zip bananajuice:~/apps/magic-vault/`),
 or on bananajuice with the GitHub CLI signed in:
-`gh run download --repo mathewmorris/magic-vault --name picture-index`.
-Then, after the cards are loaded:
+`gh run download --repo mathewmorris/magic-vault --name picture-index`
+(this unzips it to `picture-index.csv.gz`). Then, after the cards are loaded:
 
 ```bash
-scripts/homelab/load-picture-index.sh picture-index.zip
+scripts/homelab/load-picture-index.sh picture-index.zip   # or picture-index.csv.gz
 ```
 
 It takes a few minutes, mostly rebuilding the search index, and prints how
