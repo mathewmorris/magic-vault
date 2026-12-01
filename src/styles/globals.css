@@ -1,3 +1,110 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/*
+ * Pixel Terminal look: the vault is an old green-screen terminal. Square
+ * corners, a pixel font for headings and buttons, chunky offset shadows and
+ * CRT scanlines. Inspired by the mood of VA-11 Hall-A, with our own styling.
+ */
+@layer base {
+  html {
+    color-scheme: dark;
+    background-color: theme("colors.gray.950");
+  }
+
+  h1,
+  h2,
+  h3,
+  button,
+  nav a {
+    font-family: theme("fontFamily.display");
+  }
+
+  h1 {
+    letter-spacing: 0.02em;
+    text-shadow: 3px 3px 0 theme("colors.pink.800");
+  }
+
+  ::selection {
+    background: theme("colors.purple.400");
+    color: theme("colors.gray.950");
+  }
+}
+
+@layer components {
+  .look-shell {
+    position: relative;
+    isolation: isolate;
+    background-image: radial-gradient(ellipse at center, transparent 55%, rgb(0 0 0 / 0.45) 100%);
+    background-attachment: fixed;
+  }
+
+  /* CRT scanlines over everything. */
+  .look-shell::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 60;
+    background: repeating-linear-gradient(
+      to bottom,
+      rgb(0 0 0 / 0.18) 0,
+      rgb(0 0 0 / 0.18) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+  }
+
+  .look-nav {
+    border-bottom: 4px solid theme("colors.purple.800");
+  }
+
+  .look-wordmark {
+    color: theme("colors.purple.300");
+    text-shadow: 2px 2px 0 theme("colors.pink.700");
+  }
+
+  .look-badge {
+    color: theme("colors.purple.400");
+  }
+
+  .look-cursor {
+    animation: cursor-blink 1s steps(1) infinite;
+  }
+}
+
+/*
+ * Chunky pixel shadows on bordered panels and filled buttons. Matched by
+ * class so every page picks it up without touching each component.
+ */
+@layer utilities {
+  .border.rounded-2xl,
+  .border.rounded-xl,
+  .border.rounded-lg {
+    box-shadow: 4px 4px 0 0 rgb(0 0 0 / 0.55);
+  }
+
+  button.rounded-full,
+  a.rounded-full {
+    box-shadow: 3px 3px 0 0 rgb(0 0 0 / 0.6);
+  }
+
+  button.rounded-full:active,
+  a.rounded-full:active {
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0 0 rgb(0 0 0 / 0.6);
+  }
+}
+
+@keyframes cursor-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .look-cursor {
+    animation: none;
+  }
+}
