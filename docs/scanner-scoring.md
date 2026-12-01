@@ -345,6 +345,44 @@ Rough size: about 10 corrections per cue, so around 100 corrections, which is
 roughly 1,000 scans if one in ten gets corrected. Re-check after any change to
 the text reader or the picture model, since the cues shift.
 
+### Part by part
+
+Waiting for 100 corrections is slow, so each part of the card is also
+checked on its own (`src/utils/recognition/teach.ts`). Every card you keep
+(added on its own, picked from the list, or picked from the check later
+pile) is a labelled example with no extra taps: the log keeps what each part
+read (name, set code, collector number, copyright year, foil mark, set
+symbol, rarity, border) and the card kept says what it should have read.
+Undone cards don't count.
+
+- **Right**: the read fits the card kept. The name counts at `NAME_AGREES`,
+  a copyright year fits that year's release or the next, a set symbol only
+  counts as read when its best fit reaches `SYMBOL_MATCH`.
+- **Wrong**: it doesn't. The foil mark can only be caught when the printing
+  doesn't come in that finish, since the log doesn't know which copy you have.
+- **Not read**: the part read nothing. **Can't check**: something was read
+  but the card's data doesn't say (an older log, a 1993-frame symbol).
+
+In **Tune the scorecard**, **Teach it, part by part** shows:
+
+- **The report card**: over your last 50 scans (change the number), each
+  part's "right of read", like "Collector number: 41 of 44 right (6 not
+  read)", and the part to teach next (the lowest share right, read at least
+  3 times).
+- **Recent scans**: open one to see each part it read next to what it should
+  be, wrong ones in red. If the card kept was wrong, pick the right one from
+  what it saw (or "Not any of these"). That re-labels the scan in the log
+  only; your collection stays as it is.
+
+There's no teach prompt after a scan, so it never slows scanning down. Like
+the rest of the log, it only fills while the debug view is on.
+
+`npm run scan:fit` prints the same report card over the whole log, and fits
+each cue on its own too: only the scans where that cue told the candidates
+apart, one weight. With one number to learn, ten scans where the year
+mattered already say whether the year reader helps, without waiting for the
+whole scorecard's 100.
+
 What others do, from reading around:
 
 - Most scanner apps match on the picture and admit they mix up reprints with

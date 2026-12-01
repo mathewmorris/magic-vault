@@ -140,6 +140,14 @@ export type RecognitionCandidate = {
 export type RecognitionResult = {
   candidates: RecognitionCandidate[];
   confident: boolean;
+  /**
+   * The colour cues as read off the card, for the training log (scanLog.ts).
+   * Absent when neither was read.
+   */
+  colours?: {
+    rarityColour: RecognitionInput["rarityColour"] | null;
+    border: RecognitionInput["border"] | null;
+  };
 };
 
 export type RecognitionInput = {
@@ -843,5 +851,9 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
     confident = !contradicted && (signalsSure || printingSure || imageAloneSure || nameAloneSure || oldPrintingSure);
   }
 
-  return { candidates: candidates.slice(0, MAX_CANDIDATES), confident };
+  const colours =
+    (input.rarityColour ?? input.border)
+      ? { colours: { rarityColour: input.rarityColour ?? null, border: input.border ?? null } }
+      : {};
+  return { candidates: candidates.slice(0, MAX_CANDIDATES), confident, ...colours };
 }
