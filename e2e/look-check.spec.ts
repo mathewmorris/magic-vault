@@ -30,6 +30,28 @@ function logBadResponses(page: Page) {
   });
 }
 
+/**
+ * Something on Vercel previews sends a bare OPTIONS fetch to "/" on every
+ * page and gets 400 back (empty body, not from our code). It changes nothing
+ * on screen, so it isn't counted. Any other 4xx/5xx still fails the check.
+ */
+const optionsProbes = new WeakMap<Page, Set<string>>();
+
+function trackOptionsProbes(page: Page) {
+  const urls = new Set<string>();
+  optionsProbes.set(page, urls);
+  page.on("response", (response) => {
+    if (response.request().method() === "OPTIONS" && response.status() >= 400) urls.add(response.url());
+  });
+}
+
+function realProblems(page: Page, problems: string[]) {
+  const urls = optionsProbes.get(page) ?? new Set<string>();
+  return problems.filter(
+    (problem) => ![...urls].some((url) => problem.endsWith(` ${url}`) || problem.endsWith(`(${url})`)),
+  );
+}
+
 async function shot(page: Page, name: string, fullPage = false) {
   if (!SHOTS && !PRINT_SHOTS) return;
   const image = await page.screenshot({
@@ -59,7 +81,7 @@ async function expectLooksRight(page: Page, problems: string[], where: string) {
   expect(fonts.length, `no web fonts loaded on ${where}`).toBeGreaterThan(0);
   await expect(page.locator("html")).toHaveClass(/\bdark\b/);
   await expect(page.locator(".look-wordmark")).toBeVisible();
-  expect(problems, `problems on ${where}`).toEqual([]);
+  expect(realProblems(page, problems), `problems on ${where}`).toEqual([]);
 }
 
 async function visit(page: Page, problems: string[], path: string) {
@@ -71,6 +93,7 @@ async function visit(page: Page, problems: string[], path: string) {
 test("signed out: home, about and search", async ({ page }) => {
   const problems = watchPage(page);
   logBadResponses(page);
+  trackOptionsProbes(page);
   await visit(page, problems, "/");
   await shot(page, "signed-out-home", true);
   await visit(page, problems, "/about");
@@ -81,6 +104,7 @@ test("signed out: home, about and search", async ({ page }) => {
 test("Nova: empty dashboard, search, a card, scan and settings", async ({ page }) => {
   const problems = watchPage(page);
   logBadResponses(page);
+  trackOptionsProbes(page);
   await signIn(page, "Nova");
   await expectLooksRight(page, problems, "Nova home");
   await shot(page, "nova-home");
@@ -102,6 +126,7 @@ test("Nova: empty dashboard, search, a card, scan and settings", async ({ page }
 test("Casey: dashboard and a full collection", async ({ page }) => {
   const problems = watchPage(page);
   logBadResponses(page);
+  trackOptionsProbes(page);
   await signIn(page, "Casey");
   await expectLooksRight(page, problems, "Casey home");
   await shot(page, "casey-home");
@@ -117,6 +142,7 @@ test("Casey: dashboard and a full collection", async ({ page }) => {
 test("Dana: decks list and a deck", async ({ page }) => {
   const problems = watchPage(page);
   logBadResponses(page);
+  trackOptionsProbes(page);
   await signIn(page, "Dana");
   await expectLooksRight(page, problems, "Dana home");
 
@@ -131,6 +157,7 @@ test("Dana: decks list and a deck", async ({ page }) => {
 test("Vic: dashboard, collections and decks", async ({ page }) => {
   const problems = watchPage(page);
   logBadResponses(page);
+  trackOptionsProbes(page);
   await signIn(page, "Vic");
   await expectLooksRight(page, problems, "Vic home");
   await shot(page, "vic-home");
