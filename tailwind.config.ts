@@ -2,10 +2,28 @@ import { type Config } from "tailwindcss";
 
 export default {
   content: ["./src/**/*.{js,ts,jsx,tsx}"],
+  // Pixel Terminal look: always dark, set by the "dark" class in layout.tsx.
+  darkMode: "class",
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['var(--font-body)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        display: ['var(--font-display)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        mono: ['var(--font-body)', 'ui-monospace', 'monospace'],
+      },
+      borderRadius: {
+        none: '0',
+        sm: '0',
+        DEFAULT: '0',
+        md: '0',
+        lg: '0',
+        xl: '0',
+        '2xl': '0',
+        '3xl': '0',
+        full: '0',
+      },
       dropShadow: {
-        glow: '0 0 4px #fa0aa9'
+        glow: '0 0 4px #2fd977'
       },
       keyframes: {
         'toast-in': {
@@ -34,29 +52,47 @@ export default {
         },
       },
       colors: {
-        pink: {
-          '100': '#fcd4e6',  // Lightest pink
-          '200': '#fca9cd',
-          '300': '#fc7eb4',
-          '400': '#fb559b',
-          '500': '#fa0aa9',  // Mid pink
-          '600': '#d70996',
-          '700': '#b40882',
-          '800': '#910770',
-          '900': '#6e0658',
-          '950': '#4b0540',  // Darkest pink
+        // CRT glass: dark green-black instead of plain gray.
+        gray: {
+          '50': '#eef6f3',
+          '100': '#d9ebe5',
+          '200': '#b4d3c9',
+          '300': '#8fb5a9',
+          '400': '#6f978b',
+          '500': '#557a6f',
+          '600': '#3f5e55',
+          '700': '#2c453e',
+          '800': '#1d302b',
+          '900': '#12201c',
+          '950': '#0a1411',
         },
+        // Raspberry, for buttons and highlights.
+        pink: {
+          '50': '#fff0f5',
+          '100': '#ffd9e6',
+          '200': '#ffb0cc',
+          '300': '#ff86b1',
+          '400': '#ff5c96',
+          '500': '#f2367a',
+          '600': '#d61f63',
+          '700': '#ab154e',
+          '800': '#7f0f3a',
+          '900': '#540a26',
+          '950': '#330517',
+        },
+        // Phosphor green, the terminal's own glow.
         purple: {
-          '100': '#a094c8',  // Lightest purple
-          '200': '#8477b5',
-          '300': '#685aa2',
-          '400': '#4c3d8f',
-          '500': '#510f8e',  // Mid purple
-          '600': '#450e81',
-          '700': '#390d74',
-          '800': '#2d0c67',
-          '900': '#210b5a',
-          '950': '#150a4d',  // Darkest purple
+          '50': '#eafff2',
+          '100': '#c9fddc',
+          '200': '#96f7bc',
+          '300': '#5eec98',
+          '400': '#2fd977',
+          '500': '#17b85e',
+          '600': '#10924b',
+          '700': '#0f723d',
+          '800': '#0e5631',
+          '900': '#0b3d24',
+          '950': '#062616',
         },
       },
     },

@@ -1,4 +1,5 @@
 import { type Metadata } from "next";
+import { IBM_Plex_Mono, Pixelify_Sans } from "next/font/google";
 import Link from "next/link";
 import Image from "next/image";
 import { Analytics } from "@vercel/analytics/react";
@@ -12,6 +13,10 @@ import { getServerAuthSession } from "~/server/auth";
 import { siteUrl } from "~/server/linkPreview/siteUrl";
 import "~/styles/globals.css";
 import { Providers } from "./providers";
+
+// Pixel Terminal look (VA-11 Hall-A inspired option, see the look PR).
+const bodyFont = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-body", display: "swap" });
+const displayFont = Pixelify_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-display", display: "swap" });
 
 const SITE_DESCRIPTION =
   "A web app for managing and playtesting your Magic the Gathering card collection.";
@@ -61,11 +66,11 @@ export default async function RootLayout({
       ];
 
   return (
-    <html lang="en">
-      <body>
+    <html lang="en" className={`dark ${bodyFont.variable} ${displayFont.variable}`}>
+      <body className="font-sans antialiased">
         <Providers session={session}>
-          <main className="min-h-screen dark:bg-gray-900 dark:text-white">
-            <nav className="p-4 dark:bg-gray-950">
+          <main className="look-shell min-h-screen dark:bg-gray-900 dark:text-white">
+            <nav className="look-nav p-4 dark:bg-gray-950">
               <div className="container mx-auto flex flex-wrap items-center justify-between gap-4">
                 <Link href="/" className="dark:hover:drop-shadow-glow">
                   <div className="flex items-center gap-3">
@@ -75,7 +80,8 @@ export default async function RootLayout({
                       width={40}
                       height={40}
                     />
-                    <span className="text-xl sm:text-2xl">Magic Vault</span>
+                    <span className="look-wordmark font-display text-xl sm:text-2xl">Magic Vault</span>
+                    <span className="look-badge hidden font-display text-sm md:inline">&gt; vault online<span className="look-cursor" aria-hidden="true">_</span></span>
                   </div>
                 </Link>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm font-semibold sm:text-base">
