@@ -107,9 +107,31 @@ certificate on the tailnet:
 Port 8443 keeps it off anything already served on 443. Still tailnet only:
 `serve` is not `funnel`.
 
-### Build the index
+### Load the ready-made index (quickest)
 
-After the cards are loaded:
+GitHub builds the whole index for you: Actions > "Picture index file" > Run
+workflow (`.github/workflows/picture-index.yml`). It takes a few hours on
+GitHub's machines and touches no real database. When it's done, the run's
+page has a `picture-index` download (a .zip, around 100 MB).
+
+Get it onto bananajuice, either by downloading it in the browser and
+copying it over (`scp picture-index.zip bananajuice:~/apps/magic-vault/`),
+or on bananajuice with the GitHub CLI signed in:
+`gh run download --repo mathewmorris/magic-vault --name picture-index`.
+Then, after the cards are loaded:
+
+```bash
+scripts/homelab/load-picture-index.sh picture-index.zip
+```
+
+It takes a few minutes, mostly rebuilding the search index, and prints how
+many pictures went in. Pictures for cards your database doesn't have yet are
+skipped; load the cards first, then run it again. A downloaded artifact is
+kept for 30 days.
+
+### Build the index on bananajuice
+
+Or let bananajuice build it itself. After the cards are loaded:
 
 ```bash
 docker compose -f compose.homelab.yaml --profile index run --rm indexer
