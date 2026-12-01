@@ -1245,9 +1245,75 @@ describe("training log (debug view only)", () => {
     render(<Harness debug />);
     await waitFor(() => expect(mockAdd).toHaveBeenCalledTimes(1));
     expect(log()[0]).toMatchObject({ how: "auto", chosen: "bolt-m11", confident: true });
+    // What each part read, for the part-by-part report card.
+    expect(log()[0]!.reads).toMatchObject({ name: "Lightning Bolt", set: "m11", number: "149", foil: "nonfoil" });
 
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(log()[0]!.undone).toBe(true);
+  });
+
+  test("a card picked from the check later pile is logged too, with what each part read", async () => {
+    // Arrange: an unsure card goes in a deck run's pile (the first deck run,
+    // which doesn't guess).
+    mockRunCards.length = 0;
+    render(<Harness debug deckRunV2={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Start deck run" }));
+    makeUnsure();
+    cardInView();
+    await screen.findByTestId("deck-run-pile-note");
+    expect(log()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+
+    // Act
+    fireEvent.click(within(screen.getByTestId("deck-run-pile")).getByRole("button", { name: /Lightning Bolt M11 #149/ }));
+
+    // Assert
+    await waitFor(() => expect(log()).toHaveLength(1));
+    expect(log()[0]).toMatchObject({ how: "picked", chosen: "bolt-m11", confident: false });
+    expect(log()[0]!.reads?.name).toBe("Lightning Bolt");
+  });
+
+  test("a deck run guess is logged as not sure, and fixing it fixes its entry", async () => {
+    // Arrange
+    mockRunCards.length = 0;
+    render(<Harness debug />);
+    fireEvent.click(await screen.findByRole("button", { name: "Start deck run" }));
+    await screen.findByTestId("deck-run-timer");
+    makeGuessable();
+    cardInView();
+    await waitFor(() => expect(log()).toHaveLength(1));
+    expect(log()[0]).toMatchObject({ how: "auto", chosen: "bolt-2xm", confident: false });
+
+    // Act: it was the M11 one.
+    const lastGuess = screen.getByTestId("deck-run-last-guess");
+    fireEvent.click(within(lastGuess).getByRole("button", { name: /Lightning Bolt M11 #149/ }));
+
+    // Assert: same entry, now the right card, so it teaches the right thing.
+    await waitFor(() => expect(log()[0]).toMatchObject({ chosen: "bolt-m11", relabelledFrom: "bolt-2xm" }));
+    expect(log()).toHaveLength(1);
+  });
+
+  test("a deck run guess undone into the pile stops counting, and its pick is logged on its own", async () => {
+    // Arrange
+    mockRunCards.length = 0;
+    render(<Harness debug />);
+    fireEvent.click(await screen.findByRole("button", { name: "Start deck run" }));
+    await screen.findByTestId("deck-run-timer");
+    makeGuessable();
+    cardInView();
+    await screen.findByTestId("locked-guess");
+
+    // Act
+    fireEvent.click(within(screen.getByTestId("lock-banner")).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(screen.getByTestId("deck-run-count").textContent).toBe("0 of 100"));
+
+    // Assert
+    expect(log()).toHaveLength(1);
+    expect(log()[0]!.undone).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+    fireEvent.click(within(screen.getByTestId("deck-run-pile")).getByRole("button", { name: /Lightning Bolt M11 #149/ }));
+    await waitFor(() => expect(log()).toHaveLength(2));
+    expect(log()[1]).toMatchObject({ how: "picked", chosen: "bolt-m11" });
   });
 
   test("nothing is logged outside the debug view", async () => {
@@ -1352,7 +1418,7 @@ describe("snap mode", () => {
     fireEvent.click(within(item).getByRole("button", { name: /Lightning Bolt M11 #149/ }));
     await waitFor(() => expect(statuses()).toEqual(["added"]));
     expect(mockAdd).toHaveBeenCalledWith(expect.objectContaining({ id: "bolt-m11" }));
-  });
+  }, 20_000); // its first wait alone can take 5 s on a slow runner, the default test timeout
 
 
   test("outside the debug view the blurry-card line has no numbers", async () => {

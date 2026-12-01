@@ -73,7 +73,14 @@ import { api } from "~/utils/api";
 import { isFeatureEnabled } from "~/utils/featureFlags";
 import { faceImageUrl, printingDetail } from "~/utils/recognition/display";
 import type { RecognitionCandidate } from "~/utils/recognition/fuse";
-import { logScan, markLastUndone } from "~/utils/recognition/scanLog";
+import {
+  logScan,
+  markLastUndone,
+  markUndone,
+  relabelScan,
+  scanForLog,
+  type ScanForLog,
+} from "~/utils/recognition/scanLog";
 import { encodeSymbol, SYMBOL_SIZE } from "~/utils/recognition/setSymbol";
 import type { SetSymbolOutcome } from "~/utils/recognition/orientation";
 import DeckRun, { type DeckRunState, type RunDeck } from "./DeckRun";
@@ -331,6 +338,17 @@ function snapPicture(frame: RgbaImage, quad: Quad | null): { thumb: string | nul
   } catch {
     return { thumb: null, empty: false };
   }
+}
+
+/** How many recent scans keep their reads, for a card picked from the list later. */
+const FOR_LOG_KEEP = 100;
+
+/** Training log (debug only): keep a scan's reads, so a card picked for it later is logged too. */
+function rememberForLog(memo: Map<number, ScanForLog>, kept: KeptScan, debug: boolean) {
+  if (!debug || !kept.result) return;
+  memo.set(kept.id, scanForLog(kept, encodeSymbol));
+  const oldest = memo.keys().next();
+  if (memo.size > FOR_LOG_KEEP && !oldest.done) memo.delete(oldest.value);
 }
 
 function keepScan(
@@ -769,6 +787,10 @@ export default function AiScanner({
   const [view, setView] = useState<KeptScan | null>(null);
   /** The scan and card last written to the training log ("scanId:cardId"). */
   const loggedRef = useRef<string | null>(null);
+  /** Recent scans' reads by scan id, for cards picked later from the snap list or the pile. */
+  const forLogRef = useRef(new Map<number, ScanForLog>());
+  /** Training log: when each deck run guess was logged, so fixing the guess fixes its entry too. */
+  const guessLoggedAtRef = useRef(new Map<number, string>());
   const debugRef = useRef(debug);
   // Read once: a flag doesn't change while the page is open.
   const v2Ref = useRef(deckRunV2);
@@ -922,13 +944,13 @@ export default function AiScanner({
         // scored, and that the scanner's pick was kept.
         if (debugRef.current) {
           loggedRef.current = `${kept.id}:${option.id}`;
-          logScan({
+          const at = logScan({
             how: "auto",
             chosen: option.id,
             confident: !guess,
-            candidates: kept.result?.candidates ?? [],
-            ...(kept.setSymbol ? { symbol: encodeSymbol(kept.setSymbol.mask) } : {}),
+            ...scanForLog(kept, encodeSymbol),
           });
+          if (guess && at) guessLoggedAtRef.current.set(kept.id, at);
         }
       }
     },
@@ -1056,6 +1078,7 @@ export default function AiScanner({
       }
       const kept = keepScan(outcome, item.id, debugRef.current, null);
       setLastScan(kept);
+      rememberForLog(forLogRef.current, kept, debugRef.current);
       const ocrName = outcome.ocr?.name ?? null;
       const candidates = (outcome.result?.candidates ?? []).map(toOption);
       const found = outcome;
@@ -1140,8 +1163,7 @@ export default function AiScanner({
                 how: "auto",
                 chosen: option.id,
                 confident: true,
-                candidates: kept.result?.candidates ?? [],
-                ...(kept.setSymbol ? { symbol: encodeSymbol(kept.setSymbol.mask) } : {}),
+                ...scanForLog(kept, encodeSymbol),
               });
             }
             return;
@@ -1307,6 +1329,7 @@ export default function AiScanner({
         const outcome = await recognize(frames, { allowGuideFallback: mode === "manual" });
         const kept = keepScan(outcome, ++scanIdRef.current, debug, sharpness);
         setLastScan(kept);
+        rememberForLog(forLogRef.current, kept, debug);
         // Blurry text is never trusted, however sure the reads look: refocus
         // and look again (a few times, then fall through to the pick list).
         const blurry = sharpness !== null && sharpness < knobs.TEXT_SHARPNESS_MIN && outcome.capture !== null;
@@ -1603,6 +1626,14 @@ export default function AiScanner({
       setSelectedCardId(null);
     }
     setPileNote(null);
+    // Training log: the guess's entry now says the right card, or (sent to
+    // the pile) stops counting; a pick from the pile is logged on its own.
+    const loggedAt = guessLoggedAtRef.current.get(itemId);
+    if (debug && loggedAt) {
+      guessLoggedAtRef.current.delete(itemId);
+      if (option) relabelScan(loggedAt, option.id);
+      else markUndone(loggedAt);
+    }
     if (option && (await scan.add(option))) {
       const others = [guess.option, ...guess.options.filter((other) => other.id !== option.id)];
       patch({ option, options: others, fixed: true, busy: false });
@@ -1619,6 +1650,14 @@ export default function AiScanner({
         : current,
     );
   };
+  /** Training log (debug only): a card picked later, from the snap list or the check later pile. */
+  const logPicked = (itemId: number, option: MatchOption) => {
+    const forLog = forLogRef.current.get(itemId);
+    if (!debug || !forLog) return;
+    forLogRef.current.delete(itemId);
+    loggedRef.current = `${itemId}:${option.id}`;
+    logScan({ how: "picked", chosen: option.id, confident: false, ...forLog });
+  };
   /** Snap mode: the right card picked for a snap it wasn't sure about. */
   const pickSnap = async (itemId: number, option: MatchOption) => {
     const item = snapsRef.current.find((entry) => entry.id === itemId);
@@ -1627,6 +1666,7 @@ export default function AiScanner({
     if (ok === false) return;
     dispatchSnap({ type: "added", id: itemId, option, seq: ++addSeqRef.current });
     dropFromPile(itemId);
+    logPicked(itemId, option);
   };
   /** Snap mode: take the last snap's copy back out (only the last add can be undone). */
   const undoSnap = (itemId: number) => {
@@ -1645,7 +1685,7 @@ export default function AiScanner({
       void pickSnap(itemId, option);
       return;
     }
-    void scan.add(option);
+    void scan.add(option).then((ok) => ok !== false && logPicked(itemId, option));
     dropFromPile(itemId);
   };
 
@@ -1964,8 +2004,7 @@ export default function AiScanner({
                   how: "picked",
                   chosen: match.id,
                   confident: view.result?.confident ?? false,
-                  candidates: view.result?.candidates ?? [],
-                  ...(view.setSymbol ? { symbol: encodeSymbol(view.setSymbol.mask) } : {}),
+                  ...scanForLog(view, encodeSymbol),
                 });
               }
             }}

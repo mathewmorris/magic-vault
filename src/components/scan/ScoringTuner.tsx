@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import Button from "~/components/Button";
 import { clearScanLog, readScanLog, scanLogCounts } from "~/utils/recognition/scanLog";
+import TeachPanel from "./TeachPanel";
 import { DEFAULT_KNOBS, knobs, setKnobs, type KnobName, type KnobOverrides } from "~/utils/recognition/scoringConfig";
 
 /** This tab's knob changes. sessionStorage, so they end when the tab closes and never reach anyone else. */
@@ -181,6 +182,8 @@ export default function ScoringTuner() {
   const [overrides, setOverrides] = useState<KnobOverrides>({});
   const [drafts, setDrafts] = useState<Partial<Record<KnobName, string>>>({});
   const [logCounts, setLogCounts] = useState(() => scanLogCounts([]));
+  /** Bumped when the log is cleared, so the teach panel starts over. */
+  const [logVersion, setLogVersion] = useState(0);
 
   useEffect(() => {
     setOverrides(loadSessionKnobs());
@@ -281,11 +284,13 @@ export default function ScoringTuner() {
               onClick={() => {
                 clearScanLog();
                 setLogCounts(scanLogCounts([]));
+                setLogVersion((v) => v + 1);
               }}
             >
               Clear the log
             </Button>
           </div>
+          <TeachPanel key={logVersion} />
         </fieldset>
       </div>
     </details>
