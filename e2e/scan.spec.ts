@@ -504,6 +504,17 @@ function defineScanTest(user: ScanCase) {
         mark(`deck run end screen: ${(await deckRun.innerText()).replace(/\s+/g, " ")}`);
         const runShot = await deckRun.screenshot({ type: "png" }).catch(() => null);
         if (runShot) console.log(`E2E_IMAGE deck-run ${user.id} data:image/png;base64,${runShot.toString("base64")}`);
+        // With the review list on, the card waits there until Add all.
+        const review = page.getByRole("region", { name: "Review scans" });
+        if (await review.isVisible()) {
+          const reviewShot = await review.screenshot({ type: "png" }).catch(() => null);
+          if (reviewShot) console.log(`E2E_IMAGE review-list ${user.id} data:image/png;base64,${reviewShot.toString("base64")}`);
+          await page.getByTestId("scan-review-add-all").click();
+          await expect(page.getByTestId("scan-review-committed"), "Add all put the card in").toHaveText(/Added 1 card/, {
+            timeout: 15_000,
+          });
+          mark("review list: added all");
+        }
       }
       if (user.teach) {
         // The card just kept is graded part by part in the tuning panel.
