@@ -138,7 +138,7 @@ test("Casey: dashboard and a full collection", async ({ page }) => {
 
   await visit(page, problems, "/collections");
   await shot(page, "collections");
-  await page.locator('a[href^="/collection/"]').first().click();
+  await page.locator('a[href^="/collection/"]:not([href^="/collection/create"])').first().click();
   await page.waitForURL(/\/collection\//);
   await expectLooksRight(page, problems, "collection page");
   await shot(page, "collection");
@@ -153,7 +153,7 @@ test("Dana: decks list and a deck", async ({ page }) => {
 
   await visit(page, problems, "/decks");
   await shot(page, "decks");
-  await page.locator('a[href^="/deck/"]:not([href="/deck/new"])').first().click();
+  await page.locator('a[href^="/deck/"]:not([href^="/deck/create"])').first().click();
   await page.waitForURL(/\/deck\//);
   await expectLooksRight(page, problems, "deck page");
   await shot(page, "deck");
@@ -212,7 +212,7 @@ test.describe("phone", () => {
 
     await visit(page, problems, "/collections");
     await expectNoSideScroll(page, "/collections");
-    await page.locator('a[href^="/collection/"]').first().click();
+    await page.locator('a[href^="/collection/"]:not([href^="/collection/create"])').first().click();
     await page.waitForURL(/\/collection\//);
     await expectLooksRight(page, problems, "collection page");
     await expectNoSideScroll(page, "collection page");
@@ -239,7 +239,7 @@ test.describe("phone", () => {
     trackOptionsProbes(page);
     await signIn(page, "Dana");
     await visit(page, problems, "/decks");
-    await page.locator('a[href^="/deck/"]:not([href="/deck/new"])').first().click();
+    await page.locator('a[href^="/deck/"]:not([href^="/deck/create"])').first().click();
     await page.waitForURL(/\/deck\//);
     await expectLooksRight(page, problems, "deck page");
     await expectNoSideScroll(page, "deck page");
