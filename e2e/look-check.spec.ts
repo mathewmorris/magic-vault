@@ -59,6 +59,10 @@ function realProblems(page: Page, problems: string[]) {
 
 async function shot(page: Page, name: string, fullPage = false) {
   if (!SHOTS && !PRINT_SHOTS) return;
+  // Wait for data to show, so shots aren't of a spinner or a loading line.
+  await page.waitForLoadState("networkidle").catch(() => {});
+  await expect(page.locator('[role="status"]:has(.animate-spin)')).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByText(/^Loading\b/)).toHaveCount(0, { timeout: 20_000 });
   const image = await page.screenshot({
     fullPage,
     type: "jpeg",
