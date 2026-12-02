@@ -53,6 +53,7 @@ describe("aiScanDebug", () => {
 describe.each([
   ["scanReview", "NEXT_PUBLIC_FEATURE_SCAN_REVIEW"],
   ["deckRunV2", "NEXT_PUBLIC_FEATURE_DECK_RUN_V2"],
+  ["plainSleeves", "NEXT_PUBLIC_FEATURE_PLAIN_SLEEVES"],
 ] as const)("%s", (flag, envName) => {
   const original = {
     own: process.env[envName],

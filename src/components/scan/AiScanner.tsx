@@ -235,7 +235,7 @@ export function userViewRequested(search = typeof window === "undefined" ? "" : 
 }
 
 /** One live detection as the detector reported it, in frame pixels. */
-type RawDetection = { quad: Quad; source: Detection["source"]; score: number; fit?: number };
+type RawDetection = { quad: Quad; source: Detection["source"]; score: number; fit?: number; sleeve?: Detection["sleeve"] };
 
 /**
  * Why a card in view isn't being snapped right now, shown on screen:
@@ -565,6 +565,8 @@ function QuadOverlay({
           >
             {raw
               ? `${raw.source} ${raw.score.toFixed(2)}${raw.fit !== undefined ? `, shape ${raw.fit.toFixed(2)}` : ""}${
+                  raw.sleeve ? `, ${raw.sleeve} sleeve` : ""
+                }${
                   locked ? " locked" : ""
                 }${wait === "done" ? ", already taken" : ""}`
               : "no card"}
@@ -1441,6 +1443,7 @@ export default function AiScanner({
             source: detection.source,
             score: detection.score,
             fit: detection.fit,
+            sleeve: detection.sleeve,
           },
         );
         setOutlineStill(update.locked);
