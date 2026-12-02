@@ -169,3 +169,80 @@ test("Vic: dashboard, collections and decks", async ({ page }) => {
   await visit(page, problems, "/collections");
   await visit(page, problems, "/decks");
 });
+
+/** Nothing sticks out past the right edge of a phone screen. */
+async function expectNoSideScroll(page: Page, where: string) {
+  const wide = await page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    const out = [...document.querySelectorAll<HTMLElement>("body *")]
+      .filter((el) => {
+        const box = el.getBoundingClientRect();
+        if (box.width === 0 || box.height === 0) return false;
+        const style = getComputedStyle(el);
+        if (style.position === "fixed" || style.visibility === "hidden") return false;
+        return box.right > width + 1;
+      })
+      .slice(0, 5)
+      .map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(" ").slice(0, 4).join(".")}`);
+    return { scroll: document.documentElement.scrollWidth, width, out };
+  });
+  expect(wide.scroll, `sideways scroll on ${where} (${wide.out.join(", ")})`).toBeLessThanOrEqual(wide.width + 1);
+}
+
+test.describe("phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("phone: signed out home", async ({ page }) => {
+    const problems = watchPage(page);
+    logBadResponses(page);
+    trackOptionsProbes(page);
+    await visit(page, problems, "/");
+    await expectNoSideScroll(page, "/");
+    await shot(page, "phone-signed-out-home", true);
+  });
+
+  test("phone: Casey's dashboard, collection, card, decks and scan", async ({ page }) => {
+    const problems = watchPage(page);
+    logBadResponses(page);
+    trackOptionsProbes(page);
+    await signIn(page, "Casey");
+    await expectLooksRight(page, problems, "Casey home");
+    await expectNoSideScroll(page, "Casey home");
+    await shot(page, "phone-home");
+
+    await visit(page, problems, "/collections");
+    await expectNoSideScroll(page, "/collections");
+    await page.locator('a[href^="/collection/"]').first().click();
+    await page.waitForURL(/\/collection\//);
+    await expectLooksRight(page, problems, "collection page");
+    await expectNoSideScroll(page, "collection page");
+    await shot(page, "phone-collection");
+
+    await visit(page, problems, "/search?q=goblin");
+    await expectNoSideScroll(page, "search");
+    await page.locator('a[href^="/card/"]').first().click();
+    await page.waitForURL(/\/card\//);
+    await expectLooksRight(page, problems, "card page");
+    await expectNoSideScroll(page, "card page");
+    await shot(page, "phone-card");
+
+    await visit(page, problems, "/decks");
+    await expectNoSideScroll(page, "/decks");
+    await visit(page, problems, "/scan");
+    await expectNoSideScroll(page, "/scan");
+    await shot(page, "phone-scan");
+  });
+
+  test("phone: Dana's deck", async ({ page }) => {
+    const problems = watchPage(page);
+    logBadResponses(page);
+    trackOptionsProbes(page);
+    await signIn(page, "Dana");
+    await visit(page, problems, "/decks");
+    await page.locator('a[href^="/deck/"]').first().click();
+    await page.waitForURL(/\/deck\//);
+    await expectLooksRight(page, problems, "deck page");
+    await expectNoSideScroll(page, "deck page");
+    await shot(page, "phone-deck");
+  });
+});
