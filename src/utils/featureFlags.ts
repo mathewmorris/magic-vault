@@ -35,6 +35,14 @@ const FLAG_ENV = {
    * while unset, like scanReview.
    */
   plainSleeves: "NEXT_PUBLIC_FEATURE_PLAIN_SLEEVES",
+  /**
+   * The three looks (Neon Bar, Pixel Terminal, After Hours) and the switcher
+   * in the nav. Off, the app keeps its classic look. Follows aiScanDebug
+   * while unset, so it's on in previews and off in production until Mat says.
+   * Read at build time by tailwind.config.ts too, so flipping it needs a
+   * redeploy.
+   */
+  themes: "NEXT_PUBLIC_FEATURE_THEMES",
 } as const;
 
 export type FeatureFlag = keyof typeof FLAG_ENV;
@@ -54,6 +62,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     scanReview: process.env.NEXT_PUBLIC_FEATURE_SCAN_REVIEW,
     deckRunV2: process.env.NEXT_PUBLIC_FEATURE_DECK_RUN_V2,
     plainSleeves: process.env.NEXT_PUBLIC_FEATURE_PLAIN_SLEEVES,
+    themes: process.env.NEXT_PUBLIC_FEATURE_THEMES,
   };
 }
 
@@ -62,6 +71,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   scanReview: "aiScanDebug",
   deckRunV2: "aiScanDebug",
   plainSleeves: "aiScanDebug",
+  themes: "aiScanDebug",
 };
 
 export function isFeatureEnabled(flag: FeatureFlag): boolean {

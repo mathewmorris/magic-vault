@@ -1,4 +1,6 @@
 import { type Metadata } from "next";
+import { Chakra_Petch, IBM_Plex_Mono, Manrope, Pixelify_Sans, Space_Grotesk } from "next/font/google";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import Image from "next/image";
 import { Analytics } from "@vercel/analytics/react";
@@ -7,11 +9,24 @@ import AuthButton from "~/components/AuthButton";
 import JudgeCall from "~/components/judgeCall/JudgeCall";
 import { githubConfigFor } from "~/server/judgeCall/config";
 import SupportLink from "~/components/SupportLink";
+import ThemeSwitcher from "~/components/theme/ThemeSwitcher";
 import { env } from "~/env";
 import { getServerAuthSession } from "~/server/auth";
 import { siteUrl } from "~/server/linkPreview/siteUrl";
+import { isFeatureEnabled } from "~/utils/featureFlags";
+import { THEME_COOKIE, themeFromCookie } from "~/utils/theme/themes";
 import "~/styles/globals.css";
 import { Providers } from "./providers";
+
+// Fonts for the three looks (globals.css picks them per look). Not preloaded,
+// so a page only downloads the fonts its look uses.
+const fontOptions = { subsets: ["latin"] as ["latin"], display: "swap" as const, preload: false };
+const chakra = Chakra_Petch({ ...fontOptions, weight: ["400", "500", "600", "700"], variable: "--font-chakra" });
+const plex = IBM_Plex_Mono({ ...fontOptions, weight: ["400", "500", "600", "700"], variable: "--font-plex" });
+const pixelify = Pixelify_Sans({ ...fontOptions, weight: ["400", "500", "600", "700"], variable: "--font-pixelify" });
+const manrope = Manrope({ ...fontOptions, variable: "--font-manrope" });
+const grotesk = Space_Grotesk({ ...fontOptions, variable: "--font-grotesk" });
+const themeFonts = [chakra, plex, pixelify, manrope, grotesk].map((font) => font.variable).join(" ");
 
 const SITE_DESCRIPTION =
   "A web app for managing and playtesting your Magic the Gathering card collection.";
@@ -41,6 +56,10 @@ export default async function RootLayout({
 }) {
   const session = await getServerAuthSession();
 
+  // Themes flag off: the classic look, exactly as before.
+  const themesOn = isFeatureEnabled("themes");
+  const theme = themesOn ? themeFromCookie((await cookies()).get(THEME_COOKIE)?.value) : null;
+
   // Signed-out users only see public pages plus the Sign in button. New
   // signed-in pages (like Scan) get added to the signed-in list.
   const navLinks: NavLink[] = session
@@ -61,11 +80,15 @@ export default async function RootLayout({
       ];
 
   return (
-    <html lang="en">
-      <body>
+    <html
+      lang="en"
+      data-theme={theme ?? undefined}
+      className={theme ? `dark ${themeFonts}` : undefined}
+    >
+      <body className={theme ? "font-sans antialiased" : undefined}>
         <Providers session={session}>
-          <main className="min-h-screen dark:bg-gray-900 dark:text-white">
-            <nav className="p-4 dark:bg-gray-950">
+          <main className="look-shell min-h-screen dark:bg-gray-900 dark:text-white">
+            <nav className="look-nav p-4 dark:bg-gray-950">
               <div className="container mx-auto flex flex-wrap items-center justify-between gap-4">
                 <Link href="/" className="dark:hover:drop-shadow-glow">
                   <div className="flex items-center gap-3">
@@ -75,7 +98,19 @@ export default async function RootLayout({
                       width={40}
                       height={40}
                     />
-                    <span className="text-xl sm:text-2xl">Magic Vault</span>
+                    <span className="look-wordmark text-xl sm:text-2xl">Magic Vault</span>
+                    {theme && (
+                      <>
+                        <span className="look-badge look-badge-neon-bar">
+                          <span className="look-dot" aria-hidden="true" />
+                          Open late
+                        </span>
+                        <span className="look-badge look-badge-pixel-terminal">
+                          &gt; vault online<span className="look-cursor" aria-hidden="true">_</span>
+                        </span>
+                        <span className="look-badge look-badge-after-hours">last call is whenever you want</span>
+                      </>
+                    )}
                   </div>
                 </Link>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm font-semibold sm:text-base">
@@ -89,6 +124,7 @@ export default async function RootLayout({
                     </Link>
                   ))}
                   <AuthButton />
+                  {theme && <ThemeSwitcher initial={theme} />}
                 </div>
               </div>
             </nav>
