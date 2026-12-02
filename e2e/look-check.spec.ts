@@ -153,7 +153,7 @@ test("Dana: decks list and a deck", async ({ page }) => {
 
   await visit(page, problems, "/decks");
   await shot(page, "decks");
-  await page.locator('a[href^="/deck/"]').first().click();
+  await page.locator('a[href^="/deck/"]:not([href="/deck/new"])').first().click();
   await page.waitForURL(/\/deck\//);
   await expectLooksRight(page, problems, "deck page");
   await shot(page, "deck");
@@ -239,7 +239,7 @@ test.describe("phone", () => {
     trackOptionsProbes(page);
     await signIn(page, "Dana");
     await visit(page, problems, "/decks");
-    await page.locator('a[href^="/deck/"]').first().click();
+    await page.locator('a[href^="/deck/"]:not([href="/deck/new"])').first().click();
     await page.waitForURL(/\/deck\//);
     await expectLooksRight(page, problems, "deck page");
     await expectNoSideScroll(page, "deck page");
