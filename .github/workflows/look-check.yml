@@ -1,0 +1,44 @@
+name: Look check
+# Once Vercel finishes a preview deploy, drive that preview in Chromium as
+# each test user and walk the main pages (e2e/look-check.spec.ts). Prints
+# screenshots to the log as E2E_IMAGE lines and saves them as an artifact.
+on:
+  deployment_status:
+
+jobs:
+  look:
+    name: Look check on the preview
+    if: github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Preview'
+    # Playwright 1.59 has no Chromium build for ubuntu-latest (26.04) yet.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      E2E_BASE_URL: ${{ github.event.deployment_status.target_url }}
+      E2E_PREVIEW_LOGIN: "on"
+      E2E_LOOK_SHOTS: "1"
+      E2E_SHOTS: e2e-shots
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.deployment.sha }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Walk the preview
+        run: |
+          mkdir -p e2e-shots
+          npx playwright test e2e/look-check.spec.ts --workers=2
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: look-shots
+          path: e2e-shots
