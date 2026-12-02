@@ -9,7 +9,8 @@
  * fall inside it. Either way an outline that stopped at a black border's
  * inner edge is grown out to the card's edge (../outerBorder.ts), every
  * outline is squared into a card's rectangle (../squareCard.ts), a sleeve's
- * edge is moved in to the card's (../sleeve.ts), and an
+ * edge (coloured, and with the plainSleeves flag clear or black) is moved in
+ * to the card's (../sleeve.ts), and an
  * outline with nothing card-like inside (a blank sheet of paper) is dropped
  * (../cardContent.ts).
  * Each one that fails to load is
@@ -26,7 +27,8 @@ import { pickCardQuad, rotatedRectPoints, type ContourCandidate } from "../conto
 import { refineQuad } from "../refineQuad";
 import { growToOuterBorder } from "../outerBorder";
 import { squareCard } from "../squareCard";
-import { stripSleeve } from "../sleeve";
+import { findInSleeve, type SleeveKind } from "../sleeve";
+import { isFeatureEnabled } from "../../featureFlags";
 import { cardDetail, cardShapeFit } from "../cardContent";
 import { knobs } from "../scoringConfig";
 import { cardGuideRect } from "../../scan/cardGuide";
@@ -49,20 +51,33 @@ export type Detection = {
   fit?: number;
   /** How much detail is inside it (../cardContent.ts). */
   detail?: number;
+  /** The sleeve the card was found inside, if one showed (../sleeve.ts). */
+  sleeve?: SleeveKind;
 };
 
 /**
  * The last steps for any outline found: square it into a card's rectangle
- * (../squareCard.ts), find the card inside a coloured sleeve
- * (../sleeve.ts), grow it past a black border (../outerBorder.ts), and
+ * (../squareCard.ts), find the card inside a sleeve (../sleeve.ts), grow it
+ * past a black border (../outerBorder.ts) unless it was in a clear or black
+ * sleeve, and
  * drop it when there's no card inside, only something flat like a sheet of
  * paper (../cardContent.ts).
  */
-export function finishDetection(frame: RgbaImage, found: Detection): Detection | null {
-  const quad = growToOuterBorder(frame, stripSleeve(frame, squareCard(frame, found.quad).quad));
+export function finishDetection(
+  frame: RgbaImage,
+  found: Detection,
+  options: { plainSleeves?: boolean } = { plainSleeves: isFeatureEnabled("plainSleeves") },
+): Detection | null {
+  const inSleeve = findInSleeve(frame, squareCard(frame, found.quad).quad, { plain: options.plainSleeves });
+  // Inside a clear or black sleeve the outline is already on the card's outer
+  // edge, and a black sleeve on a dark table would read as a black border to
+  // grow past, so it isn't grown. A coloured sleeve's band isn't flat and dark,
+  // so that works as it always has.
+  const plain = inSleeve.kind === "clear" || inSleeve.kind === "black";
+  const quad = plain ? inSleeve.quad : growToOuterBorder(frame, inSleeve.quad);
   const detail = cardDetail(frame, quad);
   if (detail < knobs.CARD_MIN_DETAIL) return null;
-  return { ...found, quad, fit: cardShapeFit(quad), detail };
+  return { ...found, quad, fit: cardShapeFit(quad), detail, ...(inSleeve.kind ? { sleeve: inSleeve.kind } : {}) };
 }
 
 export type CardDetector = {
