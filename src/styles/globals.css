@@ -1,3 +1,485 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/*
+ * Themes (behind the themes flag; see tailwind.config.ts and
+ * src/utils/theme/themes.ts). The layout puts data-theme="<id>" on <html>
+ * and each look below sets the same variables: palette (r g b triples so
+ * Tailwind's /opacity still works), fonts, corners and the glow. Inspired by
+ * the mood of VA-11 Hall-A, with our own styling. Without data-theme (flag
+ * off) none of this applies and the app keeps its classic look.
+ */
+
+[data-theme] {
+  color-scheme: dark;
+  --theme-font-body: ui-sans-serif, system-ui, sans-serif;
+  --theme-font-display: var(--theme-font-body);
+  --theme-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --r-sm: 0.125rem;
+  --r: 0.25rem;
+  --r-md: 0.375rem;
+  --r-lg: 0.5rem;
+  --r-xl: 0.75rem;
+  --r-2xl: 1rem;
+  --r-3xl: 1.5rem;
+  --r-full: 9999px;
+}
+
+/* Neon Bar: a late-night bar under neon signs. Blue-violet night, magenta
+   and cyan tubes (cyan lives in "purple"), a soft hum of scanlines. */
+[data-theme="neon-bar"] {
+  --c-gray-50: 243 241 255;
+  --c-gray-100: 228 224 251;
+  --c-gray-200: 201 194 239;
+  --c-gray-300: 169 160 220;
+  --c-gray-400: 138 128 194;
+  --c-gray-500: 106 97 159;
+  --c-gray-600: 78 70 128;
+  --c-gray-700: 54 47 96;
+  --c-gray-800: 36 30 69;
+  --c-gray-900: 21 15 46;
+  --c-gray-950: 11 8 32;
+  --c-pink-50: 255 240 250;
+  --c-pink-100: 255 214 243;
+  --c-pink-200: 255 174 230;
+  --c-pink-300: 255 133 216;
+  --c-pink-400: 255 79 198;
+  --c-pink-500: 255 43 179;
+  --c-pink-600: 224 17 155;
+  --c-pink-700: 179 10 124;
+  --c-pink-800: 133 7 92;
+  --c-pink-900: 87 4 61;
+  --c-pink-950: 51 2 42;
+  --c-purple-50: 236 254 255;
+  --c-purple-100: 200 247 251;
+  --c-purple-200: 151 238 247;
+  --c-purple-300: 95 226 242;
+  --c-purple-400: 45 208 230;
+  --c-purple-500: 20 179 204;
+  --c-purple-600: 15 142 166;
+  --c-purple-700: 16 111 132;
+  --c-purple-800: 16 85 106;
+  --c-purple-900: 14 63 82;
+  --c-purple-950: 8 40 54;
+  --theme-font-body: var(--font-chakra), ui-sans-serif, system-ui, sans-serif;
+  --glow: 0 0 6px #ff2bb3;
+  --scanline: rgb(255 255 255 / 0.025);
+}
+
+/* Pixel Terminal: an old green-screen terminal. Square corners, a pixel
+   font for headings and buttons, chunky offset shadows, CRT scanlines.
+   Phosphor green lives in "purple", raspberry in "pink". */
+[data-theme="pixel-terminal"] {
+  --c-gray-50: 238 246 243;
+  --c-gray-100: 217 235 229;
+  --c-gray-200: 180 211 201;
+  --c-gray-300: 143 181 169;
+  --c-gray-400: 111 151 139;
+  --c-gray-500: 85 122 111;
+  --c-gray-600: 63 94 85;
+  --c-gray-700: 44 69 62;
+  --c-gray-800: 29 48 43;
+  --c-gray-900: 18 32 28;
+  --c-gray-950: 10 20 17;
+  --c-pink-50: 255 240 245;
+  --c-pink-100: 255 217 230;
+  --c-pink-200: 255 176 204;
+  --c-pink-300: 255 134 177;
+  --c-pink-400: 255 92 150;
+  --c-pink-500: 242 54 122;
+  --c-pink-600: 214 31 99;
+  --c-pink-700: 171 21 78;
+  --c-pink-800: 127 15 58;
+  --c-pink-900: 84 10 38;
+  --c-pink-950: 51 5 23;
+  --c-purple-50: 234 255 242;
+  --c-purple-100: 201 253 220;
+  --c-purple-200: 150 247 188;
+  --c-purple-300: 94 236 152;
+  --c-purple-400: 47 217 119;
+  --c-purple-500: 23 184 94;
+  --c-purple-600: 16 146 75;
+  --c-purple-700: 15 114 61;
+  --c-purple-800: 14 86 49;
+  --c-purple-900: 11 61 36;
+  --c-purple-950: 6 38 22;
+  --theme-font-body: var(--font-plex), ui-monospace, monospace;
+  --theme-font-display: var(--font-pixelify), var(--font-plex), ui-monospace, monospace;
+  --theme-font-mono: var(--font-plex), ui-monospace, monospace;
+  --r-sm: 0;
+  --r: 0;
+  --r-md: 0;
+  --r-lg: 0;
+  --r-xl: 0;
+  --r-2xl: 0;
+  --r-3xl: 0;
+  --r-full: 0;
+  --glow: 0 0 4px #2fd977;
+  --scanline: rgb(0 0 0 / 0.18);
+}
+
+/* After Hours: the quiet end of the night. Plum dusk, rose lamps, warm
+   amber light (amber lives in "purple") and rain on the window. */
+[data-theme="after-hours"] {
+  --c-gray-50: 247 242 245;
+  --c-gray-100: 237 227 234;
+  --c-gray-200: 218 199 212;
+  --c-gray-300: 192 167 185;
+  --c-gray-400: 161 135 155;
+  --c-gray-500: 128 102 120;
+  --c-gray-600: 96 74 90;
+  --c-gray-700: 70 51 63;
+  --c-gray-800: 48 34 43;
+  --c-gray-900: 32 22 29;
+  --c-gray-950: 20 13 18;
+  --c-pink-50: 255 241 244;
+  --c-pink-100: 255 224 230;
+  --c-pink-200: 252 192 204;
+  --c-pink-300: 247 155 176;
+  --c-pink-400: 238 117 147;
+  --c-pink-500: 224 84 121;
+  --c-pink-600: 196 61 99;
+  --c-pink-700: 158 47 79;
+  --c-pink-800: 117 34 59;
+  --c-pink-900: 77 23 39;
+  --c-pink-950: 46 13 23;
+  --c-purple-50: 255 248 235;
+  --c-purple-100: 253 235 200;
+  --c-purple-200: 248 213 149;
+  --c-purple-300: 241 187 98;
+  --c-purple-400: 230 159 60;
+  --c-purple-500: 204 130 38;
+  --c-purple-600: 165 102 30;
+  --c-purple-700: 125 77 26;
+  --c-purple-800: 87 54 22;
+  --c-purple-900: 58 36 16;
+  --c-purple-950: 36 22 10;
+  --theme-font-body: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
+  --theme-font-display: var(--font-grotesk), ui-sans-serif, system-ui, sans-serif;
+  --r-2xl: 1.25rem;
+  --r-3xl: 1.75rem;
+  --glow: 0 0 8px #e69f3c;
+}
+
+@layer base {
+  [data-theme] {
+    background-color: rgb(var(--c-gray-950));
+  }
+
+  [data-theme] ::selection {
+    color: rgb(var(--c-gray-950));
+  }
+
+  [data-theme] :is(h1, h2, h3) {
+    font-family: var(--theme-font-display);
+  }
+
+  [data-theme="neon-bar"] :is(h1, h2, h3) {
+    letter-spacing: 0.01em;
+  }
+  [data-theme="neon-bar"] h1 {
+    text-shadow: 0 0 18px rgb(255 43 179 / 0.35);
+  }
+  [data-theme="neon-bar"] ::selection {
+    background: rgb(var(--c-pink-500));
+  }
+
+  [data-theme="pixel-terminal"] :is(button, nav a) {
+    font-family: var(--theme-font-display);
+  }
+  [data-theme="pixel-terminal"] h1 {
+    letter-spacing: 0.02em;
+    text-shadow: 3px 3px 0 rgb(var(--c-pink-800));
+  }
+  [data-theme="pixel-terminal"] ::selection {
+    background: rgb(var(--c-purple-400));
+  }
+
+  [data-theme="after-hours"] :is(h1, h2, h3) {
+    letter-spacing: -0.01em;
+  }
+  [data-theme="after-hours"] ::selection {
+    background: rgb(var(--c-purple-300));
+  }
+}
+
+@layer components {
+  /* The room behind the app. */
+  [data-theme] .look-shell {
+    position: relative;
+    isolation: isolate;
+    background-attachment: fixed;
+  }
+
+  [data-theme="neon-bar"] .look-shell {
+    background-image:
+      radial-gradient(60rem 40rem at 0% 0%, rgb(255 43 179 / 0.12), transparent 60%),
+      radial-gradient(50rem 40rem at 100% 100%, rgb(45 208 230 / 0.12), transparent 60%);
+  }
+  [data-theme="pixel-terminal"] .look-shell {
+    background-image: radial-gradient(ellipse at center, transparent 55%, rgb(0 0 0 / 0.45) 100%);
+  }
+  [data-theme="after-hours"] .look-shell {
+    background-image:
+      radial-gradient(70rem 30rem at 50% -10%, rgb(230 159 60 / 0.16), transparent 70%),
+      radial-gradient(40rem 30rem at 100% 60%, rgb(224 84 121 / 0.08), transparent 70%),
+      repeating-linear-gradient(
+        105deg,
+        transparent 0,
+        transparent 38px,
+        rgb(255 255 255 / 0.018) 38px,
+        rgb(255 255 255 / 0.018) 39px
+      );
+  }
+
+  /* Scanlines over everything (Neon Bar faint, Pixel Terminal strong). */
+  :is([data-theme="neon-bar"], [data-theme="pixel-terminal"]) .look-shell::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 60;
+    background: repeating-linear-gradient(
+      to bottom,
+      var(--scanline) 0,
+      var(--scanline) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+  }
+
+  /* The nav. */
+  [data-theme="neon-bar"] .look-nav {
+    border-bottom: 1px solid rgb(var(--c-pink-500));
+    box-shadow: 0 1px 14px rgb(255 43 179 / 0.45);
+  }
+  [data-theme="pixel-terminal"] .look-nav {
+    border-bottom: 4px solid rgb(var(--c-purple-800));
+  }
+  [data-theme="after-hours"] .look-nav {
+    background: linear-gradient(to bottom, rgb(var(--c-gray-950)), rgb(20 13 18 / 0.85));
+    border-bottom: 1px solid rgb(230 159 60 / 0.25);
+  }
+
+  /* The wordmark. */
+  [data-theme] .look-wordmark {
+    font-family: var(--theme-font-display);
+  }
+  [data-theme="neon-bar"] .look-wordmark {
+    color: rgb(var(--c-pink-300));
+    text-shadow:
+      0 0 4px rgb(var(--c-pink-400)),
+      0 0 14px rgb(var(--c-pink-500));
+    animation: neon-flicker 7s infinite;
+  }
+  [data-theme="pixel-terminal"] .look-wordmark {
+    color: rgb(var(--c-purple-300));
+    text-shadow: 2px 2px 0 rgb(var(--c-pink-700));
+  }
+  [data-theme="after-hours"] .look-wordmark {
+    background: linear-gradient(90deg, rgb(var(--c-purple-300)), rgb(var(--c-pink-400)));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    font-weight: 700;
+  }
+
+  /* Each look's little sign next to the wordmark; only its own shows. */
+  .look-badge {
+    display: none;
+  }
+  @media (min-width: 768px) {
+    [data-theme="neon-bar"] .look-badge-neon-bar,
+    [data-theme="pixel-terminal"] .look-badge-pixel-terminal,
+    [data-theme="after-hours"] .look-badge-after-hours {
+      display: inline-flex;
+      align-items: center;
+    }
+  }
+  .look-badge-neon-bar {
+    gap: 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.3em;
+    color: rgb(var(--c-purple-300));
+    text-shadow: 0 0 8px rgb(var(--c-purple-400));
+  }
+  .look-dot {
+    display: inline-block;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 9999px;
+    background: rgb(var(--c-purple-300));
+    box-shadow: 0 0 8px rgb(var(--c-purple-400));
+  }
+  .look-badge-pixel-terminal {
+    font-family: var(--theme-font-display);
+    font-size: 0.875rem;
+    color: rgb(var(--c-purple-400));
+  }
+  .look-cursor {
+    animation: cursor-blink 1s steps(1) infinite;
+  }
+  .look-badge-after-hours {
+    font-size: 0.75rem;
+    font-style: italic;
+    color: rgb(var(--c-gray-400));
+  }
+}
+
+@layer utilities {
+  /* Accent buttons: white text sits under 4.5:1 on most accent shades in
+     these looks, so each look swaps it for whichever of dark or white reads
+     best. Classic (no data-theme) is untouched. */
+  [data-theme="neon-bar"] .text-white:is(.bg-pink-500, .dark\:bg-pink-500) {
+    color: rgb(var(--c-gray-950));
+  }
+  [data-theme="neon-bar"] .text-white:is(.bg-pink-600, .dark\:bg-pink-600) {
+    color: #000;
+  }
+  [data-theme="neon-bar"] .text-white:is(.bg-pink-700, .dark\:bg-pink-700) {
+    color: #fff;
+  }
+  [data-theme="neon-bar"] .text-white:is(.bg-purple-500, .dark\:bg-purple-500) {
+    color: rgb(var(--c-gray-950));
+  }
+  [data-theme="neon-bar"] .text-white:is(.bg-purple-600, .dark\:bg-purple-600) {
+    color: rgb(var(--c-gray-950));
+  }
+  [data-theme="neon-bar"] .text-white:is(.bg-purple-700, .dark\:bg-purple-700) {
+    color: #fff;
+  }
+  [data-theme="neon-bar"] .text-white.hover\:bg-pink-500:hover {
+    color: rgb(var(--c-gray-950));
+  }
+  [data-theme="neon-bar"] .text-white.hover\:bg-pink-600:hover {
+    color: #000;
+  }
+  [data-theme="neon-bar"] .text-white.hover\:bg-pink-700:hover {
+    color: #fff;
+  }
+  [data-theme="neon-bar"] .text-white.hover\:bg-purple-500:hover {
+    color: rgb(var(--c-gray-950));
+  }
+  [data-theme="neon-bar"] .text-white.hover\:bg-purple-600:hover {
+    color: rgb(var(--c-gray-950));
+  }
+  [data-theme="neon-bar"] .text-white.hover\:bg-purple-700:hover {
+    color: #fff;
+  }
+  [data-theme="pixel-terminal"] .text-white:is(.bg-pink-500, .dark\:bg-pink-500) {
+    color: rgb(var(--c-gray-950));
+  }
+  [data-theme="pixel-terminal"] .text-white:is(.bg-pink-600, .dark\:bg-pink-600) {
+    color: #fff;
+  }
+  [data-theme="pixel-terminal"] .text-white:is(.bg-pink-700, .dark\:bg-pink-700) {
+    color: #fff;
+  }
+  [data-theme="pixel-terminal"] .text-white:is(.bg-purple-500, .dark\:bg-purple-500) {
+    color: rgb(var(--c-gray-950));
+  }
+  [data-theme="pixel-terminal"] .text-white:is(.bg-purple-600, .dark\:bg-purple-600) {
+    color: rgb(var(--c-gray-950));
+  }
+  [data-theme="pixel-terminal"] .text-white:is(.bg-purple-700, .dark\:bg-purple-700) {
+    color: #fff;
+  }
+  [data-theme="pixel-terminal"] .text-white.hover\:bg-pink-500:hover {
+    color: rgb(var(--c-gray-950));
+  }
+  [data-theme="pixel-terminal"] .text-white.hover\:bg-pink-600:hover {
+    color: #fff;
+  }
+  [data-theme="pixel-terminal"] .text-white.hover\:bg-pink-700:hover {
+    color: #fff;
+  }
+  [data-theme="pixel-terminal"] .text-white.hover\:bg-purple-500:hover {
+    color: rgb(var(--c-gray-950));
+  }
+  [data-theme="pixel-terminal"] .text-white.hover\:bg-purple-600:hover {
+    color: rgb(var(--c-gray-950));
+  }
+  [data-theme="pixel-terminal"] .text-white.hover\:bg-purple-700:hover {
+    color: #fff;
+  }
+  [data-theme="after-hours"] .text-white:is(.bg-pink-500, .dark\:bg-pink-500) {
+    color: rgb(var(--c-gray-950));
+  }
+  [data-theme="after-hours"] .text-white:is(.bg-pink-600, .dark\:bg-pink-600) {
+    color: #fff;
+  }
+  [data-theme="after-hours"] .text-white:is(.bg-pink-700, .dark\:bg-pink-700) {
+    color: #fff;
+  }
+  [data-theme="after-hours"] .text-white:is(.bg-purple-500, .dark\:bg-purple-500) {
+    color: rgb(var(--c-gray-950));
+  }
+  [data-theme="after-hours"] .text-white:is(.bg-purple-600, .dark\:bg-purple-600) {
+    color: #fff;
+  }
+  [data-theme="after-hours"] .text-white:is(.bg-purple-700, .dark\:bg-purple-700) {
+    color: #fff;
+  }
+  [data-theme="after-hours"] .text-white.hover\:bg-pink-500:hover {
+    color: rgb(var(--c-gray-950));
+  }
+  [data-theme="after-hours"] .text-white.hover\:bg-pink-600:hover {
+    color: #fff;
+  }
+  [data-theme="after-hours"] .text-white.hover\:bg-pink-700:hover {
+    color: #fff;
+  }
+  [data-theme="after-hours"] .text-white.hover\:bg-purple-500:hover {
+    color: rgb(var(--c-gray-950));
+  }
+  [data-theme="after-hours"] .text-white.hover\:bg-purple-600:hover {
+    color: #fff;
+  }
+  [data-theme="after-hours"] .text-white.hover\:bg-purple-700:hover {
+    color: #fff;
+  }
+
+
+  /* Pixel Terminal: chunky pixel shadows on bordered panels and filled
+     buttons, matched by class so every page picks it up. */
+  [data-theme="pixel-terminal"] :is(.border.rounded-2xl, .border.rounded-xl, .border.rounded-lg) {
+    box-shadow: 4px 4px 0 0 rgb(0 0 0 / 0.55);
+  }
+  [data-theme="pixel-terminal"] :is(button.rounded-full, a.rounded-full) {
+    box-shadow: 3px 3px 0 0 rgb(0 0 0 / 0.6);
+  }
+  [data-theme="pixel-terminal"] :is(button.rounded-full, a.rounded-full):active {
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0 0 rgb(0 0 0 / 0.6);
+  }
+
+  /* After Hours: panels sit like glasses on a lit counter. */
+  [data-theme="after-hours"] .border.rounded-2xl {
+    box-shadow: 0 10px 30px -12px rgb(230 159 60 / 0.18);
+  }
+}
+
+@keyframes neon-flicker {
+  0%, 18%, 22%, 62%, 64%, 100% {
+    opacity: 1;
+  }
+  20%, 63% {
+    opacity: 0.55;
+  }
+}
+
+@keyframes cursor-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .look-wordmark,
+  .look-cursor {
+    animation: none !important;
+  }
+}
