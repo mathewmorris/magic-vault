@@ -19,13 +19,13 @@ import "~/styles/globals.css";
 import { Providers } from "./providers";
 
 // Fonts for the three looks (globals.css picks them per look). Not preloaded,
-// so a page only downloads the fonts its look uses.
-const fontOptions = { subsets: ["latin"] as ["latin"], display: "swap" as const, preload: false };
-const chakra = Chakra_Petch({ ...fontOptions, weight: ["400", "500", "600", "700"], variable: "--font-chakra" });
-const plex = IBM_Plex_Mono({ ...fontOptions, weight: ["400", "500", "600", "700"], variable: "--font-plex" });
-const pixelify = Pixelify_Sans({ ...fontOptions, weight: ["400", "500", "600", "700"], variable: "--font-pixelify" });
-const manrope = Manrope({ ...fontOptions, variable: "--font-manrope" });
-const grotesk = Space_Grotesk({ ...fontOptions, variable: "--font-grotesk" });
+// so a page only downloads the fonts its look uses. next/font needs literal
+// options in each call, so they're written out rather than shared.
+const chakra = Chakra_Petch({ subsets: ["latin"], display: "swap", preload: false, weight: ["400", "500", "600", "700"], variable: "--font-chakra" });
+const plex = IBM_Plex_Mono({ subsets: ["latin"], display: "swap", preload: false, weight: ["400", "500", "600", "700"], variable: "--font-plex" });
+const pixelify = Pixelify_Sans({ subsets: ["latin"], display: "swap", preload: false, weight: ["400", "500", "600", "700"], variable: "--font-pixelify" });
+const manrope = Manrope({ subsets: ["latin"], display: "swap", preload: false, variable: "--font-manrope" });
+const grotesk = Space_Grotesk({ subsets: ["latin"], display: "swap", preload: false, variable: "--font-grotesk" });
 const themeFonts = [chakra, plex, pixelify, manrope, grotesk].map((font) => font.variable).join(" ");
 
 const SITE_DESCRIPTION =
