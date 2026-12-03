@@ -39,7 +39,8 @@ export function isThemeId(value: unknown): value is ThemeId {
 /** The cookie's value as a theme, or the default when it's missing or junk. */
 export function themeFromCookie(value: string | undefined | null): ThemeId {
   if (isThemeId(value)) return value;
-  return (value && RENAMED.get(value)) ?? DEFAULT_THEME;
+  if (!value) return DEFAULT_THEME;
+  return RENAMED.get(value) ?? DEFAULT_THEME;
 }
 
 /** The cookie's mode, or null to follow the device's setting. */
