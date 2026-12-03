@@ -12,6 +12,13 @@ import { isFeatureEnabled } from "./src/utils/featureFlags";
  */
 const themesOn = isFeatureEnabled("themes");
 
+// The preset is a CommonJS file. Depending on how the config is loaded, the
+// default import is either the preset or a wrapper holding it under
+// `default`. Unwrap it, or Tailwind quietly ignores the preset and the looks
+// fall back to stock gray, pink and purple (which also breaks light mode).
+const legacyPreset: Config =
+  (lateShiftLegacy as Config & { default?: Config }).default ?? lateShiftLegacy;
+
 const classicColors = {
   pink: {
     '100': '#fcd4e6',  // Lightest pink
@@ -47,7 +54,7 @@ const themedFonts = {
 
 export default {
   // Only with the flag on: an empty presets list would drop Tailwind's defaults.
-  ...(themesOn ? { presets: [lateShiftLegacy] } : {}),
+  ...(themesOn ? { presets: [legacyPreset] } : {}),
   content: ["./src/**/*.{js,ts,jsx,tsx}"],
   darkMode: themesOn ? "class" : "media",
   theme: {

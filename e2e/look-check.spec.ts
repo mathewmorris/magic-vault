@@ -111,6 +111,22 @@ async function expectLooksRight(page: Page, problems: string[], where: string) {
   if (want) {
     await expect(page.locator("html"), `look on ${where}`).toHaveAttribute("data-theme", want.look);
     await expect(page.locator("html"), `mode on ${where}`).toHaveAttribute("data-mode", want.mode);
+    // The page has to actually look light or dark, not just say so: the main
+    // background and the nav both follow the mode.
+    const shades = await page.evaluate(() => {
+      const light = (el: Element | null) => {
+        if (!el) return -1;
+        const m = getComputedStyle(el).backgroundColor.match(/[\d.]+/g);
+        if (!m) return -1;
+        const [r, g, b] = m.map(Number);
+        return (0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0)) / 255;
+      };
+      return { main: light(document.querySelector("main")), nav: light(document.querySelector("nav")) };
+    });
+    for (const [part, shade] of Object.entries(shades)) {
+      if (want.mode === "light") expect(shade, `${part} background is light on ${where}`).toBeGreaterThan(0.6);
+      else expect(shade, `${part} background is dark on ${where}`).toBeLessThan(0.35);
+    }
   }
   await expect(page.locator(".ls-wordmark")).toBeVisible();
   expect(realProblems(page, problems), `problems on ${where}`).toEqual([]);
