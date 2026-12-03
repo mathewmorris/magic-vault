@@ -3,6 +3,6 @@
 declare module "@mathewmorris/late-shift/tailwind-preset-legacy" {
   import { type Config } from "tailwindcss";
 
-  const preset: Partial<Config>;
+  const preset: Config;
   export default preset;
 }
