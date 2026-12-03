@@ -37,8 +37,8 @@ const FLAG_ENV = {
   plainSleeves: "NEXT_PUBLIC_FEATURE_PLAIN_SLEEVES",
   /**
    * The three Late Shift looks (Open Late, Phosphor, Lamplight), each in dark and light, and the switcher
-   * in the nav. Off, the app keeps its classic look. Follows aiScanDebug
-   * while unset, so it's on in previews and off in production until Mat says.
+   * in the nav. On everywhere unless the variable says off (Mat said to make
+   * them live, Dec 3, 2026). Off, the app keeps its classic look.
    * Read at build time by tailwind.config.ts too, so flipping it needs a
    * redeploy.
    */
@@ -71,13 +71,17 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   scanReview: "aiScanDebug",
   deckRunV2: "aiScanDebug",
   plainSleeves: "aiScanDebug",
-  themes: "aiScanDebug",
 };
+
+/** Flags that are on while their own variable is unset (or blank). */
+const ON_BY_DEFAULT: ReadonlySet<FeatureFlag> = new Set<FeatureFlag>(["themes"]);
 
 export function isFeatureEnabled(flag: FeatureFlag): boolean {
   const own = rawFlagValues()[flag];
   const leader = FOLLOWS[flag];
-  if (leader && (own === undefined || own.trim() === "")) return isFeatureEnabled(leader);
+  const unset = own === undefined || own.trim() === "";
+  if (unset && ON_BY_DEFAULT.has(flag)) return true;
+  if (leader && unset) return isFeatureEnabled(leader);
   return parseFlag(own);
 }
 
