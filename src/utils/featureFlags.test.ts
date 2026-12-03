@@ -54,7 +54,6 @@ describe.each([
   ["scanReview", "NEXT_PUBLIC_FEATURE_SCAN_REVIEW"],
   ["deckRunV2", "NEXT_PUBLIC_FEATURE_DECK_RUN_V2"],
   ["plainSleeves", "NEXT_PUBLIC_FEATURE_PLAIN_SLEEVES"],
-  ["themes", "NEXT_PUBLIC_FEATURE_THEMES"],
 ] as const)("%s", (flag, envName) => {
   const original = {
     own: process.env[envName],
@@ -97,5 +96,47 @@ describe.each([
     process.env.NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG = "false";
     process.env[envName] = "on";
     expect(isFeatureEnabled(flag)).toBe(true);
+  });
+});
+
+describe("themes", () => {
+  const original = {
+    own: process.env.NEXT_PUBLIC_FEATURE_THEMES,
+    debug: process.env.NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG,
+  };
+  const restore = (name: string, value: string | undefined) => {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  };
+  afterEach(() => {
+    restore("NEXT_PUBLIC_FEATURE_THEMES", original.own);
+    restore("NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG", original.debug);
+  });
+
+  it("is on while unset, in production and previews alike", () => {
+    // Arrange
+    delete process.env.NEXT_PUBLIC_FEATURE_THEMES;
+
+    // Act
+    delete process.env.NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG;
+    const production = isFeatureEnabled("themes");
+    process.env.NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG = "true";
+    const preview = isFeatureEnabled("themes");
+    process.env.NEXT_PUBLIC_FEATURE_THEMES = " ";
+    const blank = isFeatureEnabled("themes");
+
+    // Assert
+    expect(production).toBe(true);
+    expect(preview).toBe(true);
+    expect(blank).toBe(true);
+  });
+
+  it("can still be turned off with its own variable", () => {
+    // Arrange
+    process.env.NEXT_PUBLIC_FEATURE_THEMES = "off";
+
+    // Act, Assert
+    expect(isFeatureEnabled("themes")).toBe(false);
+    expect(flagEnvName("themes")).toBe("NEXT_PUBLIC_FEATURE_THEMES");
   });
 });
