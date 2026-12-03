@@ -14,18 +14,26 @@ import { env } from "~/env";
 import { getServerAuthSession } from "~/server/auth";
 import { siteUrl } from "~/server/linkPreview/siteUrl";
 import { isFeatureEnabled } from "~/utils/featureFlags";
-import { THEME_COOKIE, themeFromCookie } from "~/utils/theme/themes";
+import {
+  MODE_BOOT_SCRIPT,
+  MODE_COOKIE,
+  THEME_COOKIE,
+  modeFromCookie,
+  themeFromCookie,
+} from "~/utils/theme/themes";
+import "@mathewmorris/late-shift/css/all.css";
 import "~/styles/globals.css";
 import { Providers } from "./providers";
 
-// Fonts for the three looks (globals.css picks them per look). Not preloaded,
+// Fonts for the three looks. Each one fills a font hook the Late Shift
+// package reads (--ls-font-*), and the package picks them per look. Not preloaded,
 // so a page only downloads the fonts its look uses. next/font needs literal
 // options in each call, so they're written out rather than shared.
-const chakra = Chakra_Petch({ subsets: ["latin"], display: "swap", preload: false, weight: ["400", "500", "600", "700"], variable: "--font-chakra" });
-const plex = IBM_Plex_Mono({ subsets: ["latin"], display: "swap", preload: false, weight: ["400", "500", "600", "700"], variable: "--font-plex" });
-const pixelify = Pixelify_Sans({ subsets: ["latin"], display: "swap", preload: false, weight: ["400", "500", "600", "700"], variable: "--font-pixelify" });
-const manrope = Manrope({ subsets: ["latin"], display: "swap", preload: false, variable: "--font-manrope" });
-const grotesk = Space_Grotesk({ subsets: ["latin"], display: "swap", preload: false, variable: "--font-grotesk" });
+const chakra = Chakra_Petch({ subsets: ["latin"], display: "swap", preload: false, weight: ["400", "500", "600", "700"], variable: "--ls-font-chakra-petch" });
+const plex = IBM_Plex_Mono({ subsets: ["latin"], display: "swap", preload: false, weight: ["400", "500", "600", "700"], variable: "--ls-font-ibm-plex-mono" });
+const pixelify = Pixelify_Sans({ subsets: ["latin"], display: "swap", preload: false, weight: ["400", "500", "600", "700"], variable: "--ls-font-pixelify-sans" });
+const manrope = Manrope({ subsets: ["latin"], display: "swap", preload: false, variable: "--ls-font-manrope" });
+const grotesk = Space_Grotesk({ subsets: ["latin"], display: "swap", preload: false, variable: "--ls-font-space-grotesk" });
 const themeFonts = [chakra, plex, pixelify, manrope, grotesk].map((font) => font.variable).join(" ");
 
 const SITE_DESCRIPTION =
@@ -58,7 +66,11 @@ export default async function RootLayout({
 
   // Themes flag off: the classic look, exactly as before.
   const themesOn = isFeatureEnabled("themes");
-  const theme = themesOn ? themeFromCookie((await cookies()).get(THEME_COOKIE)?.value) : null;
+  const jar = await cookies();
+  const theme = themesOn ? themeFromCookie(jar.get(THEME_COOKIE)?.value) : null;
+  // Dark or light. No pick yet means follow the device, which the boot script
+  // below sets before the page paints.
+  const mode = theme ? modeFromCookie(jar.get(MODE_COOKIE)?.value) : null;
 
   // Signed-out users only see public pages plus the Sign in button. New
   // signed-in pages (like Scan) get added to the signed-in list.
@@ -83,12 +95,20 @@ export default async function RootLayout({
     <html
       lang="en"
       data-theme={theme ?? undefined}
+      data-mode={mode ?? undefined}
+      // The boot script may set data-mode before React loads.
+      suppressHydrationWarning={theme ? true : undefined}
       className={theme ? `dark ${themeFonts}` : undefined}
     >
+      {theme && !mode && (
+        <head>
+          <script dangerouslySetInnerHTML={{ __html: MODE_BOOT_SCRIPT }} />
+        </head>
+      )}
       <body className={theme ? "font-sans antialiased" : undefined}>
         <Providers session={session}>
-          <main className="look-shell min-h-screen dark:bg-gray-900 dark:text-white">
-            <nav className="look-nav p-4 dark:bg-gray-950">
+          <main className={`${theme ? "ls-shell " : ""}min-h-screen dark:bg-gray-900 dark:text-white`}>
+            <nav className={`${theme ? "ls-nav " : ""}p-4 dark:bg-gray-950`}>
               <div className="container mx-auto flex flex-wrap items-center justify-between gap-4">
                 <Link href="/" className="dark:hover:drop-shadow-glow">
                   <div className="flex items-center gap-3">
@@ -98,17 +118,17 @@ export default async function RootLayout({
                       width={40}
                       height={40}
                     />
-                    <span className="look-wordmark text-xl sm:text-2xl">Magic Vault</span>
+                    <span className={`${theme ? "ls-wordmark " : ""}text-xl sm:text-2xl`}>Magic Vault</span>
                     {theme && (
                       <>
-                        <span className="look-badge look-badge-neon-bar">
+                        <span className="look-badge look-badge-open-late ls-badge">
                           <span className="look-dot" aria-hidden="true" />
                           Open late
                         </span>
-                        <span className="look-badge look-badge-pixel-terminal">
-                          &gt; vault online<span className="look-cursor" aria-hidden="true">_</span>
+                        <span className="look-badge look-badge-phosphor ls-badge">
+                          &gt; vault online<span className="ls-cursor" aria-hidden="true" />
                         </span>
-                        <span className="look-badge look-badge-after-hours">last call is whenever you want</span>
+                        <span className="look-badge look-badge-lamplight ls-badge">last call is whenever you want</span>
                       </>
                     )}
                   </div>
@@ -124,7 +144,7 @@ export default async function RootLayout({
                     </Link>
                   ))}
                   <AuthButton />
-                  {theme && <ThemeSwitcher initial={theme} />}
+                  {theme && <ThemeSwitcher initial={theme} initialMode={mode} />}
                 </div>
               </div>
             </nav>

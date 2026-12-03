@@ -1,15 +1,23 @@
 import { test, expect, type Page } from "@playwright/test";
 import { brokenImagesInView, watchPage } from "./pageWatch";
-import { DEFAULT_THEME, THEMES, THEME_COOKIE, type ThemeId } from "../src/utils/theme/themes";
+import {
+  DEFAULT_THEME,
+  MODE_COOKIE,
+  THEMES,
+  THEME_COOKIE,
+  type Mode,
+  type ThemeId,
+} from "../src/utils/theme/themes";
 
 // Look check: drives a deployed preview (E2E_BASE_URL) as each preview test
 // user and walks the main pages, so a new look is checked on the real build
 // before anyone is pointed at it. Every page must load with no errors, no
-// failed requests, no broken images in view, the look's fonts loaded and dark
-// mode on. Run by .github/workflows/look-check.yml on each preview deploy.
+// failed requests, no broken images in view, the look's fonts loaded and the
+// dark: classes on (light mode flips their colors through the Late Shift package). Run by .github/workflows/look-check.yml on each preview deploy.
 //
-// Every walk runs once per look (Neon Bar, Pixel Terminal, After Hours), with
-// the look picked by its cookie, plus one walk through the switcher itself.
+// Every walk runs once per look (Open Late, Phosphor, Lamplight) in dark mode,
+// with the look picked by its cookie, then a shorter walk per look in light
+// mode, plus walks through the switcher and the dark/light button.
 //
 // E2E_LOOK_SHOTS=1 prints screenshots to the log as E2E_IMAGE lines
 // (name, then a data URL) and E2E_SHOTS=<dir> saves them as files.
@@ -61,13 +69,14 @@ function realProblems(page: Page, problems: string[]) {
   );
 }
 
-/** The look a test asked for, so each page can be checked against it. */
-const expectedLook = new WeakMap<Page, ThemeId>();
+/** The look and mode a test asked for, so each page can be checked against it. */
+const expectedLook = new WeakMap<Page, { look: ThemeId; mode: Mode }>();
 
 async function shot(page: Page, name: string, fullPage = false) {
   if (!SHOTS && !PRINT_SHOTS) return;
   const look = await page.locator("html").getAttribute("data-theme");
-  if (look) name = `${look}-${name}`;
+  const mode = await page.locator("html").getAttribute("data-mode");
+  if (look) name = `${look}-${mode ?? "dark"}-${name}`;
   // Wait for data to show, so shots aren't of a spinner or a loading line.
   await page.waitForLoadState("networkidle").catch(() => {});
   await expect(page.locator('[role="status"]:has(.animate-spin)')).toHaveCount(0, { timeout: 20_000 });
@@ -98,9 +107,28 @@ async function expectLooksRight(page: Page, problems: string[], where: string) {
   });
   expect(fonts.length, `no web fonts loaded on ${where}`).toBeGreaterThan(0);
   await expect(page.locator("html")).toHaveClass(/\bdark\b/);
-  const look = expectedLook.get(page);
-  if (look) await expect(page.locator("html"), `look on ${where}`).toHaveAttribute("data-theme", look);
-  await expect(page.locator(".look-wordmark")).toBeVisible();
+  const want = expectedLook.get(page);
+  if (want) {
+    await expect(page.locator("html"), `look on ${where}`).toHaveAttribute("data-theme", want.look);
+    await expect(page.locator("html"), `mode on ${where}`).toHaveAttribute("data-mode", want.mode);
+    // The page has to actually look light or dark, not just say so: the main
+    // background and the nav both follow the mode.
+    const shades = await page.evaluate(() => {
+      const light = (el: Element | null) => {
+        if (!el) return -1;
+        const m = getComputedStyle(el).backgroundColor.match(/[\d.]+/g);
+        if (!m) return -1;
+        const [r, g, b] = m.map(Number);
+        return (0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0)) / 255;
+      };
+      return { main: light(document.querySelector("main")), nav: light(document.querySelector("nav")) };
+    });
+    for (const [part, shade] of Object.entries(shades)) {
+      if (want.mode === "light") expect(shade, `${part} background is light on ${where}`).toBeGreaterThan(0.6);
+      else expect(shade, `${part} background is dark on ${where}`).toBeLessThan(0.35);
+    }
+  }
+  await expect(page.locator(".ls-wordmark")).toBeVisible();
   expect(realProblems(page, problems), `problems on ${where}`).toEqual([]);
 }
 
@@ -129,11 +157,14 @@ async function expectNoSideScroll(page: Page, where: string) {
   expect(wide.scroll, `sideways scroll on ${where} (${wide.out.join(", ")})`).toBeLessThanOrEqual(wide.width + 1);
 }
 
-/** Picks a look by its cookie before the test opens any page. */
-async function useLook(page: Page, look: ThemeId) {
+/** Picks a look and mode by their cookies before the test opens any page. */
+async function useLook(page: Page, look: ThemeId, mode: Mode = "dark") {
   const base = process.env.E2E_BASE_URL ?? "http://localhost:3000";
-  await page.context().addCookies([{ name: THEME_COOKIE, value: look, url: base }]);
-  expectedLook.set(page, look);
+  await page.context().addCookies([
+    { name: THEME_COOKIE, value: look, url: base },
+    { name: MODE_COOKIE, value: mode, url: base },
+  ]);
+  expectedLook.set(page, { look, mode });
 }
 
 for (const { id: look, name } of THEMES) {
@@ -277,6 +308,110 @@ for (const { id: look, name } of THEMES) {
   });
 }
 
+// Light mode: a shorter walk per look, enough to see every kind of page.
+for (const { id: look, name } of THEMES) {
+  test.describe(`${name} light`, () => {
+    test.beforeEach(async ({ page }) => {
+      await useLook(page, look, "light");
+    });
+
+    test("light: signed out home and search", async ({ page }) => {
+      const problems = watchPage(page);
+      logBadResponses(page);
+      trackOptionsProbes(page);
+      await visit(page, problems, "/");
+      await shot(page, "signed-out-home", true);
+      await visit(page, problems, "/search?q=lightning");
+      await shot(page, "signed-out-search");
+    });
+
+    test("light: Casey's dashboard, a collection and a card", async ({ page }) => {
+      const problems = watchPage(page);
+      logBadResponses(page);
+      trackOptionsProbes(page);
+      await signIn(page, "Casey");
+      await expectLooksRight(page, problems, "Casey home");
+      await shot(page, "casey-home");
+      await visit(page, problems, "/collections");
+      await page.locator('a[href^="/collection/"]:not([href^="/collection/create"])').first().click();
+      await page.waitForURL(/\/collection\//);
+      await expectLooksRight(page, problems, "collection page");
+      await shot(page, "collection");
+      await visit(page, problems, "/search?q=goblin");
+      await page.locator('a[href^="/card/"]').first().click();
+      await page.waitForURL(/\/card\//);
+      await expectLooksRight(page, problems, "card page");
+      await shot(page, "card-page");
+    });
+
+    test("light: Dana's deck and settings", async ({ page }) => {
+      const problems = watchPage(page);
+      logBadResponses(page);
+      trackOptionsProbes(page);
+      await signIn(page, "Dana");
+      await visit(page, problems, "/decks");
+      await page.locator('a[href^="/deck/"]:not([href^="/deck/create"])').first().click();
+      await page.waitForURL(/\/deck\//);
+      await expectLooksRight(page, problems, "deck page");
+      await shot(page, "deck");
+      await visit(page, problems, "/settings");
+      await shot(page, "settings");
+    });
+
+    test.describe("phone", () => {
+      test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+      test("light phone: Casey's dashboard", async ({ page }) => {
+        const problems = watchPage(page);
+        logBadResponses(page);
+        trackOptionsProbes(page);
+        await signIn(page, "Casey");
+        await expectLooksRight(page, problems, "Casey home");
+        await expectNoSideScroll(page, "Casey home");
+        await shot(page, "phone-home");
+      });
+    });
+  });
+}
+
+test.describe("dark and light", () => {
+  test("follows the device until picked, then remembers the pick", async ({ browser }) => {
+    const base = process.env.E2E_BASE_URL ?? "http://localhost:3000";
+    for (const scheme of ["light", "dark"] as const) {
+      const context = await browser.newContext({ baseURL: base, colorScheme: scheme });
+      const page = await context.newPage();
+      await signIn(page, "Casey");
+      await expect(page.locator("html")).toHaveAttribute("data-mode", scheme);
+      await context.close();
+    }
+  });
+
+  test("the button flips the mode right away and it sticks", async ({ page }) => {
+    const problems = watchPage(page);
+    logBadResponses(page);
+    trackOptionsProbes(page);
+    await useLook(page, DEFAULT_THEME, "dark");
+    await signIn(page, "Casey");
+    const html = page.locator("html");
+    const toggle = page.getByRole("button", { name: "Light mode" });
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await toggle.click();
+    await expect(html).toHaveAttribute("data-mode", "light");
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await page.waitForTimeout(300);
+    const nav = await page.locator("nav").first().screenshot({ type: "jpeg", quality: 82 });
+    if (PRINT_SHOTS) console.log(`E2E_IMAGE mode-toggle-light data:image/jpeg;base64,${nav.toString("base64")}`);
+
+    expectedLook.set(page, { look: DEFAULT_THEME, mode: "light" });
+    await page.reload();
+    await expect(html).toHaveAttribute("data-mode", "light");
+    await visit(page, problems, "/collections");
+
+    await page.getByRole("button", { name: "Light mode" }).click();
+    await expect(html).toHaveAttribute("data-mode", "dark");
+  });
+});
+
 test.describe("switcher", () => {
   test("is in the nav, switches the look right away and remembers it", async ({ page }) => {
     const problems = watchPage(page);
@@ -287,7 +422,7 @@ test.describe("switcher", () => {
     const switcher = page.getByRole("radiogroup", { name: "Look" });
     await expect(switcher).toBeVisible();
     await expect(html).toHaveAttribute("data-theme", DEFAULT_THEME);
-    await expect(switcher.getByRole("radio", { name: "Neon Bar look" })).toHaveAttribute("aria-checked", "true");
+    await expect(switcher.getByRole("radio", { name: "Open Late look" })).toHaveAttribute("aria-checked", "true");
     await shot(page, "switcher", false);
 
     for (const { id, name } of THEMES) {
@@ -301,16 +436,16 @@ test.describe("switcher", () => {
 
     // The last pick sticks after a reload and on other pages.
     await page.reload();
-    await expect(html).toHaveAttribute("data-theme", "after-hours");
+    await expect(html).toHaveAttribute("data-theme", "lamplight");
     await visit(page, problems, "/collections");
-    await expect(html).toHaveAttribute("data-theme", "after-hours");
+    await expect(html).toHaveAttribute("data-theme", "lamplight");
 
     // Arrow keys move between looks too.
-    await switcher.getByRole("radio", { name: "After Hours look" }).focus();
+    await switcher.getByRole("radio", { name: "Lamplight look" }).focus();
     await page.keyboard.press("ArrowRight");
-    await expect(html).toHaveAttribute("data-theme", "neon-bar");
+    await expect(html).toHaveAttribute("data-theme", "open-late");
     await page.keyboard.press("ArrowLeft");
-    await expect(html).toHaveAttribute("data-theme", "after-hours");
+    await expect(html).toHaveAttribute("data-theme", "lamplight");
   });
 
   test.describe("on a phone", () => {
@@ -320,8 +455,8 @@ test.describe("switcher", () => {
       await signIn(page, "Casey");
       const switcher = page.getByRole("radiogroup", { name: "Look" });
       await expect(switcher).toBeVisible();
-      await switcher.getByRole("radio", { name: "Pixel Terminal look" }).tap();
-      await expect(page.locator("html")).toHaveAttribute("data-theme", "pixel-terminal");
+      await switcher.getByRole("radio", { name: "Phosphor look" }).tap();
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "phosphor");
       await expectNoSideScroll(page, "home with the switcher");
       await shot(page, "phone-switcher");
     });

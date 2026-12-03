@@ -12,6 +12,7 @@ RUN apt-get update \
 WORKDIR /app
 
 COPY package.json package-lock.json ./
+COPY vendor ./vendor
 COPY prisma ./prisma
 # Dev dependencies stay installed: the container runs `prisma migrate deploy`
 # on start, and `prisma db seed` needs ts-node.

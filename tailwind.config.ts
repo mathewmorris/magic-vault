@@ -1,21 +1,26 @@
+import { createRequire } from "node:module";
+import path from "node:path";
+
 import { type Config } from "tailwindcss";
 
 import { isFeatureEnabled } from "./src/utils/featureFlags";
 
 /*
- * With the themes flag on, colors, fonts and corners come from CSS variables
- * that each look sets in globals.css under [data-theme="..."], and dark mode
- * follows the "dark" class the layout puts on <html> (every look is dark).
- * With it off, this is the classic config: fixed colors, dark mode from the
- * system setting.
+ * With the themes flag on, colors, corners and fonts come from the Late Shift
+ * token package. Its legacy preset points gray, pink and purple at the active
+ * theme and flips them in light mode, so dark mode here is just the "dark"
+ * class the layout always puts on <html>. With the flag off, this is the
+ * classic config: fixed colors, dark mode from the system setting.
  */
 const themesOn = isFeatureEnabled("themes");
 
-const SHADES = ["50", "100", "200", "300", "400", "500", "600", "700", "800", "900", "950"] as const;
-
-function varScale(name: string) {
-  return Object.fromEntries(SHADES.map((shade) => [shade, `rgb(var(--c-${name}-${shade}) / <alpha-value>)`]));
-}
+// The preset is a CommonJS file inside an ESM package. Imported through
+// Tailwind's config loader, the Vercel build ended up without its colors: the
+// looks fell back to stock gray, pink and purple, and light mode kept dark
+// backgrounds. Loading it with Node's own require fixed that. The brightness
+// checks in e2e/look-check.spec.ts and tailwindPreset.test.ts guard it.
+const nodeRequire = createRequire(path.join(process.cwd(), "tailwind.config.ts"));
+const legacyPreset = nodeRequire("@mathewmorris/late-shift/tailwind-preset-legacy") as Config;
 
 const classicColors = {
   pink: {
@@ -44,36 +49,22 @@ const classicColors = {
   },
 };
 
-// Each look renames what these mean: in Neon Bar "purple" is the cyan tube,
-// in Pixel Terminal it's phosphor green, in After Hours it's amber.
-const themedColors = { gray: varScale("gray"), pink: varScale("pink"), purple: varScale("purple") };
-
 const themedFonts = {
-  sans: ["var(--theme-font-body)"],
-  display: ["var(--theme-font-display)"],
-  mono: ["var(--theme-font-mono)"],
-};
-
-const themedRadius = {
-  none: "0",
-  sm: "var(--r-sm)",
-  DEFAULT: "var(--r)",
-  md: "var(--r-md)",
-  lg: "var(--r-lg)",
-  xl: "var(--r-xl)",
-  "2xl": "var(--r-2xl)",
-  "3xl": "var(--r-3xl)",
-  full: "var(--r-full)",
+  sans: ["var(--ls-font-body)"],
+  display: ["var(--ls-font-display)"],
+  mono: ["var(--ls-font-mono)"],
 };
 
 export default {
+  // Only with the flag on: an empty presets list would drop Tailwind's defaults.
+  ...(themesOn ? { presets: [legacyPreset] } : {}),
   content: ["./src/**/*.{js,ts,jsx,tsx}"],
   darkMode: themesOn ? "class" : "media",
   theme: {
     extend: {
-      ...(themesOn ? { fontFamily: themedFonts, borderRadius: themedRadius } : {}),
+      ...(themesOn ? { fontFamily: themedFonts } : {}),
       dropShadow: {
-        glow: themesOn ? 'var(--glow)' : '0 0 4px #fa0aa9'
+        glow: themesOn ? 'var(--ls-fx-glow)' : '0 0 4px #fa0aa9'
       },
       keyframes: {
         'toast-in': {
@@ -101,7 +92,7 @@ export default {
           '2xl': '6rem',
         },
       },
-      colors: themesOn ? themedColors : classicColors,
+      ...(themesOn ? {} : { colors: classicColors }),
     },
   },
   plugins: [],
