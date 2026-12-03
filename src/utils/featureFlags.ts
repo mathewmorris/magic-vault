@@ -36,7 +36,7 @@ const FLAG_ENV = {
    */
   plainSleeves: "NEXT_PUBLIC_FEATURE_PLAIN_SLEEVES",
   /**
-   * The three looks (Neon Bar, Pixel Terminal, After Hours) and the switcher
+   * The three Late Shift looks (Open Late, Phosphor, Lamplight), each in dark and light, and the switcher
    * in the nav. Off, the app keeps its classic look. Follows aiScanDebug
    * while unset, so it's on in previews and off in production until Mat says.
    * Read at build time by tailwind.config.ts too, so flipping it needs a
