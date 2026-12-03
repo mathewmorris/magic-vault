@@ -14,10 +14,11 @@ import { isFeatureEnabled } from "./src/utils/featureFlags";
  */
 const themesOn = isFeatureEnabled("themes");
 
-// The preset is a CommonJS file inside an ESM package. Tailwind's config
-// loader (jiti) hands it back as an empty object, so Tailwind quietly ignored
-// it: the looks fell back to stock gray, pink and purple, and light mode kept
-// dark backgrounds. Node's own require loads it properly.
+// The preset is a CommonJS file inside an ESM package. Imported through
+// Tailwind's config loader, the Vercel build ended up without its colors: the
+// looks fell back to stock gray, pink and purple, and light mode kept dark
+// backgrounds. Loading it with Node's own require fixed that. The brightness
+// checks in e2e/look-check.spec.ts and tailwindPreset.test.ts guard it.
 const nodeRequire = createRequire(path.join(process.cwd(), "tailwind.config.ts"));
 const legacyPreset = nodeRequire("@mathewmorris/late-shift/tailwind-preset-legacy") as Config;
 
