@@ -5,6 +5,7 @@ FROM node:${NODE_VERSION}-alpine
 WORKDIR /app
 
 COPY package.json package-lock.json* ./
+COPY vendor ./vendor
 COPY prisma ./prisma
 
 RUN npm ci
