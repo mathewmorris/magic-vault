@@ -8,7 +8,7 @@ import path from "node:path";
 
 type Colors = Record<string, Record<string, unknown>>;
 
-/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
+/* eslint-disable @typescript-eslint/no-var-requires, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
 function loadLikeTheBuild(): { raw: Record<string, unknown>; colors: Colors } {
   const jiti = require("jiti")(__filename, { interopDefault: true });
   const loaded = jiti(path.join(process.cwd(), "tailwind.config.ts"));
@@ -17,7 +17,7 @@ function loadLikeTheBuild(): { raw: Record<string, unknown>; colors: Colors } {
   const resolved = (resolveConfig.default ?? resolveConfig)(raw);
   return { raw, colors: resolved.theme.colors as Colors };
 }
-/* eslint-enable @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
+/* eslint-enable @typescript-eslint/no-var-requires, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
 
 describe("Tailwind config with the looks on", () => {
   const saved = process.env.NEXT_PUBLIC_FEATURE_THEMES;
