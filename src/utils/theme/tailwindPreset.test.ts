@@ -1,40 +1,44 @@
 /**
  * The Late Shift legacy preset has to reach Tailwind, or the looks quietly
  * fall back to stock gray, pink and purple and light mode keeps dark
- * backgrounds. Load tailwind.config.ts the way the build does (jiti, the
- * loader Tailwind uses for a .ts config) and check what it resolves to.
+ * backgrounds. Load tailwind.config.ts the way the build does (plain Node,
+ * with jiti, the loader Tailwind uses for a .ts config) in a child process
+ * with the looks flag on, and check what it resolves to.
  */
-import path from "node:path";
+import { execFileSync } from "node:child_process";
 
-type Colors = Record<string, Record<string, unknown>>;
+const SCRIPT = `
+const path = require("node:path");
+const jiti = require("jiti")(path.join(process.cwd(), "tailwind.config.ts"), { interopDefault: true });
+const loaded = jiti(path.join(process.cwd(), "tailwind.config.ts"));
+const config = loaded.default ?? loaded;
+const resolveConfig = require("tailwindcss/resolveConfig");
+const colors = (resolveConfig.default ?? resolveConfig)(config).theme.colors;
+process.stdout.write(JSON.stringify({
+  presetKeys: (config.presets ?? []).map((preset) => Object.keys(preset ?? {})),
+  gray900: String(colors.gray["900"]),
+  pink500: String(colors.pink["500"]),
+  purple500: String(colors.purple["500"]),
+}));
+`;
 
-/* eslint-disable @typescript-eslint/no-var-requires, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
-function loadLikeTheBuild(): { raw: Record<string, unknown>; colors: Colors } {
-  const jiti = require("jiti")(__filename, { interopDefault: true });
-  const loaded = jiti(path.join(process.cwd(), "tailwind.config.ts"));
-  const raw = (loaded.default ?? loaded) as Record<string, unknown>;
-  const resolveConfig = require("tailwindcss/resolveConfig");
-  const resolved = (resolveConfig.default ?? resolveConfig)(raw);
-  return { raw, colors: resolved.theme.colors as Colors };
+function resolveWithLooksOn(): Record<string, unknown> {
+  const out = execFileSync(process.execPath, ["-e", SCRIPT], {
+    cwd: process.cwd(),
+    env: { ...process.env, NEXT_PUBLIC_FEATURE_THEMES: "on" },
+    encoding: "utf8",
+  });
+  return JSON.parse(out) as Record<string, unknown>;
 }
-/* eslint-enable @typescript-eslint/no-var-requires, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
 
 describe("Tailwind config with the looks on", () => {
-  const saved = process.env.NEXT_PUBLIC_FEATURE_THEMES;
-  beforeAll(() => {
-    process.env.NEXT_PUBLIC_FEATURE_THEMES = "on";
-  });
-  afterAll(() => {
-    if (saved === undefined) delete process.env.NEXT_PUBLIC_FEATURE_THEMES;
-    else process.env.NEXT_PUBLIC_FEATURE_THEMES = saved;
-  });
-
   it("points gray, pink and purple at the active look", () => {
-    const { raw, colors } = loadLikeTheBuild();
-    const presets = (raw.presets ?? []) as Record<string, unknown>[];
-    expect(presets.map((preset) => Object.keys(preset ?? {}))).toEqual([["theme"]]);
-    expect(String(colors.gray?.["900"])).toContain("--ls-legacy-gray-900-rgb");
-    expect(String(colors.pink?.["500"])).toContain("--ls-legacy-pink-500-rgb");
-    expect(String(colors.purple?.["500"])).toContain("--ls-legacy-purple-500-rgb");
+    const got = resolveWithLooksOn();
+    expect(got).toEqual({
+      presetKeys: [["theme"]],
+      gray900: expect.stringContaining("--ls-legacy-gray-900-rgb") as unknown,
+      pink500: expect.stringContaining("--ls-legacy-pink-500-rgb") as unknown,
+      purple500: expect.stringContaining("--ls-legacy-purple-500-rgb") as unknown,
+    });
   });
 });
