@@ -1,4 +1,6 @@
-import lateShiftLegacy from "@mathewmorris/late-shift/tailwind-preset-legacy";
+import { createRequire } from "node:module";
+import path from "node:path";
+
 import { type Config } from "tailwindcss";
 
 import { isFeatureEnabled } from "./src/utils/featureFlags";
@@ -12,12 +14,12 @@ import { isFeatureEnabled } from "./src/utils/featureFlags";
  */
 const themesOn = isFeatureEnabled("themes");
 
-// The preset is a CommonJS file. Depending on how the config is loaded, the
-// default import is either the preset or a wrapper holding it under
-// `default`. Unwrap it, or Tailwind quietly ignores the preset and the looks
-// fall back to stock gray, pink and purple (which also breaks light mode).
-const legacyPreset: Config =
-  (lateShiftLegacy as Config & { default?: Config }).default ?? lateShiftLegacy;
+// The preset is a CommonJS file inside an ESM package. Tailwind's config
+// loader (jiti) hands it back as an empty object, so Tailwind quietly ignored
+// it: the looks fell back to stock gray, pink and purple, and light mode kept
+// dark backgrounds. Node's own require loads it properly.
+const nodeRequire = createRequire(path.join(process.cwd(), "tailwind.config.ts"));
+const legacyPreset = nodeRequire("@mathewmorris/late-shift/tailwind-preset-legacy") as Config;
 
 const classicColors = {
   pink: {

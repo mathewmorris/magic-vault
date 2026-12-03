@@ -32,12 +32,7 @@ describe("Tailwind config with the looks on", () => {
   it("points gray, pink and purple at the active look", () => {
     const { raw, colors } = loadLikeTheBuild();
     const presets = (raw.presets ?? []) as Record<string, unknown>[];
-    const shape = {
-      configKeys: Object.keys(raw),
-      presetKeys: presets.map((preset) => Object.keys(preset ?? {})),
-      gray900: colors.gray?.["900"],
-    };
-    expect(shape.presetKeys).toEqual([["theme"]]);
+    expect(presets.map((preset) => Object.keys(preset ?? {}))).toEqual([["theme"]]);
     expect(String(colors.gray?.["900"])).toContain("--ls-legacy-gray-900-rgb");
     expect(String(colors.pink?.["500"])).toContain("--ls-legacy-pink-500-rgb");
     expect(String(colors.purple?.["500"])).toContain("--ls-legacy-purple-500-rgb");
