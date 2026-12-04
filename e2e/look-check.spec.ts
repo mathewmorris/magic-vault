@@ -9,6 +9,18 @@ import {
   type ThemeId,
 } from "../src/utils/theme/themes";
 
+/**
+ * Dana's first seeded deck. Other specs (deck-card-views) make throwaway
+ * "E2E ..." decks as Dana on the same preview database, sometimes at the
+ * same moment, so those are skipped.
+ */
+function seededDeck(page: Page) {
+  return page
+    .locator('a[href^="/deck/"]:not([href^="/deck/create"])')
+    .filter({ hasNotText: /\bE2E\b/ })
+    .first();
+}
+
 // Look check: drives a deployed preview (E2E_BASE_URL) as each preview test
 // user and walks the main pages, so a new look is checked on the real build
 // before anyone is pointed at it. Every page must load with no errors, no
@@ -231,7 +243,7 @@ for (const { id: look, name } of THEMES) {
 
       await visit(page, problems, "/decks");
       await shot(page, "decks");
-      await page.locator('a[href^="/deck/"]:not([href^="/deck/create"])').first().click();
+      await seededDeck(page).click();
       await page.waitForURL(/\/deck\//);
       await expectLooksRight(page, problems, "deck page");
       await shot(page, "deck");
@@ -298,7 +310,7 @@ for (const { id: look, name } of THEMES) {
         trackOptionsProbes(page);
         await signIn(page, "Dana");
         await visit(page, problems, "/decks");
-        await page.locator('a[href^="/deck/"]:not([href^="/deck/create"])').first().click();
+        await seededDeck(page).click();
         await page.waitForURL(/\/deck\//);
         await expectLooksRight(page, problems, "deck page");
         await expectNoSideScroll(page, "deck page");
@@ -350,7 +362,7 @@ for (const { id: look, name } of THEMES) {
       trackOptionsProbes(page);
       await signIn(page, "Dana");
       await visit(page, problems, "/decks");
-      await page.locator('a[href^="/deck/"]:not([href^="/deck/create"])').first().click();
+      await seededDeck(page).click();
       await page.waitForURL(/\/deck\//);
       await expectLooksRight(page, problems, "deck page");
       await shot(page, "deck");
