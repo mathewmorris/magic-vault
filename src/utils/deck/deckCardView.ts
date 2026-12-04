@@ -3,7 +3,7 @@
  * Card row deck.getById returns: art crop, front face cost and type, a price,
  * plus the search, sort and grouping the card list uses.
  */
-import { smallImageUrl } from "~/utils/cardImage";
+import { smallImageUrl, type CardImageSource } from "~/utils/cardImage";
 import { cardFinishes, defaultFinish, priceFor } from "~/utils/price";
 import { CARD_TYPE_GROUPS, cardTypeGroup, type CardTypeGroup } from "./cardType";
 import { type DeckBoard } from "./checkDeck";
@@ -28,7 +28,7 @@ export type DeckViewSource = {
 };
 
 type Face = {
-  image_uris?: { art_crop?: unknown } | null;
+  image_uris?: { art_crop?: unknown; normal?: unknown } | null;
   mana_cost?: unknown;
   type_line?: unknown;
   oracle_text?: unknown;
@@ -45,6 +45,20 @@ function faces(card: Pick<DeckViewSource, "card_faces">): Face[] {
 export function deckArtCrop(card: Pick<DeckViewSource, "image_uris" | "card_faces">): string | null {
   const images = card.image_uris as { art_crop?: unknown } | null;
   return text(images?.art_crop) ?? text(faces(card)[0]?.image_uris?.art_crop);
+}
+
+/**
+ * The whole card, front then back: one normal-size image (488 x 680) per face
+ * for double-faced cards, which Scryfall only gives per face, else the one
+ * image. Split, adventure and flip cards have one image for the whole card.
+ */
+export function deckCardImages(card: CardImageSource): string[] {
+  const images = card.image_uris as { normal?: unknown } | null;
+  const whole = text(images?.normal);
+  if (whole) return [whole];
+  return faces(card)
+    .map((face) => text(face.image_uris?.normal))
+    .filter((url): url is string => url !== null);
 }
 
 const COLOR_ORDER = ["W", "U", "B", "R", "G"] as const;
@@ -77,6 +91,8 @@ export type DeckCardView = {
   name: string;
   art: string | null;
   image: string | null;
+  /** Normal-size images of the whole card, front first; two for double-faced cards, empty when there are none. */
+  cardImages: string[];
   manaCost: string | null;
   manaValue: number;
   typeLine: string | null;
@@ -100,6 +116,7 @@ export function deckCardView(card: DeckViewSource): DeckCardView {
     name: card.name,
     art: deckArtCrop(card),
     image: smallImageUrl(card),
+    cardImages: deckCardImages(card),
     manaCost: text(card.mana_cost) ?? text(front?.mana_cost),
     manaValue: card.cmc ?? 0,
     typeLine,

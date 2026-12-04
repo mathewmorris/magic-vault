@@ -40,6 +40,8 @@ const NAMES = [
   "Force of Will",
   "Ragavan, Nimble Pilferer",
   "The One Ring",
+  // A double-faced card, for the deck page's flip (e2e/deck-card-views.spec.ts).
+  "Delver of Secrets",
 ];
 
 async function scryfall(url, tries = 5) {
