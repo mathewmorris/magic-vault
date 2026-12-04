@@ -168,8 +168,16 @@ test.describe("phone", () => {
       await expect(page.getByRole("img", { name: "Lightning Bolt", exact: true })).toBeVisible();
       await page.getByRole("heading", { name: /^Main deck/ }).scrollIntoViewIfNeeded();
       await expectAllLoaded(page, problems);
-      const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      expect(wide, "sideways scroll on the Cards view").toBeLessThanOrEqual(1);
+      const wide = await page.evaluate(() => {
+        const width = document.documentElement.clientWidth;
+        // What sticks out, so a failure says where to look.
+        const over = [...document.querySelectorAll("body *")]
+          .filter((el) => el.getBoundingClientRect().right > width + 1)
+          .slice(0, 5)
+          .map((el) => `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 60)} ${Math.round(el.getBoundingClientRect().right)}`);
+        return { by: document.documentElement.scrollWidth - width, over };
+      });
+      expect(wide.by, `sideways scroll on the Cards view: ${wide.over.join(" | ")}`).toBeLessThanOrEqual(1);
       await shot(page, `${look}-phone-deck-cards`);
 
       await page.getByRole("group", { name: "View" }).getByRole("button", { name: "List", exact: true }).click();

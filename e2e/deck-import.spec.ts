@@ -77,7 +77,9 @@ async function importRound(page: Page, label: string, problems: string[]) {
     await expect(page.getByRole("heading", { name: "Check the import" })).toBeHidden();
 
     for (const name of ["Ragavan, Nimble Pilferer", "Sol Ring", "Arcane Signet", "Command Tower", "Lightning Bolt", "Shock"]) {
-      await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
+      // The Cards view shows the card itself, named by its picture; the Art and List views name it in text.
+      const card = page.getByRole("img", { name, exact: true }).or(page.getByText(name, { exact: true }));
+      await expect(card.first()).toBeVisible();
     }
     await page.waitForLoadState("networkidle");
     expect(await brokenImagesInView(page)).toEqual([]);

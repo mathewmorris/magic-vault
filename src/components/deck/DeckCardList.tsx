@@ -140,7 +140,7 @@ function Controls({ row, label, moveTargets, format, handlers }: Omit<RowProps, 
       {moveTargets.length > 0 && (
         <select
           aria-label={`Move ${label}`}
-          className={`${selectInput} py-1 text-xs`}
+          className={`${selectInput} min-w-0 max-w-full py-1 text-xs`}
           value=""
           disabled={disabled}
           onChange={(e) => {
@@ -174,7 +174,8 @@ function CardImageTile({ row, label, owned, editable, moveTargets, format, handl
   const src = images[face] ?? images[0] ?? null;
   const side = face === 0 ? "front" : "back";
   return (
-    <li className="flex flex-col gap-2">
+    // min-w-0 so a long "Move to" pick can't widen the grid column past a phone screen.
+    <li className="flex min-w-0 flex-col gap-2">
       <Link
         href={`/card/${view.id}`}
         className="group relative block aspect-[488/680] overflow-hidden rounded-[4.75%/3.5%] bg-gradient-to-br from-purple-100 to-pink-100 shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg dark:from-purple-950 dark:to-gray-900"
