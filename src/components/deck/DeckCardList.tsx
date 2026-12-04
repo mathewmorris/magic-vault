@@ -23,13 +23,16 @@ import {
   type DeckSort,
 } from "~/utils/deck/deckCardView";
 import { type OwnershipEntry } from "~/utils/deck/ownership";
+import { isFeatureEnabled } from "~/utils/featureFlags";
 import { formatUsd } from "~/utils/price";
 import { useStoredState } from "~/utils/useStoredState";
+import CardPeek from "./CardPeek";
 
 export type DeckCardEntry = RouterOutputs["deck"]["getById"]["cards"][number];
 
-export type DeckView = "art" | "list";
-const isDeckView = (value: unknown): value is DeckView => value === "art" || value === "list";
+export type DeckView = "cards" | "art" | "list";
+const DECK_VIEW_LABELS: Record<DeckView, string> = { cards: "Cards", art: "Art", list: "List" };
+const isDeckView = (value: unknown): value is DeckView => value === "cards" || value === "art" || value === "list";
 const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
 
 const BOARD_ORDER: DeckBoard[] = ["commander", "main", "side"];
@@ -62,6 +65,8 @@ type RowProps = {
   moveTargets: DeckBoard[];
   format: string;
   handlers: Handlers;
+  /** Whole card images: the Cards view and the List view's pop-out. */
+  cardImages: boolean;
 };
 
 function total(rows: Row[]) {
@@ -104,7 +109,7 @@ function Price({ row, label }: { row: Row; label: string }) {
   );
 }
 
-function Controls({ row, label, moveTargets, format, handlers }: Omit<RowProps, "owned" | "editable">) {
+function Controls({ row, label, moveTargets, format, handlers }: Omit<RowProps, "owned" | "editable" | "cardImages">) {
   const { view, count, board } = row;
   const { disabled, onDecrement, onIncrement, onMove } = handlers;
   return (
@@ -154,6 +159,66 @@ function Controls({ row, label, moveTargets, format, handlers }: Omit<RowProps, 
         </select>
       )}
     </div>
+  );
+}
+
+/**
+ * The whole card, so you can read it without opening it, with the count,
+ * price and controls in a band under it. Double-faced cards flip.
+ */
+function CardImageTile({ row, label, owned, editable, moveTargets, format, handlers }: RowProps) {
+  const { view, count } = row;
+  const [face, setFace] = useState(0);
+  const images = view.cardImages;
+  const twoFaced = images.length > 1;
+  const src = images[face] ?? images[0] ?? null;
+  const side = face === 0 ? "front" : "back";
+  return (
+    <li className="flex flex-col gap-2">
+      <Link
+        href={`/card/${view.id}`}
+        className="group relative block aspect-[488/680] overflow-hidden rounded-[4.75%/3.5%] bg-gradient-to-br from-purple-100 to-pink-100 shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg dark:from-purple-950 dark:to-gray-900"
+      >
+        {src ? (
+          <Image
+            src={src}
+            alt={twoFaced ? `${view.name} (${side})` : view.name}
+            fill
+            sizes="(min-width: 1536px) 16vw, (min-width: 1024px) 22vw, (min-width: 640px) 30vw, 48vw"
+            className="object-cover"
+            // Straight from Scryfall's CDN, like the art tiles.
+            unoptimized
+          />
+        ) : (
+          <span className="flex h-full items-center justify-center p-3 text-center font-semibold">{view.name}</span>
+        )}
+      </Link>
+      <div className="flex flex-col gap-1.5 px-0.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {!editable && (
+            <span className="text-sm font-semibold tabular-nums" aria-label={`${label} count`}>
+              x{count}
+            </span>
+          )}
+          <OwnedBadge entry={owned} count={count} />
+          <span className="ml-auto flex items-center gap-2">
+            {twoFaced && (
+              <button
+                type="button"
+                className="rounded-full border border-gray-300 px-2 py-0.5 text-xs font-semibold hover:text-pink-600 dark:border-gray-700 dark:hover:text-pink-300"
+                aria-label={`Show the ${face === 0 ? "back" : "front"} of ${label}`}
+                aria-pressed={face === 1}
+                onClick={() => setFace(face === 0 ? 1 : 0)}
+              >
+                Flip
+              </button>
+            )}
+            <Price row={row} label={label} />
+          </span>
+        </div>
+        {editable && <Controls row={row} label={label} moveTargets={moveTargets} format={format} handlers={handlers} />}
+      </div>
+    </li>
   );
 }
 
@@ -223,7 +288,7 @@ function ArtTile({ row, label, owned, editable, moveTargets, format, handlers }:
 }
 
 /** One dense line per card: count, name, cost, type, price, owned. */
-function ListRow({ row, label, owned, editable, moveTargets, format, handlers }: RowProps) {
+function ListRow({ row, label, owned, editable, moveTargets, format, handlers, cardImages }: RowProps) {
   const { view, count } = row;
   return (
     <li className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center sm:gap-3">
@@ -233,12 +298,14 @@ function ListRow({ row, label, owned, editable, moveTargets, format, handlers }:
             {count}
           </span>
         )}
-        <Link
+        <CardPeek
           href={`/card/${view.id}`}
+          name={view.name}
+          images={cardImages ? view.cardImages : []}
           className="min-w-0 truncate font-semibold hover:text-pink-600 dark:hover:text-pink-300"
         >
           {view.name}
-        </Link>
+        </CardPeek>
         {view.manaCost && (
           <span className="shrink-0 text-sm">
             <ManaSymbols cost={view.manaCost} size="sm" />
@@ -267,18 +334,21 @@ type CardRowsProps = {
   boards: DeckBoard[];
   ownership: Map<string, OwnershipEntry>;
   handlers: Handlers;
+  cardImages: boolean;
 };
 
-function CardRows({ rows, view, format, editable, boards, ownership, handlers }: CardRowsProps) {
-  const Item = view === "art" ? ArtTile : ListRow;
+const ITEMS = { cards: CardImageTile, art: ArtTile, list: ListRow } as const;
+
+const LAYOUTS: Record<DeckView, string> = {
+  cards: "grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6",
+  art: "grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-4",
+  list: "flex flex-col divide-y divide-gray-200 dark:divide-gray-800",
+};
+
+function CardRows({ rows, view, format, editable, boards, ownership, handlers, cardImages }: CardRowsProps) {
+  const Item = ITEMS[view];
   return (
-    <ul
-      className={
-        view === "art"
-          ? "grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-4"
-          : "flex flex-col divide-y divide-gray-200 dark:divide-gray-800"
-      }
-    >
+    <ul className={LAYOUTS[view]}>
       {rows.map((row) => (
         <Item
           key={`${row.board}:${row.view.id}`}
@@ -289,17 +359,30 @@ function CardRows({ rows, view, format, editable, boards, ownership, handlers }:
           moveTargets={boards.filter((board) => board !== row.board)}
           format={format}
           handlers={handlers}
+          cardImages={cardImages}
         />
       ))}
     </ul>
   );
 }
 
-/** The deck's cards by board and type, as art tiles or a dense list, with search and sort. */
+/**
+ * The deck's cards by board and type, as whole cards, art tiles or a dense
+ * list, with search and sort.
+ */
 export default function DeckCardList({ cards, format, ownership, editable = true, ...handlers }: DeckCardListProps) {
   const [query, setQuery] = useState("");
-  // Remembered in this browser, for every deck.
-  const [view, setView] = useStoredState<DeckView>("deck:view", "art", isDeckView);
+  // Whole cards (Cards view, list pop-out) are behind a flag until Mat turns them on in production.
+  const cardImages = isFeatureEnabled("deckCardImages");
+  const views: DeckView[] = cardImages ? ["cards", "art", "list"] : ["art", "list"];
+  // Remembered in this browser, for every deck. With whole cards on, everyone
+  // starts on Cards once (new key), then their own pick sticks.
+  const [storedView, setView] = useStoredState<DeckView>(
+    cardImages ? "deck:view:cards" : "deck:view",
+    cardImages ? "cards" : "art",
+    isDeckView,
+  );
+  const view: DeckView = views.includes(storedView) ? storedView : cardImages ? "cards" : "art";
   const [sort, setSort] = useStoredState<DeckSort>("deck:sort", "name", isDeckSort);
   const [grouped, setGrouped] = useStoredState<boolean>("deck:group", true, isBoolean);
 
@@ -316,7 +399,7 @@ export default function DeckCardList({ cards, format, ownership, editable = true
     rows.map((row) => row.board),
   );
   const filtered = query.trim() !== "";
-  const common = { view, format, editable, boards, ownership, handlers };
+  const common = { view, format, editable, boards, ownership, handlers, cardImages };
 
   return (
     <div className="flex flex-col gap-6">
@@ -354,7 +437,7 @@ export default function DeckCardList({ cards, format, ownership, editable = true
             role="group"
             aria-label="View"
           >
-            {(["art", "list"] as const).map((option) => (
+            {views.map((option) => (
               <button
                 key={option}
                 type="button"
@@ -366,7 +449,7 @@ export default function DeckCardList({ cards, format, ownership, editable = true
                     : "text-gray-700 hover:text-pink-600 dark:text-gray-300 dark:hover:text-pink-300"
                 }`}
               >
-                {option === "art" ? "Art" : "List"}
+                {DECK_VIEW_LABELS[option]}
               </button>
             ))}
           </div>

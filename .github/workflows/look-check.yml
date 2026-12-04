@@ -35,7 +35,7 @@ jobs:
       - name: Walk the preview
         run: |
           mkdir -p e2e-shots
-          npx playwright test e2e/look-check.spec.ts --workers=2
+          npx playwright test e2e/look-check.spec.ts e2e/deck-card-views.spec.ts --workers=2
 
       - uses: actions/upload-artifact@v4
         if: always()
