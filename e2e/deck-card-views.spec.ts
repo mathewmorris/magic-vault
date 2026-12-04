@@ -73,7 +73,9 @@ function watch(page: Page) {
 async function expectAllLoaded(page: Page, seen: ReturnType<typeof watch>) {
   await page.waitForLoadState("networkidle");
   expect(await brokenImagesInView(page)).toEqual([]);
-  const real = seen.problems.filter((problem) => ![...seen.probes].some((url) => problem.endsWith(` ${url}`)));
+  const real = seen.problems.filter(
+    (problem) => ![...seen.probes].some((url) => problem.endsWith(` ${url}`) || problem.endsWith(`(${url})`)),
+  );
   expect(real).toEqual([]);
 }
 
