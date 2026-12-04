@@ -1,98 +1,127 @@
 # Magic Vault
 
-A web app for tracking your Magic: The Gathering collection.
+A free web app for tracking your Magic: The Gathering collection and decks.
 
-## Prerequisites
+Live at [magic-vault.mathewmorris.com](https://magic-vault.mathewmorris.com). Want to help? Start with [CONTRIBUTING.md](./CONTRIBUTING.md).
 
-See [PREREQUISITES.md](./PREREQUISITES.md) for assumed tools and experience.
+## What's in it
+
+- **Card search and card pages**: every printing, prices and price history, rulings, buy links and share buttons.
+- **Collections**: import and export, counts and finishes, value over time, and a bin for deleted ones.
+- **Decks**: build, import and export, with deck stats.
+- **Card scanner** (`/scan`): point your camera at a card and it finds the printing. A small image model runs in the browser and the server matches it against a picture index. See [docs/card-recognition.md](docs/card-recognition.md).
+- **Judge Call**: a report button for signed-in users. It sends a bug report with a screenshot, and can file it as a GitHub issue.
+- **Late Shift looks**: three looks (Open Late, Phosphor, Lamplight), each in dark and light, with a switcher in the nav.
+- **Achievements** for using the app.
 
 ## Stack
 
-- [Next.js](https://nextjs.org) (App Router)
-- [tRPC](https://trpc.io)
-- [Prisma](https://prisma.io) + PostgreSQL
-- [NextAuth](https://next-auth.js.org) — Google, Discord, GitHub, magic link
-- [Tailwind CSS](https://tailwindcss.com)
-- [Docker](https://docker.com) for local development
+| Part | What |
+|---|---|
+| App | [Next.js 15](https://nextjs.org) (App Router), React 18, TypeScript |
+| API | [tRPC 10](https://trpc.io) with Zod |
+| Database | Postgres 16 with [pgvector](https://github.com/pgvector/pgvector), through [Prisma 5](https://prisma.io) |
+| Sign-in | [NextAuth 4](https://next-auth.js.org): Google, Discord, GitHub and an email magic link |
+| Styling | [Tailwind CSS 3](https://tailwindcss.com) plus the Late Shift theme package (in `vendor/`) |
+| Tests | Jest (unit and integration), Playwright (end to end) |
+| Card data sync | Python, in `scryfall-data-broker/` |
+| Hosting | Vercel (app), Neon (Postgres), GitHub Actions (CI and nightly jobs) |
 
-## Getting Started
+## Quick start
+
+You need Node 24 (see `.node-version`) and Docker. [CONTRIBUTING.md](./CONTRIBUTING.md#local-setup) has the full walkthrough, a no-Docker route, and how to get cards into your database.
 
 ```bash
-npm run vercel:link      # link to the Vercel project
-npm run vercel:env       # pull environment variables
+git clone https://github.com/mathewmorris/magic-vault
+cd magic-vault
 npm install
-npm run dev:docker       # start Next.js + Postgres + Mailcatcher
+cp .env.example .env.local
+
+# Postgres (with pgvector) and Mailcatcher
+docker compose up -d db mailcatcher
+
+# Prisma doesn't read .env.local, so pass the database in
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/magicvault npx prisma migrate deploy
+
+# Run the app on your machine
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/magicvault \
+EMAIL_SERVER=smtp://localhost:1025 \
+npm run dev
 ```
 
-App runs at `http://localhost:3000`. Mailcatcher (magic link emails) at `http://localhost:1080`.
-
-## Environment Variables
-
-Pulled from Vercel with `npm run vercel:env`. See [.env.example](./.env.example) for the full list and `src/env.js` for validation.
-
-| Variable | Required | Description |
-|---|---|---|
-| `NEXT_PUBLIC_DONATION_URL` | No | Donation page (must be `https://`). Shows a "Support Magic Vault" link in the footer and on /about. Hidden when unset. |
-| `AFFILIATE_LINKS` | No | `on` or `off` (default `off`). Turns affiliate tracking on buy links on or off. While off, buy links use Scryfall's own store links and no disclosure shows. Redeploy after changing it. |
-| `TCGPLAYER_AFFILIATE_URL` | No | TCGplayer tracking link from Impact (must be `https://`), like `https://partner.tcgplayer.com/c/<account>/<ad>/21018`. The product page goes on the end as `?u=`. Used only while `AFFILIATE_LINKS=on`. |
-| `CARDKINGDOM_PARTNER_ID` | No | Card Kingdom partner ID, sent as `?partner=`. Used only while `AFFILIATE_LINKS=on`. |
-| `NEXT_PUBLIC_FEATURE_AI_SCAN` | No | `on` or `off` (default `off`). Turns the AI scanner on /scan on or off. While off, /scan uses title OCR and the scan API answers 404. Read at build time, so redeploy after changing it. Setup: [docs/card-recognition.md](docs/card-recognition.md). |
-| `NEXT_PUBLIC_FEATURE_PLAIN_SLEEVES` | No | `on` or `off`. Unset, it follows `NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG` (on in previews, off in production). The scanner finds the card inside clear and black sleeves too, not only coloured ones. Read at build time. |
-| `NEXT_PUBLIC_FEATURE_THEMES` | No | `on` or `off`. Unset, it is on everywhere. The three Late Shift looks (Open Late, Phosphor, Lamplight), each in dark and light, with a switcher in the nav; off keeps the classic look. Read at build time, by Tailwind too. |
-| `NEXT_PUBLIC_FEATURE_DECK_RUN_V2` | No | `on` or `off`. Unset, it follows `NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG` (on in previews, off in production). Deck run v2 on /scan: good guesses go in marked, the run builds a deck, and the end screen has the full numbers. Off, a deck run works as before. Read at build time. |
-| `NEXT_PUBLIC_FEATURE_SCAN_REVIEW` | No | `on` or `off`. Unset, it follows `NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG` (on in previews, off in production). Scanned cards wait in a review list on /scan (kept in the browser) and only go into the collection, and a deck run's deck, on "Add all". Read at build time. |
-| `NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG` | No | `on` or `off` (default `off`). Shows the AI scanner's debug view: raw corners, detector and score over the camera, and what was matched after each capture. Read at build time. |
+Open http://localhost:3000 and sign in with your email. The sign-in link lands in Mailcatcher at http://localhost:1080.
 
 ## Scripts
 
-| Command | Description |
+| Command | What it does |
 |---|---|
-| `npm run dev:docker` | Start full dev environment |
-| `npm run dev:logs` | Tail docker compose logs |
-| `npm run rebuild-frontend` | Rebuild Next.js container only |
-| `npm test` | Run unit tests |
-| `npm run test:debug` | Run tests in watch mode |
-| `npm run test:integration` | Run integration tests against a real Postgres database |
-| `npm run test:e2e` | Run Playwright e2e tests |
-| `npm run db:migrate` | Run Prisma migrations |
-| `npm run db:push` | Push schema changes without migrations |
-| `npm run studio` | Open Prisma Studio |
+| `npm run dev` | Next.js dev server on port 3000 |
+| `npm run dev:docker` | Whole stack in Docker: app, Postgres, Mailcatcher |
+| `npm run dev:logs` | Tail the Docker logs |
+| `npm run rebuild-frontend` | Rebuild just the app container |
+| `npm run build` / `npm start` | Production build, then serve it |
+| `npm run lint` | ESLint over `src/` |
+| `npm test` | Unit tests (no database needed) |
+| `npm run test:debug` | Unit tests in watch mode |
+| `npm run test:integration` | Integration tests against a local Postgres |
+| `npm run test:e2e` | Playwright tests against a running app |
+| `npm run db:migrate` | Make and apply a migration after a schema change |
+| `npm run db:push` | Push the schema without a migration (scratch databases only) |
+| `npm run db:seed` | Load every card from Scryfall's bulk file (big and slow) |
+| `npm run studio` | Prisma Studio |
+| `npm run embed:cards` | Build card picture embeddings for the scanner |
+| `npm run scan:fit` / `npm run embed:calibrate` | Scanner tuning (see `docs/scanner-scoring.md`) |
 
-## Testing
+The `db:*` scripts and `studio` run Prisma's CLI, which reads `DATABASE_URL` from your shell or a `.env` file, never `.env.local`. Put it in front of the command like the quick start does.
 
-There are two kinds of Jest tests, and they run separately:
+## Project layout
 
-- **Unit tests** (`*.test.ts`, `npm test`) mock Prisma with `jest-mock-extended` (see `singleton.ts`), so they need no database.
-- **Integration tests** (`*.integration.test.ts`, `npm run test:integration`) call the real tRPC procedures with the real Prisma client against Postgres. Setup runs `prisma migrate deploy` once and truncates every table before each test.
-
-**Which one to write?** If the thing you care about is decided by the database, write an integration test. That covers anything in a Prisma `where`, `select` or relation (scoping to the current user, filtering out soft-deleted rows, date cutoffs), plus constraints and cascades. A mocked Prisma just returns whatever the test tells it to, so a unit test there only proves you passed the arguments you expected, not that the right rows come back. Write a unit test for logic that lives in our own code (input validation, branching, error mapping, pure helpers like `src/utils/scan`), or when you want to check that a failure path never reaches the database. A good rule of thumb for tRPC routers: one integration test per behavior a user would notice, and unit tests for the edge cases that are awkward to set up with real data.
-
-To run integration tests locally, point `DATABASE_URL` at a throwaway local database. The suite refuses to run unless the host is `localhost` and the database name contains `test`, since it wipes the tables:
-
-```bash
-createdb magicvault_test   # or use the docker compose db on localhost:5432
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/magicvault_test npm run test:integration
+```
+src/
+  app/                 Pages and API routes (App Router)
+    api/trpc/          tRPC endpoint
+    api/auth/          NextAuth
+    api/panel/         tRPC API explorer (local dev only)
+  components/          React components, tests next to them
+  server/
+    api/routers/       tRPC routers: card, collection, deck, scan, achievement, judgeCall
+    api/util/          Ownership checks for collections and decks
+    auth.ts            NextAuth setup
+    scryfall/          Scryfall client and bulk file reader
+    recognition/       Scanner matching on the server
+    previewLogin/      Test-user sign-in for previews
+    judgeCall/         Report button backend
+  utils/               Shared helpers (feature flags, themes, scanner, search)
+  env.js               Env var validation
+prisma/                Schema, migrations, seed
+e2e/                   Playwright specs and their seed scripts
+scripts/               Scanner index and tuning scripts
+scryfall-data-broker/  Python card sync (has its own README)
+docs/                  Deeper docs
+.github/workflows/     CI and scheduled jobs
 ```
 
-CI runs them on every pull request against a `postgres:16` service container.
+## Docs
 
-## Contributing
-
-Want to follow along or pitch in? Start with [CONTRIBUTING.md](./CONTRIBUTING.md). What's planned and in progress lives on the [project board](https://github.com/users/mathewmorris/projects/2), and ideas and questions go in [Discussions](https://github.com/mathewmorris/magic-vault/discussions).
+- [CONTRIBUTING.md](./CONTRIBUTING.md): setup, testing, and how PRs work
+- [docs/environment.md](docs/environment.md): every env var and feature flag
+- [docs/card-recognition.md](docs/card-recognition.md): how the scanner and its picture index work
+- [docs/scanner-scoring.md](docs/scanner-scoring.md): how the scanner decides it's sure
+- [docs/homelab.md](docs/homelab.md): self-hosting with Docker Compose
+- [scryfall-data-broker/README.md](scryfall-data-broker/README.md): the card data sync
+- [CLAUDE.md](./CLAUDE.md): notes for AI coding assistants
 
 ## Deployment
 
-| Event | Result |
+| When | What happens |
 |---|---|
-| Push to any branch | Vercel preview deployment |
-| Merge to `main` | Vercel production deployment + migrations run via GitHub Action |
+| Push a branch | Vercel builds a preview. Previews use a Neon branch called `preview`, a copy of production, and have test-user sign-in. |
+| Preview is ready | The Look check workflow walks it in Chromium as each test user and saves screenshots. |
+| Merge to `main` | Vercel deploys production, and the Migrate database workflow runs `prisma migrate deploy`. |
+| Every night | The Scryfall card sync updates cards, rulings and prices. |
 
-### Signing in on previews
+## Card data and the Fan Content Policy
 
-Previews have no OAuth or email credentials, so real sign-in is off there. Instead, **Sign in** on a preview opens `/preview-login`, where you pick one of four test users (new, collector, deckbuilder, vintage) and land on their dashboard. Each test user and their collections and decks are created the first time they're picked, on whatever database the preview uses (the Neon `preview` branch).
+Card data and images come from [Scryfall](https://scryfall.com).
 
-The page and its API (`/api/preview-login`) only exist when `VERCEL_ENV` is `preview` **and** `PREVIEW_LOGIN` is `on` (set only on Vercel's Preview environment and in the e2e workflows), and never on a production host (`PRODUCTION_HOSTS` in `src/server/previewLogin/enabled.ts`). Production, local dev, local production builds and the homelab all get a 404, even with a `.env` copied from a preview. Only the four fixed test accounts in `src/server/previewLogin/testUsers.ts` can be signed in this way, and only from the preview's own page (a form posted from another site gets a 403). The `Preview login guard` workflow starts a real build as production, as a preview without the flag and as a real preview, and checks each over HTTP.
-
-Self-hosted on the homelab (tailnet only, for testing before v1): see [docs/homelab.md](docs/homelab.md).
-
-AI card recognition (server side: embedding index, scan API, daily indexer): see [docs/card-recognition.md](docs/card-recognition.md).
+Magic Vault is unofficial Fan Content permitted under the [Wizards of the Coast Fan Content Policy](https://company.wizards.com/en/legal/fancontentpolicy). It isn't approved or endorsed by Wizards.
