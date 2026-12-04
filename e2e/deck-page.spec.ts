@@ -160,10 +160,12 @@ async function fullRound(page: Page, label: string, problems: string[], touch = 
     // Notes.
     await page.getByRole("button", { name: "Add notes" }).click();
     await page.getByLabel("Deck notes").fill("Burn them out.");
+    // waitForLoadState("networkidle") is already met by now, so wait for the save itself.
+    const saved = page.waitForResponse((r) => r.url().includes("deck.setDescription") && r.ok());
     await page.getByRole("button", { name: "Save notes" }).click();
+    await saved;
     const notes = page.getByRole("region", { name: "Notes" });
     await expect(notes.getByText("Burn them out.")).toBeVisible();
-    await page.waitForLoadState("networkidle");
     await page.reload();
     await expect(page.getByRole("region", { name: "Notes" }).getByText("Burn them out.")).toBeVisible();
 
