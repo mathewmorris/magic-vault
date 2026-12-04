@@ -62,7 +62,7 @@ async function shot(page: Page, name: string) {
  * 400 back; it isn't our code (see look-check.spec.ts), so it isn't counted.
  */
 function watch(page: Page) {
-  const problems = watch(page);
+  const problems = watchPage(page);
   const probes = new Set<string>();
   page.on("response", (response) => {
     if (response.request().method() === "OPTIONS" && response.status() >= 400) probes.add(response.url());
