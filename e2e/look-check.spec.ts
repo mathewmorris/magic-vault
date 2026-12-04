@@ -247,6 +247,20 @@ for (const { id: look, name } of THEMES) {
       await page.waitForURL(/\/deck\//);
       await expectLooksRight(page, problems, "deck page");
       await shot(page, "deck");
+
+      // Dana's full 100-card Commander deck, added to her on sign-in.
+      // Its id is topUpDeckId("preview-user-deckbuilder", "Muldrotha Graveyard Value").
+      await visit(page, problems, "/deck/preview-user-deckbuilder--muldrotha-graveyard-value");
+      await expect(page.getByRole("heading", { name: "Muldrotha Graveyard Value" })).toBeVisible();
+      const views = page.getByRole("group", { name: "View" });
+      await views.getByRole("button", { name: "Cards", exact: true }).click();
+      await expect(page.getByRole("img", { name: /^Muldrotha, the Gravetide/ }).first()).toBeVisible();
+      await expectLooksRight(page, problems, "full deck, cards");
+      await shot(page, "full-deck-cards");
+      await views.getByRole("button", { name: "List", exact: true }).click();
+      await expect(page.getByRole("link", { name: "Muldrotha, the Gravetide", exact: true })).toBeVisible();
+      await expectLooksRight(page, problems, "full deck, list");
+      await shot(page, "full-deck-list");
     });
 
     test("Vic: dashboard, collections and decks", async ({ page }) => {

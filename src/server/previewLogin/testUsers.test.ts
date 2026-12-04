@@ -86,7 +86,9 @@ describe("ensureTestUser", () => {
       cardEntries: { create: { cardId: string; board: string; count: number }[] };
     };
     expect(data.name).toBe("Muldrotha Graveyard Value");
-    expect(data.id).toBe(topUpDeckId(dana.id, "Muldrotha Graveyard Value"));
+    // e2e/look-check.spec.ts opens the deck at this id.
+    expect(data.id).toBe("preview-user-deckbuilder--muldrotha-graveyard-value");
+    expect(topUpDeckId(dana.id, "Muldrotha Graveyard Value")).toBe(data.id);
     expect(data.userId).toBe(dana.id);
     expect(data.cardEntries.create).toEqual([
       { cardId: "muldrotha", board: "commander", count: 1 },
