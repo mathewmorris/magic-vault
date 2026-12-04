@@ -56,9 +56,12 @@ function renderList() {
   return render(<DeckCardList cards={cards} format="standard" ownership={new Map()} {...handlers} />);
 }
 
-/** A pointer event with its pointerType, which jsdom's events leave out. */
+/**
+ * A pointer event with its pointerType, which jsdom's events leave out.
+ * React builds onPointerEnter from pointerover, so "enter" fires that.
+ */
 function pointer(element: Element, type: "pointerDown" | "pointerEnter", pointerType: string) {
-  const event = createEvent[type](element);
+  const event = type === "pointerEnter" ? createEvent.pointerOver(element) : createEvent.pointerDown(element);
   Object.defineProperty(event, "pointerType", { value: pointerType });
   fireEvent(element, event);
 }
