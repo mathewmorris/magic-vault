@@ -39,6 +39,8 @@ jobs:
       # Whole card images on the deck page, like on previews.
       NEXT_PUBLIC_FEATURE_DECK_CARD_IMAGES: "on"
       NEXT_PUBLIC_FEATURE_DECK_FOIL: "on"
+      # Stacked view and folding boards (issue 153), like on previews.
+      NEXT_PUBLIC_FEATURE_DECK_STACKS: "on"
     steps:
       - uses: actions/checkout@v5
 

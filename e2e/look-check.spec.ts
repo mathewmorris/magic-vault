@@ -84,6 +84,40 @@ function realProblems(page: Page, problems: string[]) {
 /** The look and mode a test asked for, so each page can be checked against it. */
 const expectedLook = new WeakMap<Page, { look: ThemeId; mode: Mode }>();
 
+/** Scrolls so the Main deck heading sits just under the sticky header, for shots of the cards. */
+async function showMainDeck(page: Page) {
+  // Park the pointer first, or a card that scrolls under it pops out over the shot.
+  await page.mouse.move(0, 0);
+  await page.getByRole("heading", { name: /^Main deck/ }).evaluate((heading) => {
+    heading.scrollIntoView({ block: "start" });
+    window.scrollBy(0, -140);
+  });
+  // Cards load as they scroll into view; wait for the ones on screen, then for their fade-in.
+  await page.waitForFunction(
+    () =>
+      [...document.images]
+        .filter((img) => {
+          const box = img.getBoundingClientRect();
+          return box.bottom > 0 && box.top < window.innerHeight && box.width > 0;
+        })
+        .every((img) => img.complete),
+    undefined,
+    { timeout: 20_000 },
+  );
+  await page.waitForTimeout(600);
+}
+
+/** Fails when anything in a board runs past the board's right edge, like list rows too wide for their column. */
+async function expectInsideBoard(page: Page, board: string) {
+  const sticking = await page.getByRole("region", { name: board, exact: true }).evaluate((section) => {
+    const edge = section.getBoundingClientRect().right + 1;
+    return [...section.querySelectorAll("li")]
+      .filter((item) => item.getBoundingClientRect().right > edge || item.scrollWidth > item.clientWidth + 1)
+      .map((item) => item.textContent?.trim().slice(0, 40));
+  });
+  expect(sticking, `${board} rows past the edge`).toEqual([]);
+}
+
 async function shot(page: Page, name: string, fullPage = false) {
   if (!SHOTS && !PRINT_SHOTS) return;
   const look = await page.locator("html").getAttribute("data-theme");
@@ -265,6 +299,7 @@ for (const { id: look, name } of THEMES) {
       await expect(solRing).toBeVisible();
       await expectLooksRight(page, problems, "full deck, list");
       await page.getByRole("heading", { name: /^Main deck/ }).scrollIntoViewIfNeeded();
+      await expectInsideBoard(page, "Main deck");
       await shot(page, "full-deck-list");
       // Hovering a row shows that card beside the commander.
       await solRing.hover();
@@ -320,6 +355,35 @@ for (const { id: look, name } of THEMES) {
         await expect(solRing).toBeVisible();
         await expect(foilMark).toHaveCount(0);
       }
+      // Stacked view (issue 153): overlapped cards by type, with the type list beside them.
+      await views.getByRole("button", { name: "Stacked", exact: true }).click();
+      const artifacts = page.getByRole("list", { name: "Artifacts" }).first();
+      const stackedSolRing = artifacts.getByRole("link", { name: "Sol Ring", exact: true });
+      await expect(stackedSolRing).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Card types" })).toBeVisible();
+      await showMainDeck(page);
+      await expectLooksRight(page, problems, "full deck, stacked");
+      await shot(page, "full-deck-stacked");
+      // Only the top strip of a stacked card shows, so hover there.
+      await stackedSolRing.hover({ position: { x: 24, y: 8 } });
+      const stackPeek = page.getByRole("tooltip", { name: "Sol Ring card" }).getByRole("img", { name: "Sol Ring" });
+      await expect(stackPeek).toBeVisible();
+      await expect(stackPeek).toHaveCSS("opacity", "1");
+      await shot(page, "full-deck-stacked-hover");
+      await page.mouse.move(0, 0);
+      // The type list jumps to a type.
+      await page.getByRole("navigation", { name: "Card types" }).getByRole("button", { name: /^Lands/ }).click();
+      await expect(page.getByRole("list", { name: "Lands" }).first()).toBeInViewport();
+      await shot(page, "full-deck-stacked-lands");
+      // The main deck folds shut from its heading, leaving the commander.
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const mainToggle = page.getByRole("button", { name: /^Main deck/ });
+      await mainToggle.click();
+      await expect(mainToggle).toHaveAttribute("aria-expanded", "false");
+      await expect(stackedSolRing).toBeHidden();
+      await shot(page, "full-deck-folded");
+      await mainToggle.click();
+      await expect(stackedSolRing).toBeVisible();
     });
 
     test("Vic: dashboard, collections and decks", async ({ page }) => {
@@ -397,6 +461,16 @@ for (const { id: look, name } of THEMES) {
         await expectLooksRight(page, problems, "phone full deck, list");
         await expectNoSideScroll(page, "phone full deck, list");
         await shot(page, "phone-full-deck-list");
+
+        // Stacked view on a phone: two stacks across, nothing off the side.
+        await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Stacked", exact: true }).click();
+        await expect(
+          page.getByRole("list", { name: "Artifacts" }).first().getByRole("link", { name: "Sol Ring", exact: true }),
+        ).toBeVisible();
+        await showMainDeck(page);
+        await expectLooksRight(page, problems, "phone full deck, stacked");
+        await expectNoSideScroll(page, "phone full deck, stacked");
+        await shot(page, "phone-full-deck-stacked");
       });
     });
   });

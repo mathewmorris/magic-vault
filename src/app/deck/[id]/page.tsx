@@ -279,7 +279,7 @@ export default function DeckPage() {
 
   return (
     <div className={`flex flex-col gap-6 ${adding ? "pb-[70vh] lg:pb-0" : ""}`}>
-      <header className="sticky top-0 z-30 -mx-4 flex flex-col gap-3 border-b border-gray-200 bg-white/95 px-4 py-3 backdrop-blur lg:flex-row lg:items-center lg:justify-between lg:gap-6 dark:border-gray-800 dark:bg-gray-900/95">
+      <header className="z-30 -mx-4 flex flex-col gap-3 border-b border-gray-200 bg-white/95 px-4 py-3 backdrop-blur lg:sticky lg:top-0 lg:flex-row lg:items-center lg:justify-between lg:gap-6 dark:border-gray-800 dark:bg-gray-900/95">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <Link href="/decks" className={`text-xs font-semibold ${mutedText} hover:text-pink-600`}>
             &larr; Your decks
