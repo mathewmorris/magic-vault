@@ -260,6 +260,8 @@ for (const { id: look, name } of THEMES) {
       await views.getByRole("button", { name: "List", exact: true }).click();
       await expect(page.getByRole("link", { name: "Muldrotha, the Gravetide", exact: true })).toBeVisible();
       await expectLooksRight(page, problems, "full deck, list");
+      await page.getByRole("heading", { name: /^Main deck/ }).scrollIntoViewIfNeeded();
+      await page.mouse.wheel(0, 260);
       await shot(page, "full-deck-list");
     });
 
