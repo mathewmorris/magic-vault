@@ -1,0 +1,83 @@
+# Environment variables
+
+Every setting the app reads. For local dev, copy `.env.example` to `.env.local` and you're set: nothing below needs a real key to run the app. Server-side variables are checked in `src/env.js`, and feature flags live in `src/utils/featureFlags.ts`.
+
+`NEXT_PUBLIC_` variables are baked into the browser bundle at build time. Change one and you need a rebuild (locally) or a redeploy (on Vercel) before it shows.
+
+## Core
+
+| Variable | Needed | What it's for |
+|---|---|---|
+| `DATABASE_URL` | Always | Postgres connection string. Postgres 16 with pgvector 0.7 or newer. |
+| `NEXTAUTH_URL` | Always | The app's own URL, like `http://localhost:3000`. On Vercel it's taken from `VERCEL_URL`. |
+| `NEXTAUTH_SECRET` | Production | Signs session cookies. Optional in dev and previews. |
+| `SKIP_ENV_VALIDATION` | No | Set it to skip the `src/env.js` checks. The test scripts and CI set it. |
+
+## Sign-in
+
+| Variable | Needed | What it's for |
+|---|---|---|
+| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | Vercel production | Discord sign-in. |
+| `GITHUB_ID`, `GITHUB_SECRET` | Vercel production | GitHub sign-in. |
+| `GOOGLE_ID`, `GOOGLE_SECRET` | Vercel production | Google sign-in. |
+| `EMAIL_SERVER` | No | SMTP server for the email magic link, like `smtp://localhost:1025` for Mailcatcher. Email sign-in is on only when this and `EMAIL_FROM` are both set. |
+| `EMAIL_FROM` | No | The address sign-in emails come from. |
+
+## Previews and tests
+
+| Variable | Needed | What it's for |
+|---|---|---|
+| `VERCEL_ENV` | No | Set by Vercel (`preview` or `production`). Unset locally. |
+| `PREVIEW_LOGIN` | No | `on` turns on the pick-a-test-user sign-in at `/preview-login`, but only together with `VERCEL_ENV=preview`, and never on a production host. Set on Vercel's Preview environment and in the CI browser tests. Locally, set both to sign in as a test user. |
+| `SCRYFALL_FALLBACK` | No | `off` keeps card search local. On by default (off under Jest): a search with no local match asks Scryfall and saves the cards it finds. |
+| `E2E_BASE_URL` | No | Where Playwright points. Defaults to `http://localhost:3000`. |
+| `E2E_PREVIEW_LOGIN` | No | `on` runs the e2e specs that sign in as test users. |
+
+## Optional extras
+
+All off when unset.
+
+| Variable | What it's for |
+|---|---|
+| `NEXT_PUBLIC_DONATION_URL` | An `https://` donation link. Shows "Support Magic Vault" in the footer and on /about. |
+| `AFFILIATE_LINKS` | `on` or `off` (default `off`). Turns affiliate tracking on buy links. While off, buy links use Scryfall's own store links and no disclosure shows. |
+| `TCGPLAYER_AFFILIATE_URL` | TCGplayer tracking link (`https://`). The product page goes on the end as `?u=`. Used only while `AFFILIATE_LINKS=on`. |
+| `CARDKINGDOM_PARTNER_ID` | Card Kingdom partner ID, sent as `?partner=`. Used only while `AFFILIATE_LINKS=on`. |
+| `JUDGE_CALL_GITHUB_TOKEN` | A fine-grained GitHub token with Issues read and write. With it, Judge Call reports are filed as GitHub issues. Without it they're only saved in the database. |
+| `JUDGE_CALL_GITHUB_REPO` | `owner/name` to file reports in. Defaults to this repo. |
+| `JUDGE_CALL_GITHUB_ON_PREVIEW` | `on` lets previews and test users file real issues too. Off, previews never file, even if a token reaches them. |
+| `CRON_SECRET` | Guards `/api/collections/cleanup`, the nightly Vercel cron in `vercel.json`. Unset, the route turns everyone away. |
+
+## Feature flags
+
+A flag is on when its value is `true`, `1`, `on` or `yes` (any case), and off otherwise. All are read at build time.
+
+| Variable | Unset means | What it turns on |
+|---|---|---|
+| `NEXT_PUBLIC_FEATURE_AI_SCAN` | Off | The AI scanner on /scan. Off, /scan uses title OCR and the scan API answers 404. Setup: [card-recognition.md](card-recognition.md). |
+| `NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG` | Off | The scanner's debug view: raw corners, detector and score over the camera, and what matched after each capture. On in previews. |
+| `NEXT_PUBLIC_FEATURE_SCAN_REVIEW` | Follows `AI_SCAN_DEBUG` | Scanned cards wait in a review list (kept in the browser) and only go into the collection, and a deck run's deck, on "Add all". |
+| `NEXT_PUBLIC_FEATURE_DECK_RUN_V2` | Follows `AI_SCAN_DEBUG` | Deck run v2 on /scan: good guesses go in marked, the run builds a deck, and the end screen has the full numbers. |
+| `NEXT_PUBLIC_FEATURE_PLAIN_SLEEVES` | Follows `AI_SCAN_DEBUG` | The scanner finds cards inside clear and black sleeves too, not only coloured ones. |
+| `NEXT_PUBLIC_FEATURE_THEMES` | On | The three Late Shift looks with the switcher in the nav. `off` keeps the classic look. Tailwind reads it too. |
+
+"Follows `AI_SCAN_DEBUG`" means it's on wherever the debug view is on (previews) and off in production, until it gets its own value there.
+
+## Scanner models
+
+| Variable | What it's for |
+|---|---|
+| `NEXT_PUBLIC_SCAN_EMBED_MODEL_URL` | Where the browser loads the card embedding model from. Defaults to the pinned model in `src/utils/recognition/model.ts`. |
+| `NEXT_PUBLIC_SCAN_POSE_MODEL_URL` | Where the corner-finding model loads from. Set it to `""` to skip it and use OpenCV only. |
+
+## GitHub Actions settings
+
+Set in the repo's Actions settings, not in `.env`. Only maintainers need these.
+
+| Name | Kind | Used by |
+|---|---|---|
+| `DATABASE_URL` | Secret | Migrate database (on merge to `main`) and the nightly Scryfall card sync. |
+| `PREVIEW_DATABASE_URL` | Secret | Card image embeddings, when it targets the preview database. |
+| `AI_SCAN_INDEX_ENABLED` | Variable | `true` lets the nightly Card image embeddings job run against production. |
+
+Self-hosting with `compose.homelab.yaml` has its own env file, `.env.homelab.example`. See [homelab.md](homelab.md).
