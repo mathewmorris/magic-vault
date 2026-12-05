@@ -151,6 +151,53 @@ describe("with whole cards on", () => {
     fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+  test("the Stacked view stacks cards by type, with each card's count", () => {
+    renderList();
+    fireEvent.click(screen.getByRole("button", { name: "Stacked" }));
+
+    const instants = screen.getByRole("list", { name: "Instants" });
+    const bolt = within(instants).getByRole("link", { name: "Lightning Bolt" });
+    expect(bolt.getAttribute("href")).toBe("/card/bolt");
+    expect(within(instants).getByLabelText(/^Lightning Bolt .* count$/).textContent).toBe("x2");
+    const creatures = screen.getByRole("list", { name: "Creatures" });
+    expect(within(creatures).getByRole("img", { name: "Delver of Secrets // Insectile Aberration" })).toBeTruthy();
+  });
+
+  test("the Stacked view stacks by mana value when not grouped by type", () => {
+    renderList();
+    fireEvent.click(screen.getByRole("button", { name: "Stacked" }));
+    fireEvent.click(screen.getByRole("button", { name: "Group by type" }));
+
+    expect(within(screen.getByRole("list", { name: "1 mana" })).getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  test("the Stacked view pops the whole card out on hover", () => {
+    renderList();
+    fireEvent.click(screen.getByRole("button", { name: "Stacked" }));
+    pointer(screen.getByRole("link", { name: "Lightning Bolt" }), "pointerEnter", "mouse");
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+  });
+
+  test("a board folds shut from its heading", () => {
+    renderList();
+    const toggle = screen.getByRole("button", { name: /^Main/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.click(toggle);
+
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.getElementById(toggle.getAttribute("aria-controls")!)!.className).toBe("hidden");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  test("the List view puts the type line under the name", () => {
+    renderList();
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    const row = screen.getByRole("link", { name: "Lightning Bolt" }).closest("li")!;
+    expect(within(row).getByText("Instant")).toBeTruthy();
+    expect(within(row).getByRole("button", { name: /^Add one Lightning Bolt/ })).toBeTruthy();
+  });
 });
 
 describe("with whole cards off", () => {
