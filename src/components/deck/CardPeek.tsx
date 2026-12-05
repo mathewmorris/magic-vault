@@ -1,9 +1,10 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+
+import { CardImage } from "./CardBack";
 
 /** Scryfall's normal size, 488 x 680, shown at half. */
 const FACE_WIDTH = 244;
@@ -27,27 +28,38 @@ export function peekSpot(anchor: DOMRect, faces: number, viewport: { width: numb
   return { left, top };
 }
 
-function Faces({ name, images, size }: { name: string; images: string[]; size: "peek" | "sheet" }) {
+export function Faces({ name, images, size }: { name: string; images: string[]; size: "peek" | "sheet" }) {
   const two = images.length > 1;
   return (
     <div className="flex items-start justify-center gap-2">
       {images.map((src, index) => (
-        <Image
+        // The card's shape holds its place, with a card back, until the image loads.
+        <span
           key={src}
-          src={src}
-          alt={two ? `${name} (${index === 0 ? "front" : "back"})` : name}
-          width={FACE_WIDTH}
-          height={FACE_HEIGHT}
-          className={`h-auto rounded-[4.75%/3.5%] shadow-xl ${
+          className={`relative block aspect-[488/680] rounded-[4.75%/3.5%] shadow-xl ${
             size === "sheet" ? (two ? "w-[min(244px,42vw)]" : "w-[min(320px,80vw)]") : "w-[244px]"
           }`}
-          // Straight from Scryfall's CDN, like the rest of the deck page.
-          unoptimized
-        />
+        >
+          <CardImage
+            src={src}
+            alt={two ? `${name} (${index === 0 ? "front" : "back"})` : name}
+            width={FACE_WIDTH}
+            height={FACE_HEIGHT}
+            className="relative h-full w-full rounded-[4.75%/3.5%]"
+            // Straight from Scryfall's CDN, like the rest of the deck page.
+            unoptimized
+          />
+        </span>
       ))}
     </div>
   );
 }
+
+/** The card a list row is showing, for a page that shows it in its own spot. */
+export type PeekedCard = { name: string; images: string[] };
+
+/** The wide-screen breakpoint where a page's own preview spot is on screen. */
+const PANE_QUERY = "(min-width: 1024px)";
 
 type CardPeekProps = {
   href: string;
@@ -55,6 +67,11 @@ type CardPeekProps = {
   /** The whole card, front first. With none, this is just the link. */
   images: string[];
   className?: string;
+  /**
+   * On a wide screen, hand the card to the page's preview spot instead of
+   * popping it out next to the name. Phones still get the full-screen sheet.
+   */
+  onPeek?: (card: PeekedCard | null) => void;
   children: ReactNode;
 };
 
@@ -63,7 +80,7 @@ type CardPeekProps = {
  * out next to the name, and on a phone the first tap opens it full screen
  * (with a way on to the card page) instead of leaving the deck.
  */
-export default function CardPeek({ href, name, images, className, children }: CardPeekProps) {
+export default function CardPeek({ href, name, images, className, onPeek, children }: CardPeekProps) {
   const anchor = useRef<HTMLAnchorElement>(null);
   const pointer = useRef<string>("mouse");
   const [spot, setSpot] = useState<Spot | null>(null);
@@ -72,12 +89,21 @@ export default function CardPeek({ href, name, images, className, children }: Ca
 
   const canPeek = images.length > 0;
 
+  const paneWide = () => typeof window.matchMedia === "function" && window.matchMedia(PANE_QUERY).matches;
+
   function show() {
+    if (onPeek && paneWide()) {
+      onPeek({ name, images });
+      return;
+    }
     const box = anchor.current?.getBoundingClientRect();
     if (!box) return;
     setSpot(peekSpot(box, images.length, { width: window.innerWidth, height: window.innerHeight }));
   }
-  const hide = () => setSpot(null);
+  const hide = () => {
+    setSpot(null);
+    onPeek?.(null);
+  };
 
   // A hover pop-out doesn't follow the page, so scrolling puts it away.
   useEffect(() => {

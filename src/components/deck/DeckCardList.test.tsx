@@ -155,6 +155,8 @@ describe("with whole cards on", () => {
     const handlers = { onIncrement: jest.fn(), onDecrement: jest.fn(), onMove: jest.fn() };
     render(<DeckCardList cards={cards} format="standard" ownership={new Map()} {...handlers} />);
     fireEvent.click(screen.getByRole("button", { name: "List" }));
+    // Grouped by type, the group says the type; ungrouped, each row does.
+    fireEvent.click(screen.getByRole("button", { name: "Group by type" }));
     const row = screen.getByRole("link", { name: "Lightning Bolt" }).closest("li")!;
     expect(row.textContent).toMatch(/^2xLightning Bolt/);
     expect(within(row).getByText("Instant")).toBeTruthy();
@@ -182,7 +184,7 @@ describe("with whole cards on", () => {
     expect(delverRow.textContent).not.toMatch(/need|own/);
   });
 
-  test("the List view keeps the commander as a whole card", () => {
+  test("the List view keeps the commander as a whole card and a row", () => {
     const commanderDeck = [
       { card: card({ id: "atraxa", name: "Atraxa, Praetors' Voice", type_line: "Legendary Creature" }), count: 1, board: "commander" },
       ...cards,
@@ -190,7 +192,9 @@ describe("with whole cards on", () => {
     const handlers = { onIncrement: jest.fn(), onDecrement: jest.fn(), onMove: jest.fn() };
     render(<DeckCardList cards={commanderDeck} format="commander" ownership={new Map()} {...handlers} />);
     fireEvent.click(screen.getByRole("button", { name: "List" }));
-    expect(screen.getByRole("img", { name: "Atraxa, Praetors' Voice" })).toBeTruthy();
+    // Above the list on a phone, in the preview column on a wide screen.
+    expect(screen.getAllByRole("img", { name: "Atraxa, Praetors' Voice" }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("link", { name: "Atraxa, Praetors' Voice" }).length).toBeGreaterThan(1);
     expect(screen.queryByRole("img", { name: "Lightning Bolt" })).toBeNull();
   });
 });
