@@ -151,6 +151,13 @@ describe("with whole cards on", () => {
     fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+  test("the List view puts the type line under the name", () => {
+    renderList();
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    const row = screen.getByRole("link", { name: "Lightning Bolt" }).closest("li")!;
+    expect(within(row).getByText("Instant")).toBeTruthy();
+    expect(within(row).getByRole("button", { name: /^Add one Lightning Bolt/ })).toBeTruthy();
+  });
 });
 
 describe("with whole cards off", () => {

@@ -327,6 +327,111 @@ function ListRow({ row, label, owned, editable, moveTargets, format, handlers, c
   );
 }
 
+function Stepper({ row, label, handlers }: Pick<RowProps, "row" | "label" | "handlers">) {
+  const { view, count, board } = row;
+  const { disabled, onDecrement, onIncrement } = handlers;
+  return (
+    <div className="flex shrink-0 items-center gap-1">
+      <button
+        type="button"
+        className={iconButton}
+        aria-label={`Remove one ${label}`}
+        disabled={disabled}
+        onClick={() => onDecrement(view.id, board)}
+      >
+        -
+      </button>
+      <span className="min-w-[2ch] text-center font-semibold tabular-nums" aria-label={`${label} count`}>
+        {count}
+      </span>
+      <button
+        type="button"
+        className={iconButton}
+        aria-label={`Add one ${label}`}
+        disabled={disabled}
+        onClick={() => onIncrement(view.id, board)}
+      >
+        +
+      </button>
+    </div>
+  );
+}
+
+function MoveSelect({ row, label, moveTargets, format, handlers }: Omit<RowProps, "owned" | "editable" | "cardImages">) {
+  const { view, board } = row;
+  if (moveTargets.length === 0) return null;
+  return (
+    <select
+      aria-label={`Move ${label}`}
+      className={`${selectInput} w-auto min-w-0 shrink-0 py-0.5 text-xs`}
+      value=""
+      disabled={handlers.disabled}
+      onChange={(e) => {
+        const to = moveTargets.find((target) => target === e.target.value);
+        if (to) handlers.onMove(view.id, board, to);
+      }}
+    >
+      <option value="" disabled>
+        Move to
+      </option>
+      {moveTargets.map((target) => (
+        <option key={target} value={target}>
+          {boardLabel(target, format)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/**
+ * A tight two-line row: count, name and price on top, mana cost, type,
+ * ownership and the move menu under the name. Short enough to sit in
+ * columns on a wide screen.
+ */
+function CompactListRow({ row, label, owned, editable, moveTargets, format, handlers, cardImages }: RowProps) {
+  const { view, count } = row;
+  return (
+    <li className="flex break-inside-avoid items-center gap-3 border-b border-gray-200 py-2 last:border-b-0 dark:border-gray-800">
+      {editable ? (
+        <Stepper row={row} label={label} handlers={handlers} />
+      ) : (
+        <span className="w-6 shrink-0 text-right font-semibold tabular-nums" aria-label={`${label} count`}>
+          {count}
+        </span>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <CardPeek
+            href={`/card/${view.id}`}
+            name={view.name}
+            images={cardImages ? view.cardImages : []}
+            className="min-w-0 truncate font-semibold hover:text-pink-600 dark:hover:text-pink-300"
+          >
+            {view.name}
+          </CardPeek>
+          <span className="ml-auto">
+            <Price row={row} label={label} />
+          </span>
+        </div>
+        <div className="flex min-w-0 items-center gap-2">
+          {view.manaCost && (
+            <span className="shrink-0 text-xs">
+              <ManaSymbols cost={view.manaCost} size="sm" />
+            </span>
+          )}
+          {view.typeLine && <span className={`min-w-0 truncate text-xs ${mutedText}`}>{view.typeLine}</span>}
+          <span className="ml-auto flex shrink-0 items-center gap-2">
+            <OwnedBadge entry={owned} count={row.count} />
+            {editable && (
+              <MoveSelect row={row} label={label} moveTargets={moveTargets} format={format} handlers={handlers} />
+            )}
+          </span>
+        </div>
+      </div>
+    </li>
+  );
+}
+
 type CardRowsProps = {
   rows: Row[];
   view: DeckView;
@@ -336,20 +441,28 @@ type CardRowsProps = {
   ownership: Map<string, OwnershipEntry>;
   handlers: Handlers;
   cardImages: boolean;
+  /** Spread the rows over columns on a wide screen (tight List view only). */
+  columns?: boolean;
 };
 
 const ITEMS = { cards: CardImageTile, art: ArtTile, list: ListRow } as const;
+/** With whole cards on, the List view uses the tight row and goes into columns on wide screens. */
+const ITEMS_WITH_IMAGES = { ...ITEMS, list: CompactListRow } as const;
 
 const LAYOUTS: Record<DeckView, string> = {
   cards: "grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6",
   art: "grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-4",
   list: "flex flex-col divide-y divide-gray-200 dark:divide-gray-800",
 };
+const LAYOUTS_WITH_IMAGES: Record<DeckView, string> = { ...LAYOUTS, list: "flex flex-col" };
+/** Columns for a List view that isn't grouped by type; grouped lists put whole groups in columns instead. */
+const LIST_COLUMNS = "gap-x-8 lg:columns-2 2xl:columns-3 [&>li]:break-inside-avoid";
 
-function CardRows({ rows, view, format, editable, boards, ownership, handlers, cardImages }: CardRowsProps) {
-  const Item = ITEMS[view];
+function CardRows({ rows, view, format, editable, boards, ownership, handlers, cardImages, columns = false }: CardRowsProps) {
+  const Item = (cardImages ? ITEMS_WITH_IMAGES : ITEMS)[view];
+  const layout = (cardImages ? LAYOUTS_WITH_IMAGES : LAYOUTS)[view];
   return (
-    <ul className={LAYOUTS[view]}>
+    <ul className={columns ? `block ${LIST_COLUMNS}` : layout}>
       {rows.map((row) => (
         <Item
           key={`${row.board}:${row.view.id}`}
@@ -401,6 +514,7 @@ export default function DeckCardList({ cards, format, ownership, editable = true
   );
   const filtered = query.trim() !== "";
   const common = { view, format, editable, boards, ownership, handlers, cardImages };
+  const tightList = cardImages && view === "list";
 
   return (
     <div className="flex flex-col gap-6">
@@ -483,16 +597,21 @@ export default function DeckCardList({ cards, format, ownership, editable = true
               {label} <span className={`font-normal ${mutedText}`}>({total(boardRows)})</span>
             </h3>
             {grouped ? (
-              groupByType(boardRows).map(({ group, entries }) => (
-                <div key={group} className="flex flex-col gap-2">
-                  <h4 className={`text-xs font-semibold uppercase tracking-wide ${mutedText}`}>
-                    {CARD_TYPE_GROUP_LABELS[group]} ({total(entries)})
-                  </h4>
-                  <CardRows rows={entries} {...common} />
-                </div>
-              ))
+              <div className={tightList ? "gap-x-8 lg:columns-2 2xl:columns-3" : "flex flex-col gap-3"}>
+                {groupByType(boardRows).map(({ group, entries }) => (
+                  <div
+                    key={group}
+                    className={`flex flex-col gap-2 ${tightList ? "mb-5 break-inside-avoid last:mb-0" : ""}`}
+                  >
+                    <h4 className={`text-xs font-semibold uppercase tracking-wide ${mutedText}`}>
+                      {CARD_TYPE_GROUP_LABELS[group]} ({total(entries)})
+                    </h4>
+                    <CardRows rows={entries} {...common} />
+                  </div>
+                ))}
+              </div>
             ) : (
-              <CardRows rows={boardRows} {...common} />
+              <CardRows rows={boardRows} {...common} columns={tightList} />
             )}
           </section>
         );
