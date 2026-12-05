@@ -42,6 +42,7 @@ describe("deck import and export procedures", () => {
     cardId: "ring-cmm",
     count: 1,
     board: "main",
+    finish: "nonfoil",
     createdAt: dateNow,
     updatedAt: dateNow,
     ...overrides,

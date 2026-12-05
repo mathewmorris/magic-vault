@@ -66,6 +66,8 @@ export const deckPageProcedures = {
             cardId: input.cardId,
             board: input.to,
             count: moving,
+            // The foil mark goes with the card.
+            finish: source.finish,
           },
           update: {
             count: { increment: moving },

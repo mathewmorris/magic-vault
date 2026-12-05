@@ -16,6 +16,7 @@ import {
   DECK_SORT_LABELS,
   DECK_SORTS,
   deckCardView,
+  finishChoices,
   groupByType,
   isDeckSort,
   matchesQuery,
@@ -25,7 +26,7 @@ import {
 } from "~/utils/deck/deckCardView";
 import { type OwnershipEntry } from "~/utils/deck/ownership";
 import { isFeatureEnabled } from "~/utils/featureFlags";
-import { formatUsd } from "~/utils/price";
+import { cardFinishes, formatUsd, isFinish, type Finish } from "~/utils/price";
 import { useStoredState } from "~/utils/useStoredState";
 import CardPeek, { Faces, type PeekedCard } from "./CardPeek";
 
@@ -80,6 +81,8 @@ type Handlers = {
   onDecrement: (cardId: string, board: DeckBoard) => void;
   /** Moves every copy of the card from one board to another. */
   onMove: (cardId: string, from: DeckBoard, to: DeckBoard) => void;
+  /** Marks the entry foil, etched or not. Left out, the row menu has no finish buttons. */
+  onSetFinish?: (cardId: string, board: DeckBoard, finish: Finish) => void;
 };
 
 type DeckCardListProps = Handlers & {
@@ -91,7 +94,14 @@ type DeckCardListProps = Handlers & {
   editable?: boolean;
 };
 
-type Row = { view: DeckCardView; count: number; board: DeckBoard };
+type Row = {
+  view: DeckCardView;
+  count: number;
+  board: DeckBoard;
+  finish: Finish;
+  /** Finishes the card is printed in; empty when the card has no list stored. */
+  printed: Finish[];
+};
 
 type RowProps = {
   row: Row;
@@ -415,6 +425,60 @@ function NeedBadge({ entry, count }: { entry: OwnershipEntry | undefined; count:
   );
 }
 
+const FINISH_PICK_LABELS: Record<Finish, string> = { nonfoil: "Not foil", foil: "Foil", etched: "Etched" };
+
+/** Foil, etched or not, for the copy in this deck. Nothing to pick for a card only printed non-foil. */
+function FinishPicker({
+  row,
+  label,
+  onPick,
+  disabled,
+}: {
+  row: Row;
+  label: string;
+  onPick: (finish: Finish) => void;
+  disabled?: boolean;
+}) {
+  const choices = finishChoices(row.printed);
+  if (choices.length === 0) return null;
+  return (
+    <div role="group" aria-label={`${label} finish`} className="flex flex-wrap gap-1">
+      {choices.map((finish) => (
+        <button
+          key={finish}
+          type="button"
+          aria-pressed={row.finish === finish}
+          disabled={disabled}
+          className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+            row.finish === finish
+              ? "bg-pink-600 text-white"
+              : "border border-gray-300 hover:text-pink-600 dark:border-gray-700 dark:hover:text-pink-300"
+          }`}
+          onClick={() => onPick(finish)}
+        >
+          {FINISH_PICK_LABELS[finish]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A small shiny mark for a foil or etched copy; nothing for a plain one. */
+function FoilMark({ finish, label }: { finish: Finish; label: string }) {
+  if (finish === "nonfoil") return null;
+  return (
+    <span
+      className="shrink-0 rounded-full border border-pink-300/70 px-1.5 text-[0.65rem] font-semibold uppercase leading-4 tracking-wide dark:border-pink-400/40"
+      aria-label={`${label} is ${finish}`}
+      title={finish === "foil" ? "Foil" : "Etched foil"}
+    >
+      <span className="bg-gradient-to-r from-pink-500 via-amber-400 to-sky-500 bg-clip-text text-transparent">
+        {finish === "foil" ? "foil" : "etched"}
+      </span>
+    </span>
+  );
+}
+
 /** The row's edit controls, tucked behind one small button so the list stays clean. */
 function RowMenu({ row, label, moveTargets, format, handlers }: Omit<RowProps, "owned" | "editable" | "cardImages">) {
   const [open, setOpen] = useState(false);
@@ -453,6 +517,17 @@ function RowMenu({ row, label, moveTargets, format, handlers }: Omit<RowProps, "
           className="absolute right-0 top-full z-20 mt-1 flex w-44 flex-col gap-2 rounded-xl border border-gray-200 bg-white p-2 shadow-lg dark:border-gray-800 dark:bg-gray-950"
         >
           <Stepper row={row} label={label} handlers={handlers} />
+          {handlers.onSetFinish && (
+            <FinishPicker
+              row={row}
+              label={label}
+              onPick={(finish) => {
+                setOpen(false);
+                handlers.onSetFinish?.(view.id, board, finish);
+              }}
+              disabled={handlers.disabled}
+            />
+          )}
           {moveTargets.map((target) => (
             <button
               key={target}
@@ -491,6 +566,7 @@ function CompactListRow({
   showType = false,
 }: RowProps) {
   const { view, count } = row;
+  const showFoil = isFeatureEnabled("deckFoil");
   return (
     <li className="flex break-inside-avoid items-center gap-2 rounded px-2 py-1 odd:bg-gray-100/80 hover:bg-pink-50 dark:odd:bg-white/[0.04] dark:hover:bg-pink-950/40">
       <span className="w-7 shrink-0 text-right text-sm tabular-nums">
@@ -513,6 +589,7 @@ function CompactListRow({
               <ManaSymbols cost={view.manaCost} size="sm" />
             </span>
           )}
+          {showFoil && <FoilMark finish={row.finish} label={label} />}
           <span className="ml-auto flex shrink-0 items-center gap-2">
             <NeedBadge entry={owned} count={count} />
             <Price row={row} label={label} />
@@ -849,7 +926,14 @@ export default function DeckCardList({ cards, format, ownership, editable = true
   const top = useRef<HTMLDivElement>(null);
 
   const rows = useMemo<Row[]>(
-    () => cards.map(({ card, count, board }) => ({ view: deckCardView(card), count, board })),
+    () =>
+      cards.map(({ card, count, board, finish }) => ({
+        view: deckCardView(card),
+        count,
+        board,
+        finish: isFinish(finish) ? finish : "nonfoil",
+        printed: cardFinishes(card.finishes),
+      })),
     [cards],
   );
   // The ownership filter is part of the toolbar, which waits on the Stacked view's flag.

@@ -4,7 +4,7 @@
  * plus the search, sort and grouping the card list uses.
  */
 import { smallImageUrl, type CardImageSource } from "~/utils/cardImage";
-import { cardFinishes, defaultFinish, priceFor } from "~/utils/price";
+import { cardFinishes, defaultFinish, priceFor, type Finish } from "~/utils/price";
 import { CARD_TYPE_GROUPS, cardTypeGroup, type CardTypeGroup } from "./cardType";
 import { type DeckBoard } from "./checkDeck";
 
@@ -222,4 +222,15 @@ export function deckSummary(entries: DeckEntryView[]): DeckSummary {
     view.colors.forEach((color) => colors.add(color));
   }
   return { cards, sideboard, totalCents, unpriced, colors: COLOR_ORDER.filter((color) => colors.has(color)) };
+}
+
+/**
+ * The finishes a deck copy can be marked as: non-foil plus the shiny ones the
+ * card is printed in, or all three when the card has no list stored. Empty
+ * for a card only printed non-foil, so there's nothing to pick.
+ */
+export function finishChoices(printed: Finish[]): Finish[] {
+  const known: Finish[] = printed.length > 0 ? printed : ["nonfoil", "foil", "etched"];
+  const shiny = known.filter((finish) => finish !== "nonfoil");
+  return shiny.length === 0 ? [] : ["nonfoil", ...shiny];
 }

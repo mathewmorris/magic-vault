@@ -27,6 +27,7 @@ describe("deck page procedures", () => {
         cardId: "bolt",
         count: 4,
         board: "main",
+        finish: "nonfoil",
         createdAt: dateNow,
         updatedAt: dateNow,
         ...overrides,
@@ -65,7 +66,7 @@ describe("deck page procedures", () => {
             expect(prismaMock.cardsOnDecks.update).not.toHaveBeenCalled();
             expect(prismaMock.cardsOnDecks.upsert).toHaveBeenCalledWith({
                 where: key("side"),
-                create: { deckId, cardId: "bolt", board: "side", count: 4 },
+                create: { deckId, cardId: "bolt", board: "side", count: 4, finish: "nonfoil" },
                 update: { count: { increment: 4 } },
             });
         });
@@ -94,7 +95,7 @@ describe("deck page procedures", () => {
 
             expect(prismaMock.cardsOnDecks.delete).toHaveBeenCalledWith({ where: key("main") });
             expect(prismaMock.cardsOnDecks.upsert).toHaveBeenCalledWith(
-                expect.objectContaining({ create: { deckId, cardId: "bolt", board: "commander", count: 2 } })
+                expect.objectContaining({ create: { deckId, cardId: "bolt", board: "commander", count: 2, finish: "nonfoil" } })
             );
         });
 

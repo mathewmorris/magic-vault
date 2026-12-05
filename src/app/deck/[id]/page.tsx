@@ -23,7 +23,8 @@ import {
 } from "~/utils/deck/checkDeck";
 import { boardsFor, deckCardView, deckSummary } from "~/utils/deck/deckCardView";
 import { type OwnershipEntry } from "~/utils/deck/ownership";
-import { formatUsd } from "~/utils/price";
+import { isFeatureEnabled } from "~/utils/featureFlags";
+import { formatUsd, type Finish } from "~/utils/price";
 import { mutationErrorMessage } from "~/utils/toastMessages";
 
 const NO_RETRY_CODES = ["NOT_FOUND", "FORBIDDEN", "UNAUTHORIZED", "BAD_REQUEST"];
@@ -113,6 +114,15 @@ export default function DeckPage() {
     });
   }
 
+  function setCachedFinish(cardId: string, board: DeckBoard, finish: Finish) {
+    return changeCache((deck) => ({
+      ...deck,
+      cards: deck.cards.map((entry) =>
+        entry.card.id === cardId && entry.board === board ? { ...entry, finish } : entry,
+      ),
+    }));
+  }
+
   function rollback(context: { previous?: CachedDeck } | undefined) {
     if (context?.previous) {
       utils.deck.getById.setData({ id }, context.previous);
@@ -145,6 +155,14 @@ export default function DeckPage() {
     onError: (_error, _input, context) => rollback(context),
     onSettled: () => refreshDeck(),
   });
+
+  const setFinish = api.deck.setFinish.useMutation({
+    onMutate: ({ cardId, board, finish }) => setCachedFinish(cardId, board ?? "main", finish),
+    onError: (_error, _input, context) => rollback(context),
+    onSettled: () => utils.deck.getById.invalidate({ id }),
+  });
+  // Foil marks are behind a flag until Mat turns them on in production.
+  const deckFoil = isFeatureEnabled("deckFoil");
 
   // Marks every deck query stale without refetching, so this page doesn't
   // reload itself on the way out (a destroyed deck would 404), while the
@@ -247,7 +265,7 @@ export default function DeckPage() {
   const owned = ownershipQuery.data?.totals;
   // Name and notes errors show next to their fields, and delete, recover and
   // permanent delete errors show as toasts, so they aren't repeated here.
-  const actionError = addCard.error ?? removeCard.error ?? moveCard.error ?? setFormat.error;
+  const actionError = addCard.error ?? removeCard.error ?? moveCard.error ?? setFinish.error ?? setFormat.error;
 
   function openImport() {
     setImporting(true);
@@ -484,6 +502,11 @@ export default function DeckPage() {
                   onIncrement={(cardId, board) => addCard.mutate({ deckId: deck.id, cardId, board })}
                   onDecrement={(cardId, board) => removeCard.mutate({ deckId: deck.id, cardId, board })}
                   onMove={(cardId, from, to) => moveCard.mutate({ deckId: deck.id, cardId, from, to })}
+                  onSetFinish={
+                    deckFoil
+                      ? (cardId, board, finish) => setFinish.mutate({ deckId: deck.id, cardId, board, finish })
+                      : undefined
+                  }
                 />
               </section>
             </>

@@ -28,6 +28,7 @@ describe("deck procedures", () => {
         cardId: "card-1",
         count: 1,
         board: "main",
+        finish: "nonfoil",
         createdAt: dateNow,
         updatedAt: dateNow,
         ...overrides,
@@ -109,12 +110,12 @@ describe("deck procedures", () => {
     });
 
     describe("getById", () => {
-        test("returns the deck with each entry's card, count and board", async () => {
+        test("returns the deck with each entry's card, count, board and finish", async () => {
             const ring = buildCard({ id: "ring", name: "Sol Ring" });
             const atraxa = buildCard({ id: "atraxa", name: "Atraxa, Praetors' Voice" });
             prismaMock.cardsOnDecks.findMany.mockResolvedValue([
-                buildEntry({ cardId: "atraxa", board: "commander" }),
-                buildEntry({ cardId: "ring", count: 1 }),
+                buildEntry({ cardId: "atraxa", board: "commander", finish: "foil" }),
+                buildEntry({ cardId: "ring", count: 1, finish: "shiny" }),
                 buildEntry({ cardId: "gone" }),
             ]);
             prismaMock.card.findMany.mockResolvedValue([ring, atraxa]);
@@ -122,8 +123,8 @@ describe("deck procedures", () => {
             await expect(authedCaller().deck.getById({ id: deckId })).resolves.toStrictEqual({
                 ...deck,
                 cards: [
-                    { card: atraxa, count: 1, board: "commander" },
-                    { card: ring, count: 1, board: "main" },
+                    { card: atraxa, count: 1, board: "commander", finish: "foil" },
+                    { card: ring, count: 1, board: "main", finish: "nonfoil" },
                 ],
             });
 
@@ -376,6 +377,59 @@ describe("deck procedures", () => {
                 authedCaller("notowner").deck.setCount({ deckId, cardId: "bolt", count: 0 })
             ).rejects.toStrictEqual(forbidden);
             expect(prismaMock.cardsOnDecks.deleteMany).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("setFinish", () => {
+        const entryKey = { deckId_cardId_board: { deckId, cardId: "bolt", board: "main" } };
+
+        test("marks the entry foil when the card comes foil", async () => {
+            prismaMock.cardsOnDecks.findUnique.mockResolvedValue(buildEntry({ cardId: "bolt" }));
+            prismaMock.card.findUnique.mockResolvedValue(buildCard({ id: "bolt", finishes: ["nonfoil", "foil"] }));
+
+            await expect(
+                authedCaller().deck.setFinish({ deckId, cardId: "bolt", finish: "foil" })
+            ).resolves.toStrictEqual({ finish: "foil" });
+
+            expect(prismaMock.cardsOnDecks.update).toHaveBeenCalledWith({
+                where: entryKey,
+                data: { finish: "foil" },
+            });
+        });
+
+        test("won't mark a finish the card isn't printed in", async () => {
+            prismaMock.cardsOnDecks.findUnique.mockResolvedValue(buildEntry({ cardId: "bolt" }));
+            prismaMock.card.findUnique.mockResolvedValue(buildCard({ id: "bolt", finishes: ["nonfoil", "foil"] }));
+
+            await expect(
+                authedCaller().deck.setFinish({ deckId, cardId: "bolt", finish: "etched" })
+            ).rejects.toStrictEqual(new TRPCError({ code: "BAD_REQUEST", message: "That card doesn't come etched" }));
+            expect(prismaMock.cardsOnDecks.update).not.toHaveBeenCalled();
+        });
+
+        test("allows any finish while the card has no finishes stored", async () => {
+            prismaMock.cardsOnDecks.findUnique.mockResolvedValue(buildEntry({ cardId: "bolt" }));
+            prismaMock.card.findUnique.mockResolvedValue(buildCard({ id: "bolt", finishes: [] }));
+
+            await authedCaller().deck.setFinish({ deckId, cardId: "bolt", finish: "etched" });
+
+            expect(prismaMock.cardsOnDecks.update).toHaveBeenCalledWith({ where: entryKey, data: { finish: "etched" } });
+        });
+
+        test("throws NOT_FOUND when the card isn't on that board", async () => {
+            prismaMock.cardsOnDecks.findUnique.mockResolvedValue(null);
+
+            await expect(
+                authedCaller().deck.setFinish({ deckId, cardId: "bolt", board: "side", finish: "foil" })
+            ).rejects.toStrictEqual(new TRPCError({ code: "NOT_FOUND", message: "That card isn't on that board" }));
+            expect(prismaMock.cardsOnDecks.update).not.toHaveBeenCalled();
+        });
+
+        test("doesn't write to someone else's deck", async () => {
+            await expect(
+                authedCaller("notowner").deck.setFinish({ deckId, cardId: "bolt", finish: "foil" })
+            ).rejects.toStrictEqual(forbidden);
+            expect(prismaMock.cardsOnDecks.update).not.toHaveBeenCalled();
         });
     });
 

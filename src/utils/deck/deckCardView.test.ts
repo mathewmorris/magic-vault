@@ -6,6 +6,7 @@ import {
   deckCardPrice,
   deckCardView,
   deckSummary,
+  finishChoices,
   groupByType,
   matchesQuery,
   sortDeckEntries,
@@ -201,5 +202,20 @@ describe("deckSummary", () => {
       unpriced: 1,
       colors: ["W", "U", "B", "R", "G"],
     });
+  });
+});
+
+describe("finishChoices", () => {
+  it("offers non-foil plus the shiny finishes the card comes in", () => {
+    expect(finishChoices(["nonfoil", "foil"])).toStrictEqual(["nonfoil", "foil"]);
+    expect(finishChoices(["foil", "etched"])).toStrictEqual(["nonfoil", "foil", "etched"]);
+  });
+
+  it("offers nothing for a card only printed non-foil", () => {
+    expect(finishChoices(["nonfoil"])).toStrictEqual([]);
+  });
+
+  it("offers all three when the card has no finishes stored", () => {
+    expect(finishChoices([])).toStrictEqual(["nonfoil", "foil", "etched"]);
   });
 });
