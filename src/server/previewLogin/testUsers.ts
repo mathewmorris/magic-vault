@@ -2,6 +2,17 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 
 type CardLine = { name: string; count: number; finish?: "foil" | "nonfoil" };
 type DeckLine = { name: string; count: number; board?: "main" | "side" | "commander" };
+type TestDeck = {
+  name: string;
+  format: string;
+  description?: string;
+  cards: DeckLine[];
+  /**
+   * Added after the test users first went out. An existing test user who has
+   * no deck by this name (deleted ones count) gets it on their next sign-in.
+   */
+  topUp?: true;
+};
 
 export type TestUser = {
   id: string;
@@ -9,7 +20,7 @@ export type TestUser = {
   email: string;
   blurb: string;
   collections: { name: string; cards: CardLine[] }[];
-  decks: { name: string; format: string; description?: string; cards: DeckLine[] }[];
+  decks: TestDeck[];
   achievements: string[];
 };
 
@@ -19,6 +30,88 @@ const deckCard = (name: string, count = 1, board?: "main" | "side" | "commander"
   count,
   board,
 });
+
+/** A full, legal 100-card Commander deck, with a few double-faced cards to flip. */
+const MULDROTHA_100: DeckLine[] = [
+  deckCard("Muldrotha, the Gravetide", 1, "commander"),
+  deckCard("Sol Ring"),
+  deckCard("Arcane Signet"),
+  deckCard("Cultivate"),
+  deckCard("Kodama's Reach"),
+  deckCard("Rampant Growth"),
+  deckCard("Farseek"),
+  deckCard("Three Visits"),
+  deckCard("Nature's Lore"),
+  deckCard("Birds of Paradise"),
+  deckCard("Llanowar Elves"),
+  deckCard("Elvish Mystic"),
+  deckCard("Sakura-Tribe Elder"),
+  deckCard("Wood Elves"),
+  deckCard("Rhystic Study"),
+  deckCard("Mystic Remora"),
+  deckCard("Brainstorm"),
+  deckCard("Ponder"),
+  deckCard("Preordain"),
+  deckCard("Night's Whisper"),
+  deckCard("Sign in Blood"),
+  deckCard("Phyrexian Arena"),
+  deckCard("Eternal Witness"),
+  deckCard("Mulldrifter"),
+  deckCard("Fact or Fiction"),
+  deckCard("Sylvan Library"),
+  deckCard("Counterspell"),
+  deckCard("Swan Song"),
+  deckCard("Negate"),
+  deckCard("Beast Within"),
+  deckCard("Assassin's Trophy"),
+  deckCard("Putrefy"),
+  deckCard("Doom Blade"),
+  deckCard("Go for the Throat"),
+  deckCard("Hero's Downfall"),
+  deckCard("Pongify"),
+  deckCard("Krosan Grip"),
+  deckCard("Damnation"),
+  deckCard("Toxic Deluge"),
+  deckCard("Satyr Wayfinder"),
+  deckCard("Stitcher's Supplier"),
+  deckCard("Mulch"),
+  deckCard("Grisly Salvage"),
+  deckCard("Buried Alive"),
+  deckCard("Entomb"),
+  deckCard("Life from the Loam"),
+  deckCard("Ramunap Excavator"),
+  deckCard("World Shaper"),
+  deckCard("Spore Frog"),
+  deckCard("Plaguecrafter"),
+  deckCard("Fleshbag Marauder"),
+  deckCard("Ravenous Chupacabra"),
+  deckCard("Uro, Titan of Nature's Wrath"),
+  deckCard("Grave Titan"),
+  deckCard("Massacre Wurm"),
+  deckCard("Avenger of Zendikar"),
+  deckCard("Hornet Queen"),
+  deckCard("Jace, Vryn's Prodigy // Jace, Telepath Unbound"),
+  deckCard("Search for Azcanta // Azcanta, the Sunken Ruin"),
+  deckCard("Delver of Secrets // Insectile Aberration"),
+  deckCard("Agadeem's Awakening // Agadeem, the Undercrypt"),
+  deckCard("Turntimber Symbiosis // Turntimber, Serpentine Wood"),
+  deckCard("Sea Gate Restoration // Sea Gate, Reborn"),
+  deckCard("Command Tower"),
+  deckCard("Overgrown Tomb"),
+  deckCard("Breeding Pool"),
+  deckCard("Watery Grave"),
+  deckCard("Opulent Palace"),
+  deckCard("Llanowar Wastes"),
+  deckCard("Underground River"),
+  deckCard("Yavimaya Coast"),
+  deckCard("Evolving Wilds"),
+  deckCard("Terramorphic Expanse"),
+  deckCard("Bojuka Bog"),
+  deckCard("Reliquary Tower"),
+  deckCard("Forest", 9),
+  deckCard("Island", 8),
+  deckCard("Swamp", 8),
+];
 
 /**
  * The only accounts the preview login can sign in as. Ids and emails are
@@ -83,7 +176,7 @@ export const TEST_USERS: readonly TestUser[] = [
     id: "preview-user-deckbuilder",
     name: "Dana Deckbuilder",
     email: "dana@preview.magic-vault.invalid",
-    blurb: "One staples binder and three decks: Commander, Modern and Pauper.",
+    blurb: "One staples binder and four decks: two Commander (one a full 100), Modern and Pauper.",
     collections: [
       {
         name: "Deck staples",
@@ -125,6 +218,13 @@ export const TEST_USERS: readonly TestUser[] = [
           deckCard("Mountain", 18),
           deckCard("Smash to Smithereens", 3, "side"),
         ],
+      },
+      {
+        name: "Muldrotha Graveyard Value",
+        format: "commander",
+        description: "All 100 cards. Everything in the graveyard is a second chance.",
+        cards: MULDROTHA_100,
+        topUp: true,
       },
       {
         name: "Izzet Tempo",
@@ -235,15 +335,73 @@ async function loadPrintings(prisma: PrismaClient, names: string[]) {
   );
 }
 
+function deckData(deck: TestDeck, printings: Map<string, Printing>) {
+  const entries = new Map<string, { cardId: string; board: string; count: number }>();
+  for (const line of deck.cards) {
+    const printing = printings.get(line.name);
+    if (!printing) continue;
+    const board = line.board ?? "main";
+    const key = `${printing.id}:${board}`;
+    const entry = entries.get(key);
+    if (entry) entry.count += line.count;
+    else entries.set(key, { cardId: printing.id, board, count: line.count });
+  }
+  return {
+    name: deck.name,
+    format: deck.format,
+    description: deck.description,
+    cardEntries: { create: [...entries.values()] },
+  };
+}
+
+/** A fixed id per user and deck, so two sign-ins at once can't both add it. */
+export function topUpDeckId(userId: string, deckName: string): string {
+  return `${userId}--${deckName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+}
+
+/**
+ * Gives an existing test user any topUp deck they don't have, matched by its
+ * fixed id or its name. One they deleted comes back on their next sign-in.
+ */
+async function topUpDecks(prisma: PrismaClient, testUser: TestUser): Promise<void> {
+  const wanted = testUser.decks
+    .filter((deck) => deck.topUp)
+    .map((deck) => ({ deck, id: topUpDeckId(testUser.id, deck.name) }));
+  if (wanted.length === 0) return;
+  const have = await prisma.deck.findMany({
+    where: {
+      userId: testUser.id,
+      OR: [{ id: { in: wanted.map((w) => w.id) } }, { name: { in: wanted.map((w) => w.deck.name) } }],
+    },
+    select: { id: true, name: true },
+  });
+  const missing = wanted.filter(({ deck, id }) => !have.some((row) => row.id === id || row.name === deck.name));
+  if (missing.length === 0) return;
+  const printings = await loadPrintings(prisma, [
+    ...new Set(missing.flatMap(({ deck }) => deck.cards.map((line) => line.name))),
+  ]);
+  for (const { deck, id } of missing) {
+    try {
+      await prisma.deck.create({ data: { ...deckData(deck, printings), id, userId: testUser.id } });
+    } catch (error) {
+      // Two sign-ins at once: the other one already added it.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") continue;
+      throw error;
+    }
+  }
+}
+
 /**
  * Make sure the test user exists. A user that's missing is created with its
  * collections, decks and achievements. A user that already exists is left as
- * it is, so changes made while testing stick around.
+ * it is, so changes made while testing stick around, apart from topUp decks
+ * it doesn't have.
  */
 export async function ensureTestUser(prisma: PrismaClient, testUser: TestUser): Promise<void> {
   const existing = await prisma.user.findUnique({ where: { id: testUser.id }, select: { email: true } });
   if (existing) {
     if (existing.email !== testUser.email) throw new Error("A non-test user has a test user's id");
+    await topUpDecks(prisma, testUser);
     return;
   }
 
@@ -267,24 +425,10 @@ export async function ensureTestUser(prisma: PrismaClient, testUser: TestUser): 
     return { name: collection.name, cardEntries: { create: [...entries.values()] } };
   });
 
-  const decks = testUser.decks.map((deck) => {
-    const entries = new Map<string, { cardId: string; board: string; count: number }>();
-    for (const line of deck.cards) {
-      const printing = printings.get(line.name);
-      if (!printing) continue;
-      const board = line.board ?? "main";
-      const key = `${printing.id}:${board}`;
-      const entry = entries.get(key);
-      if (entry) entry.count += line.count;
-      else entries.set(key, { cardId: printing.id, board, count: line.count });
-    }
-    return {
-      name: deck.name,
-      format: deck.format,
-      description: deck.description,
-      cardEntries: { create: [...entries.values()] },
-    };
-  });
+  const decks = testUser.decks.map((deck) => ({
+          ...deckData(deck, printings),
+          ...(deck.topUp ? { id: topUpDeckId(testUser.id, deck.name) } : {}),
+        }));
 
   try {
     await prisma.user.create({

@@ -2,10 +2,11 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { chip, iconButton, selectInput, textInput } from "~/components/collection/ui";
 import { mutedText } from "~/components/home/styles";
 import ManaSymbols from "~/components/ManaSymbols";
+import { CardImage } from "~/components/deck/CardBack";
 import { type RouterOutputs } from "~/utils/api";
 import { CARD_TYPE_GROUP_LABELS } from "~/utils/deck/cardType";
 import { type DeckBoard } from "~/utils/deck/checkDeck";
@@ -23,13 +24,16 @@ import {
   type DeckSort,
 } from "~/utils/deck/deckCardView";
 import { type OwnershipEntry } from "~/utils/deck/ownership";
+import { isFeatureEnabled } from "~/utils/featureFlags";
 import { formatUsd } from "~/utils/price";
 import { useStoredState } from "~/utils/useStoredState";
+import CardPeek, { Faces, type PeekedCard } from "./CardPeek";
 
 export type DeckCardEntry = RouterOutputs["deck"]["getById"]["cards"][number];
 
-export type DeckView = "art" | "list";
-const isDeckView = (value: unknown): value is DeckView => value === "art" || value === "list";
+export type DeckView = "cards" | "art" | "list";
+const DECK_VIEW_LABELS: Record<DeckView, string> = { cards: "Cards", art: "Art", list: "List" };
+const isDeckView = (value: unknown): value is DeckView => value === "cards" || value === "art" || value === "list";
 const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
 
 const BOARD_ORDER: DeckBoard[] = ["commander", "main", "side"];
@@ -62,6 +66,12 @@ type RowProps = {
   moveTargets: DeckBoard[];
   format: string;
   handlers: Handlers;
+  /** Whole card images: the Cards view and the List view's pop-out. */
+  cardImages: boolean;
+  /** Wide-screen List view: show the hovered card in the page's preview spot. */
+  onPeek?: (card: PeekedCard | null) => void;
+  /** Show the type line under the name (when the list isn't grouped by type). */
+  showType?: boolean;
 };
 
 function total(rows: Row[]) {
@@ -104,7 +114,7 @@ function Price({ row, label }: { row: Row; label: string }) {
   );
 }
 
-function Controls({ row, label, moveTargets, format, handlers }: Omit<RowProps, "owned" | "editable">) {
+function Controls({ row, label, moveTargets, format, handlers }: Omit<RowProps, "owned" | "editable" | "cardImages">) {
   const { view, count, board } = row;
   const { disabled, onDecrement, onIncrement, onMove } = handlers;
   return (
@@ -135,7 +145,7 @@ function Controls({ row, label, moveTargets, format, handlers }: Omit<RowProps, 
       {moveTargets.length > 0 && (
         <select
           aria-label={`Move ${label}`}
-          className={`${selectInput} py-1 text-xs`}
+          className={`${selectInput} min-w-0 max-w-full py-1 text-xs`}
           value=""
           disabled={disabled}
           onChange={(e) => {
@@ -154,6 +164,69 @@ function Controls({ row, label, moveTargets, format, handlers }: Omit<RowProps, 
         </select>
       )}
     </div>
+  );
+}
+
+/**
+ * The whole card, so you can read it without opening it, with the count,
+ * price and controls in a band under it. Double-faced cards flip.
+ */
+function CardImageTile({ row, label, owned, editable, moveTargets, format, handlers }: RowProps) {
+  const { view, count } = row;
+  const [face, setFace] = useState(0);
+  const images = view.cardImages;
+  const twoFaced = images.length > 1;
+  const src = images[face] ?? images[0] ?? null;
+  const side = face === 0 ? "front" : "back";
+  return (
+    // min-w-0 so a long "Move to" pick can't widen the grid column past a phone screen.
+    <li className="flex min-w-0 flex-col gap-2">
+      <Link
+        href={`/card/${view.id}`}
+        className="group relative block aspect-[488/680] overflow-hidden rounded-[4.75%/3.5%] bg-gradient-to-br from-purple-100 to-pink-100 shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg dark:from-purple-950 dark:to-gray-900"
+      >
+        {src ? (
+          // A card back holds the spot until the image loads; the browser lazy loads off-screen cards.
+          <CardImage
+            key={src}
+            src={src}
+            alt={twoFaced ? `${view.name} (${side})` : view.name}
+            fill
+            sizes="(min-width: 1536px) 16vw, (min-width: 1024px) 22vw, (min-width: 640px) 30vw, 48vw"
+            className="object-cover"
+            // Straight from Scryfall's CDN, like the art tiles.
+            unoptimized
+          />
+        ) : (
+          <span className="flex h-full items-center justify-center p-3 text-center font-semibold">{view.name}</span>
+        )}
+      </Link>
+      <div className="flex flex-col gap-1.5 px-0.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {!editable && (
+            <span className="text-sm font-semibold tabular-nums" aria-label={`${label} count`}>
+              x{count}
+            </span>
+          )}
+          <OwnedBadge entry={owned} count={count} />
+          <span className="ml-auto flex items-center gap-2">
+            {twoFaced && (
+              <button
+                type="button"
+                className="rounded-full border border-gray-300 px-2 py-0.5 text-xs font-semibold hover:text-pink-600 dark:border-gray-700 dark:hover:text-pink-300"
+                aria-label={`Show the ${face === 0 ? "back" : "front"} of ${label}`}
+                aria-pressed={face === 1}
+                onClick={() => setFace(face === 0 ? 1 : 0)}
+              >
+                Flip
+              </button>
+            )}
+            <Price row={row} label={label} />
+          </span>
+        </div>
+        {editable && <Controls row={row} label={label} moveTargets={moveTargets} format={format} handlers={handlers} />}
+      </div>
+    </li>
   );
 }
 
@@ -223,7 +296,7 @@ function ArtTile({ row, label, owned, editable, moveTargets, format, handlers }:
 }
 
 /** One dense line per card: count, name, cost, type, price, owned. */
-function ListRow({ row, label, owned, editable, moveTargets, format, handlers }: RowProps) {
+function ListRow({ row, label, owned, editable, moveTargets, format, handlers, cardImages }: RowProps) {
   const { view, count } = row;
   return (
     <li className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center sm:gap-3">
@@ -233,12 +306,14 @@ function ListRow({ row, label, owned, editable, moveTargets, format, handlers }:
             {count}
           </span>
         )}
-        <Link
+        <CardPeek
           href={`/card/${view.id}`}
+          name={view.name}
+          images={cardImages ? view.cardImages : []}
           className="min-w-0 truncate font-semibold hover:text-pink-600 dark:hover:text-pink-300"
         >
           {view.name}
-        </Link>
+        </CardPeek>
         {view.manaCost && (
           <span className="shrink-0 text-sm">
             <ManaSymbols cost={view.manaCost} size="sm" />
@@ -259,6 +334,161 @@ function ListRow({ row, label, owned, editable, moveTargets, format, handlers }:
   );
 }
 
+function Stepper({ row, label, handlers }: Pick<RowProps, "row" | "label" | "handlers">) {
+  const { view, count, board } = row;
+  const { disabled, onDecrement, onIncrement } = handlers;
+  return (
+    <div className="flex shrink-0 items-center gap-1">
+      <button
+        type="button"
+        className={iconButton}
+        aria-label={`Remove one ${label}`}
+        disabled={disabled}
+        onClick={() => onDecrement(view.id, board)}
+      >
+        -
+      </button>
+      <span className="min-w-[2ch] text-center font-semibold tabular-nums" aria-label={`${label} count`}>
+        {count}
+      </span>
+      <button
+        type="button"
+        className={iconButton}
+        aria-label={`Add one ${label}`}
+        disabled={disabled}
+        onClick={() => onIncrement(view.id, board)}
+      >
+        +
+      </button>
+    </div>
+  );
+}
+
+/** Only the shortfall: nothing when you own enough, a small red "need N" when you don't. */
+function NeedBadge({ entry, count }: { entry: OwnershipEntry | undefined; count: number }) {
+  if (!entry) return null;
+  const need = count - Math.min(entry.owned, count);
+  if (need <= 0) return null;
+  return (
+    <span
+      className="shrink-0 text-xs font-semibold text-red-600 dark:text-red-400"
+      title={`You own ${entry.owned} in your collections, in any printing`}
+    >
+      need {need}
+    </span>
+  );
+}
+
+/** The row's edit controls, tucked behind one small button so the list stays clean. */
+function RowMenu({ row, label, moveTargets, format, handlers }: Omit<RowProps, "owned" | "editable" | "cardImages">) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  const { view, board } = row;
+  return (
+    <div ref={ref} className="relative shrink-0">
+      <button
+        type="button"
+        className="rounded-full px-1.5 text-lg leading-none text-gray-500 hover:text-pink-600 dark:hover:text-pink-300"
+        aria-label={`Edit ${label}`}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        ⋯
+      </button>
+      {open && (
+        <div
+          role="group"
+          aria-label={`Edit ${label}`}
+          className="absolute right-0 top-full z-20 mt-1 flex w-44 flex-col gap-2 rounded-xl border border-gray-200 bg-white p-2 shadow-lg dark:border-gray-800 dark:bg-gray-950"
+        >
+          <Stepper row={row} label={label} handlers={handlers} />
+          {moveTargets.map((target) => (
+            <button
+              key={target}
+              type="button"
+              className="rounded-lg px-2 py-1 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-900"
+              disabled={handlers.disabled}
+              onClick={() => {
+                setOpen(false);
+                handlers.onMove(view.id, board, target);
+              }}
+            >
+              Move to {boardLabel(target, format)}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A tight row: "2x", the name and its cost on one line with the price, the
+ * type under the name. Only a shortfall shows ("need 1"), and the edit
+ * controls sit behind a small menu. Short enough for columns on a wide screen.
+ */
+function CompactListRow({
+  row,
+  label,
+  owned,
+  editable,
+  moveTargets,
+  format,
+  handlers,
+  cardImages,
+  onPeek,
+  showType = false,
+}: RowProps) {
+  const { view, count } = row;
+  return (
+    <li className="flex break-inside-avoid items-center gap-2 rounded px-2 py-1 odd:bg-gray-100/80 hover:bg-pink-50 dark:odd:bg-white/[0.04] dark:hover:bg-pink-950/40">
+      <span className="w-7 shrink-0 text-right text-sm tabular-nums">
+        <span aria-label={`${label} count`}>{count}</span>
+        <span aria-hidden="true">x</span>
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 items-center gap-2">
+          <CardPeek
+            href={`/card/${view.id}`}
+            name={view.name}
+            images={cardImages ? view.cardImages : []}
+            onPeek={onPeek}
+            className="min-w-[7rem] truncate text-sm font-medium hover:text-pink-600 dark:hover:text-pink-300"
+          >
+            {view.name}
+          </CardPeek>
+          {view.manaCost && (
+            <span className="shrink-0 text-xs">
+              <ManaSymbols cost={view.manaCost} size="sm" />
+            </span>
+          )}
+          <span className="ml-auto flex shrink-0 items-center gap-2">
+            <NeedBadge entry={owned} count={count} />
+            <Price row={row} label={label} />
+          </span>
+        </div>
+        {showType && view.typeLine && <span className={`min-w-0 truncate text-xs ${mutedText}`}>{view.typeLine}</span>}
+      </div>
+      {editable && <RowMenu row={row} label={label} moveTargets={moveTargets} format={format} handlers={handlers} />}
+    </li>
+  );
+}
+
 type CardRowsProps = {
   rows: Row[];
   view: DeckView;
@@ -267,18 +497,111 @@ type CardRowsProps = {
   boards: DeckBoard[];
   ownership: Map<string, OwnershipEntry>;
   handlers: Handlers;
+  cardImages: boolean;
+  /** Spread the rows over columns on a wide screen (tight List view only). */
+  columns?: boolean;
+  /** Keep a short board (the commander) in one readable column. */
+  oneColumn?: boolean;
+  onPeek?: (card: PeekedCard | null) => void;
 };
 
-function CardRows({ rows, view, format, editable, boards, ownership, handlers }: CardRowsProps) {
-  const Item = view === "art" ? ArtTile : ListRow;
+const ITEMS = { cards: CardImageTile, art: ArtTile, list: ListRow } as const;
+/** With whole cards on, the List view uses the tight row and goes into columns on wide screens. */
+const ITEMS_WITH_IMAGES = { ...ITEMS, list: CompactListRow } as const;
+
+const LAYOUTS: Record<DeckView, string> = {
+  cards: "grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6",
+  art: "grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-4",
+  list: "flex flex-col divide-y divide-gray-200 dark:divide-gray-800",
+};
+const LAYOUTS_WITH_IMAGES: Record<DeckView, string> = { ...LAYOUTS, list: "flex flex-col" };
+/** Columns for a List view that isn't grouped by type; grouped lists put whole groups in columns instead. */
+// One column beside the preview on a small laptop, so names have room; two or three on wider screens.
+const LIST_COLUMNS = "gap-x-6 md:columns-2 lg:columns-1 xl:columns-2 2xl:columns-3 [&>li]:break-inside-avoid";
+const GROUP_COLUMNS = "gap-x-6 md:columns-2 lg:columns-1 xl:columns-2 2xl:columns-3";
+
+/**
+ * The wide-screen List view's left column: the commander as a whole card,
+ * and the card you're hovering beside it. Stays put while the list scrolls.
+ */
+function PreviewPane({ commanders, peek }: { commanders: Row[]; peek: PeekedCard | null }) {
+  const hasCommander = commanders.length > 0;
   return (
-    <ul
-      className={
-        view === "art"
-          ? "grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-4"
-          : "flex flex-col divide-y divide-gray-200 dark:divide-gray-800"
-      }
-    >
+    <aside aria-label="Card preview" className="sticky top-36 hidden self-start lg:block">
+      <div className="relative min-h-[360px] w-[340px]">
+        {commanders.map((row) => (
+          <div key={row.view.id} className="mb-3 flex w-[244px] flex-col gap-1">
+            <Link href={`/card/${row.view.id}`} className="block">
+              <Faces name={row.view.name} images={row.view.cardImages.slice(0, 1)} size="peek" />
+            </Link>
+            <span className="text-sm">
+              <Price row={row} label={`${row.view.name} (Commander)`} />
+            </span>
+          </div>
+        ))}
+        {!hasCommander && !peek && (
+          <p className={`w-[244px] pt-24 text-center text-sm ${mutedText}`}>Hover a card to see it here.</p>
+        )}
+        {peek && (
+          <div
+            role="tooltip"
+            aria-label={`${peek.name} card`}
+            // Over the lower part of the commander, like a card laid on top. Both faces of a
+            // double-faced card fit side by side across the column.
+            className={`pointer-events-none ${
+              hasCommander ? `absolute top-[150px] ${peek.images.length > 1 ? "left-0" : "left-[96px]"}` : ""
+            }`}
+          >
+            <Faces name={peek.name} images={peek.images.slice(0, 2)} size="pane" />
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+/** On a phone the List view keeps the commander as a whole card above the list. */
+function CommanderCards({ commanders }: { commanders: Row[] }) {
+  if (commanders.length === 0) return null;
+  return (
+    <div className="flex gap-3 lg:hidden">
+      {commanders.map((row) => (
+        <Link key={row.view.id} href={`/card/${row.view.id}`} className="relative block aspect-[488/680] w-[min(244px,45vw)]">
+          {row.view.cardImages[0] ? (
+            <CardImage
+              src={row.view.cardImages[0]}
+              alt={row.view.name}
+              fill
+              sizes="244px"
+              className="rounded-[4.75%/3.5%] object-cover shadow-xl"
+              unoptimized
+            />
+          ) : (
+            <span className="flex h-full items-center justify-center p-3 text-center font-semibold">{row.view.name}</span>
+          )}
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+function CardRows({
+  rows,
+  view,
+  format,
+  editable,
+  boards,
+  ownership,
+  handlers,
+  cardImages,
+  columns = false,
+  oneColumn = false,
+  onPeek,
+}: CardRowsProps) {
+  const Item = (cardImages ? ITEMS_WITH_IMAGES : ITEMS)[view];
+  const layout = (cardImages ? LAYOUTS_WITH_IMAGES : LAYOUTS)[view];
+  return (
+    <ul className={columns ? `block ${oneColumn ? "max-w-xl" : LIST_COLUMNS}` : layout}>
       {rows.map((row) => (
         <Item
           key={`${row.board}:${row.view.id}`}
@@ -289,19 +612,35 @@ function CardRows({ rows, view, format, editable, boards, ownership, handlers }:
           moveTargets={boards.filter((board) => board !== row.board)}
           format={format}
           handlers={handlers}
+          cardImages={cardImages}
+          onPeek={onPeek}
+          showType={columns}
         />
       ))}
     </ul>
   );
 }
 
-/** The deck's cards by board and type, as art tiles or a dense list, with search and sort. */
+/**
+ * The deck's cards by board and type, as whole cards, art tiles or a dense
+ * list, with search and sort.
+ */
 export default function DeckCardList({ cards, format, ownership, editable = true, ...handlers }: DeckCardListProps) {
   const [query, setQuery] = useState("");
-  // Remembered in this browser, for every deck.
-  const [view, setView] = useStoredState<DeckView>("deck:view", "art", isDeckView);
+  // Whole cards (Cards view, list pop-out) are behind a flag until Mat turns them on in production.
+  const cardImages = isFeatureEnabled("deckCardImages");
+  const views: DeckView[] = cardImages ? ["cards", "art", "list"] : ["art", "list"];
+  // Remembered in this browser, for every deck. With whole cards on, everyone
+  // starts on Cards once (new key), then their own pick sticks.
+  const [storedView, setView] = useStoredState<DeckView>(
+    cardImages ? "deck:view:cards" : "deck:view",
+    cardImages ? "cards" : "art",
+    isDeckView,
+  );
+  const view: DeckView = views.includes(storedView) ? storedView : cardImages ? "cards" : "art";
   const [sort, setSort] = useStoredState<DeckSort>("deck:sort", "name", isDeckSort);
   const [grouped, setGrouped] = useStoredState<boolean>("deck:group", true, isBoolean);
+  const [peek, setPeek] = useState<PeekedCard | null>(null);
 
   const rows = useMemo<Row[]>(
     () => cards.map(({ card, count, board }) => ({ view: deckCardView(card), count, board })),
@@ -316,7 +655,10 @@ export default function DeckCardList({ cards, format, ownership, editable = true
     rows.map((row) => row.board),
   );
   const filtered = query.trim() !== "";
-  const common = { view, format, editable, boards, ownership, handlers };
+  const common = { view, format, editable, boards, ownership, handlers, cardImages };
+  const tightList = cardImages && view === "list";
+  const commanders = rows.filter((row) => row.board === "commander");
+  const listCommon = tightList ? { ...common, onPeek: setPeek } : common;
 
   return (
     <div className="flex flex-col gap-6">
@@ -354,7 +696,7 @@ export default function DeckCardList({ cards, format, ownership, editable = true
             role="group"
             aria-label="View"
           >
-            {(["art", "list"] as const).map((option) => (
+            {views.map((option) => (
               <button
                 key={option}
                 type="button"
@@ -366,7 +708,7 @@ export default function DeckCardList({ cards, format, ownership, editable = true
                     : "text-gray-700 hover:text-pink-600 dark:text-gray-300 dark:hover:text-pink-300"
                 }`}
               >
-                {option === "art" ? "Art" : "List"}
+                {DECK_VIEW_LABELS[option]}
               </button>
             ))}
           </div>
@@ -388,6 +730,11 @@ export default function DeckCardList({ cards, format, ownership, editable = true
 
       {filtered && shown.length === 0 && <p className={mutedText}>No cards match.</p>}
 
+      {tightList && <CommanderCards commanders={commanders} />}
+
+      <div className={tightList ? "flex gap-8" : "contents"}>
+        {tightList && <PreviewPane commanders={commanders} peek={peek} />}
+        <div className={tightList ? "flex min-w-0 flex-1 flex-col gap-6" : "contents"}>
       {BOARD_ORDER.map((board) => {
         const boardRows = shown.filter((row) => row.board === board);
         if (boardRows.length === 0) return null;
@@ -398,21 +745,34 @@ export default function DeckCardList({ cards, format, ownership, editable = true
             <h3 className="text-lg font-semibold">
               {label} <span className={`font-normal ${mutedText}`}>({total(boardRows)})</span>
             </h3>
-            {grouped ? (
-              groupByType(boardRows).map(({ group, entries }) => (
-                <div key={group} className="flex flex-col gap-2">
-                  <h4 className={`text-xs font-semibold uppercase tracking-wide ${mutedText}`}>
-                    {CARD_TYPE_GROUP_LABELS[group]} ({total(entries)})
-                  </h4>
-                  <CardRows rows={entries} {...common} />
-                </div>
-              ))
+            {grouped && !(tightList && board === "commander") ? (
+              <div className={tightList ? GROUP_COLUMNS : "flex flex-col gap-3"}>
+                {groupByType(boardRows).map(({ group, entries }) => (
+                  <div
+                    key={group}
+                    className={`flex flex-col ${tightList ? "mb-5 break-inside-avoid gap-1 last:mb-0" : "gap-2"}`}
+                  >
+                    {tightList ? (
+                      <h4 className="px-2 text-sm font-semibold">
+                        {CARD_TYPE_GROUP_LABELS[group]} <span className={`font-normal ${mutedText}`}>({total(entries)})</span>
+                      </h4>
+                    ) : (
+                      <h4 className={`text-xs font-semibold uppercase tracking-wide ${mutedText}`}>
+                        {CARD_TYPE_GROUP_LABELS[group]} ({total(entries)})
+                      </h4>
+                    )}
+                    <CardRows rows={entries} {...listCommon} />
+                  </div>
+                ))}
+              </div>
             ) : (
-              <CardRows rows={boardRows} {...common} />
+              <CardRows rows={boardRows} {...listCommon} columns={tightList} oneColumn={board === "commander"} />
             )}
           </section>
         );
       })}
+        </div>
+      </div>
     </div>
   );
 }

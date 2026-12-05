@@ -9,6 +9,18 @@ import {
   type ThemeId,
 } from "../src/utils/theme/themes";
 
+/**
+ * Dana's first seeded deck. Other specs (deck-card-views) make throwaway
+ * "E2E ..." decks as Dana on the same preview database, sometimes at the
+ * same moment, so those are skipped.
+ */
+function seededDeck(page: Page) {
+  return page
+    .locator('a[href^="/deck/"]:not([href^="/deck/create"])')
+    .filter({ hasNotText: /\bE2E\b/ })
+    .first();
+}
+
 // Look check: drives a deployed preview (E2E_BASE_URL) as each preview test
 // user and walks the main pages, so a new look is checked on the real build
 // before anyone is pointed at it. Every page must load with no errors, no
@@ -231,10 +243,44 @@ for (const { id: look, name } of THEMES) {
 
       await visit(page, problems, "/decks");
       await shot(page, "decks");
-      await page.locator('a[href^="/deck/"]:not([href^="/deck/create"])').first().click();
+      await seededDeck(page).click();
       await page.waitForURL(/\/deck\//);
       await expectLooksRight(page, problems, "deck page");
       await shot(page, "deck");
+
+      // Dana's full 100-card Commander deck, added to her on sign-in.
+      // Its id is topUpDeckId("preview-user-deckbuilder", "Muldrotha Graveyard Value").
+      await visit(page, problems, "/deck/preview-user-deckbuilder--muldrotha-graveyard-value");
+      await expect(page.getByRole("heading", { name: "Muldrotha Graveyard Value" })).toBeVisible();
+      const views = page.getByRole("group", { name: "View" });
+      await views.getByRole("button", { name: "Cards", exact: true }).click();
+      await expect(page.getByRole("img", { name: /^Muldrotha, the Gravetide/ }).first()).toBeVisible();
+      await expectLooksRight(page, problems, "full deck, cards");
+      await shot(page, "full-deck-cards");
+      await views.getByRole("button", { name: "List", exact: true }).click();
+      // The commander stays a whole card in the left column; the rest are rows in columns.
+      const preview = page.getByRole("complementary", { name: "Card preview" });
+      await expect(preview.getByRole("img", { name: /^Muldrotha, the Gravetide/ })).toBeVisible();
+      const solRing = page.getByRole("link", { name: "Sol Ring", exact: true });
+      await expect(solRing).toBeVisible();
+      await expectLooksRight(page, problems, "full deck, list");
+      await page.getByRole("heading", { name: /^Main deck/ }).scrollIntoViewIfNeeded();
+      await shot(page, "full-deck-list");
+      // Hovering a row shows that card beside the commander.
+      await solRing.hover();
+      const peeked = preview.getByRole("tooltip", { name: "Sol Ring card" }).getByRole("img", { name: "Sol Ring" });
+      await expect(peeked).toBeVisible();
+      // Wait out the fade-in from the card back so the shot shows the card.
+      await expect(peeked).toHaveCSS("opacity", "1");
+      await expectLooksRight(page, problems, "full deck, list hover");
+      await shot(page, "full-deck-list-hover");
+      await page.mouse.move(0, 0);
+      // Each row's edit controls sit behind a small menu.
+      await page.getByRole("button", { name: "Edit Sol Ring (Main deck)" }).click();
+      await expect(page.getByRole("button", { name: "Add one Sol Ring (Main deck)" })).toBeVisible();
+      await shot(page, "full-deck-list-menu");
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("button", { name: "Add one Sol Ring (Main deck)" })).toHaveCount(0);
     });
 
     test("Vic: dashboard, collections and decks", async ({ page }) => {
@@ -298,11 +344,20 @@ for (const { id: look, name } of THEMES) {
         trackOptionsProbes(page);
         await signIn(page, "Dana");
         await visit(page, problems, "/decks");
-        await page.locator('a[href^="/deck/"]:not([href^="/deck/create"])').first().click();
+        await seededDeck(page).click();
         await page.waitForURL(/\/deck\//);
         await expectLooksRight(page, problems, "deck page");
         await expectNoSideScroll(page, "deck page");
         await shot(page, "phone-deck");
+
+        // The full Commander deck's List view: commander card on top, then one column of rows.
+        await visit(page, problems, "/deck/preview-user-deckbuilder--muldrotha-graveyard-value");
+        await page.getByRole("group", { name: "View" }).getByRole("button", { name: "List", exact: true }).click();
+        await expect(page.locator('img[alt="Muldrotha, the Gravetide"]:visible')).toHaveCount(1);
+        await expect(page.getByRole("link", { name: "Sol Ring", exact: true })).toBeVisible();
+        await expectLooksRight(page, problems, "phone full deck, list");
+        await expectNoSideScroll(page, "phone full deck, list");
+        await shot(page, "phone-full-deck-list");
       });
     });
   });
@@ -350,7 +405,7 @@ for (const { id: look, name } of THEMES) {
       trackOptionsProbes(page);
       await signIn(page, "Dana");
       await visit(page, problems, "/decks");
-      await page.locator('a[href^="/deck/"]:not([href^="/deck/create"])').first().click();
+      await seededDeck(page).click();
       await page.waitForURL(/\/deck\//);
       await expectLooksRight(page, problems, "deck page");
       await shot(page, "deck");

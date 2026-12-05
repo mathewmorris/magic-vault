@@ -43,6 +43,14 @@ const FLAG_ENV = {
    * redeploy.
    */
   themes: "NEXT_PUBLIC_FEATURE_THEMES",
+  /**
+   * Deck page card views from Reid's feedback (Dec 2026): a Cards view with
+   * each card's whole face (the default), and the List view pops the card
+   * out on hover, or on tap on a phone. Follows aiScanDebug while unset, like
+   * scanReview, so it's on in previews and off in production until it's
+   * turned on there.
+   */
+  deckCardImages: "NEXT_PUBLIC_FEATURE_DECK_CARD_IMAGES",
 } as const;
 
 export type FeatureFlag = keyof typeof FLAG_ENV;
@@ -63,6 +71,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     deckRunV2: process.env.NEXT_PUBLIC_FEATURE_DECK_RUN_V2,
     plainSleeves: process.env.NEXT_PUBLIC_FEATURE_PLAIN_SLEEVES,
     themes: process.env.NEXT_PUBLIC_FEATURE_THEMES,
+    deckCardImages: process.env.NEXT_PUBLIC_FEATURE_DECK_CARD_IMAGES,
   };
 }
 
@@ -71,6 +80,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   scanReview: "aiScanDebug",
   deckRunV2: "aiScanDebug",
   plainSleeves: "aiScanDebug",
+  deckCardImages: "aiScanDebug",
 };
 
 /** Flags that are on while their own variable is unset (or blank). */

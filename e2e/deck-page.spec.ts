@@ -61,7 +61,7 @@ async function addFromPanel(page: Page, name: string, board: string) {
 }
 
 /** Make a deck, fill it, edit it, then delete, recover and destroy it. */
-async function fullRound(page: Page, label: string, problems: string[]) {
+async function fullRound(page: Page, label: string, problems: string[], touch = false) {
   const deck = await mutate<{ id: string }>(page.request, "deck.create", {
     name: `E2E ${label}`,
     format: "standard",
@@ -116,14 +116,43 @@ async function fullRound(page: Page, label: string, problems: string[]) {
     await expect(page.getByLabel("Lightning Bolt (Sideboard) count")).toHaveText("2");
     await expect(page.getByLabel("Lightning Bolt (Main deck) count")).toHaveCount(0);
 
-    // Search, then both views.
+    // Search, then each view. Whole cards (Cards view and the list's pop-out)
+    // are on wherever the deckCardImages flag is: CI and previews.
     await page.getByLabel("Search this deck").fill("bolt");
     await expect(page.getByText("Showing 1 of 2")).toBeVisible();
     await page.getByLabel("Search this deck").fill("");
+    const views = page.getByRole("group", { name: "View" });
+    await expect(views.getByRole("button", { name: "Cards", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("img", { name: "Opt", exact: true })).toBeVisible();
+    await expect(page.getByRole("img", { name: "Lightning Bolt", exact: true })).toBeVisible();
+    await expectAllLoaded(page, problems);
+    await shot(page, `${label}-cards`);
     await page.getByRole("button", { name: "List", exact: true }).click();
     await expect(page.getByRole("button", { name: "List", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByLabel("Opt (Sideboard) count")).toHaveText("1");
     await shot(page, `${label}-list`);
+
+    // The list shows the whole card: on hover, or on a phone a tap opens it.
+    const opt = page.getByRole("link", { name: "Opt", exact: true });
+    if (touch) {
+      await opt.tap();
+      const sheet = page.getByRole("dialog", { name: "Opt" });
+      await expect(sheet.getByRole("img", { name: "Opt", exact: true })).toBeVisible();
+      await expect(sheet.getByRole("link", { name: "Open card page" })).toBeVisible();
+      await expect(page).toHaveURL(/\/deck\//);
+      await expectAllLoaded(page, problems);
+      await shot(page, `${label}-list-tap`);
+      await sheet.getByRole("button", { name: "Close" }).click();
+      await expect(sheet).toHaveCount(0);
+    } else {
+      await opt.hover();
+      const peek = page.getByRole("tooltip", { name: "Opt card" });
+      await expect(peek.getByRole("img", { name: "Opt", exact: true })).toBeVisible();
+      await expectAllLoaded(page, problems);
+      await shot(page, `${label}-list-hover`);
+      await page.mouse.move(0, 0);
+      await expect(peek).toHaveCount(0);
+    }
     await page.getByRole("button", { name: "Art", exact: true }).click();
     await expect(page.getByText(/^Art: .*, © Wizards of the Coast$/).first()).toBeVisible();
     await shot(page, `${label}-art`);
@@ -131,10 +160,12 @@ async function fullRound(page: Page, label: string, problems: string[]) {
     // Notes.
     await page.getByRole("button", { name: "Add notes" }).click();
     await page.getByLabel("Deck notes").fill("Burn them out.");
+    // waitForLoadState("networkidle") is already met by now, so wait for the save itself.
+    const saved = page.waitForResponse((r) => r.url().includes("deck.setDescription") && r.ok());
     await page.getByRole("button", { name: "Save notes" }).click();
+    await saved;
     const notes = page.getByRole("region", { name: "Notes" });
     await expect(notes.getByText("Burn them out.")).toBeVisible();
-    await page.waitForLoadState("networkidle");
     await page.reload();
     await expect(page.getByRole("region", { name: "Notes" }).getByText("Burn them out.")).toBeVisible();
 
@@ -198,7 +229,7 @@ test.describe("phone", () => {
     test(`${user} can build, edit, delete, recover and destroy a deck`, async ({ page }) => {
       const problems = watchPage(page);
       await signIn(page, user);
-      await fullRound(page, `${user}-phone-deck`, problems);
+      await fullRound(page, `${user}-phone-deck`, problems, true);
     });
   }
 });

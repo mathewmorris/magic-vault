@@ -2,6 +2,7 @@ import {
   boardLabel,
   boardsFor,
   deckArtCrop,
+  deckCardImages,
   deckCardPrice,
   deckCardView,
   deckSummary,
@@ -51,6 +52,33 @@ describe("deckArtCrop", () => {
 
   test("is null when there's no art", () => {
     expect(deckArtCrop(buildSource({ image_uris: null }))).toBeNull();
+  });
+});
+
+describe("deckCardImages", () => {
+  test("is the one whole-card image for a normal card", () => {
+    const card = buildSource({ image_uris: { normal: "https://cards.scryfall.io/normal/bolt.jpg" } });
+    expect(deckCardImages(card)).toEqual(["https://cards.scryfall.io/normal/bolt.jpg"]);
+  });
+
+  test("is front then back for a double-faced card", () => {
+    const card = buildSource({
+      image_uris: null,
+      card_faces: [{ image_uris: { normal: "front.jpg" } }, { image_uris: { normal: "back.jpg" } }],
+    });
+    expect(deckCardImages(card)).toEqual(["front.jpg", "back.jpg"]);
+  });
+
+  test("keeps one image for a split or adventure card, which has faces but one picture", () => {
+    const card = buildSource({
+      image_uris: { normal: "whole.jpg" },
+      card_faces: [{ name: "Fire" }, { name: "Ice" }] as unknown,
+    });
+    expect(deckCardImages(card)).toEqual(["whole.jpg"]);
+  });
+
+  test("is empty when there are no images", () => {
+    expect(deckCardImages(buildSource({ image_uris: null }))).toEqual([]);
   });
 });
 
