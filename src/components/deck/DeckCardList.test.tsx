@@ -151,12 +151,47 @@ describe("with whole cards on", () => {
     fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
-  test("the List view puts the type line under the name", () => {
-    renderList();
+  test("the List view shows 2x, the type under the name, and edits from a small menu", () => {
+    const handlers = { onIncrement: jest.fn(), onDecrement: jest.fn(), onMove: jest.fn() };
+    render(<DeckCardList cards={cards} format="standard" ownership={new Map()} {...handlers} />);
     fireEvent.click(screen.getByRole("button", { name: "List" }));
     const row = screen.getByRole("link", { name: "Lightning Bolt" }).closest("li")!;
+    expect(row.textContent).toMatch(/^2xLightning Bolt/);
     expect(within(row).getByText("Instant")).toBeTruthy();
-    expect(within(row).getByRole("button", { name: /^Add one Lightning Bolt/ })).toBeTruthy();
+    expect(within(row).queryByRole("button", { name: /^Add one/ })).toBeNull();
+
+    fireEvent.click(within(row).getByRole("button", { name: "Edit Lightning Bolt (Main deck)" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Add one Lightning Bolt (Main deck)" }));
+    expect(handlers.onIncrement).toHaveBeenCalledWith("bolt", "main");
+    fireEvent.click(within(row).getByRole("button", { name: "Move to Sideboard" }));
+    expect(handlers.onMove).toHaveBeenCalledWith("bolt", "main", "side");
+    expect(within(row).queryByRole("button", { name: "Move to Sideboard" })).toBeNull();
+  });
+
+  test("the List view flags only a shortfall", () => {
+    const ownership = new Map([
+      ["bolt", { owned: 1 }],
+      ["delver", { owned: 3 }],
+    ]) as unknown as Parameters<typeof DeckCardList>[0]["ownership"];
+    const handlers = { onIncrement: jest.fn(), onDecrement: jest.fn(), onMove: jest.fn() };
+    render(<DeckCardList cards={cards} format="standard" ownership={ownership} {...handlers} />);
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    const bolt = screen.getByRole("link", { name: "Lightning Bolt" }).closest("li")!;
+    expect(within(bolt).getByText("need 1")).toBeTruthy();
+    const delverRow = screen.getAllByRole("link", { name: /^Delver of Secrets/ })[0]!.closest("li")!;
+    expect(delverRow.textContent).not.toMatch(/need|own/);
+  });
+
+  test("the List view keeps the commander as a whole card", () => {
+    const commanderDeck = [
+      { card: card({ id: "atraxa", name: "Atraxa, Praetors' Voice", type_line: "Legendary Creature" }), count: 1, board: "commander" },
+      ...cards,
+    ] as unknown as DeckCardEntry[];
+    const handlers = { onIncrement: jest.fn(), onDecrement: jest.fn(), onMove: jest.fn() };
+    render(<DeckCardList cards={commanderDeck} format="commander" ownership={new Map()} {...handlers} />);
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    expect(screen.getByRole("img", { name: "Atraxa, Praetors' Voice" })).toBeTruthy();
+    expect(screen.queryByRole("img", { name: "Lightning Bolt" })).toBeNull();
   });
 });
 

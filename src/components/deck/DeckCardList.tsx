@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { chip, iconButton, selectInput, textInput } from "~/components/collection/ui";
 import { mutedText } from "~/components/home/styles";
 import ManaSymbols from "~/components/ManaSymbols";
@@ -357,50 +357,94 @@ function Stepper({ row, label, handlers }: Pick<RowProps, "row" | "label" | "han
   );
 }
 
-function MoveSelect({ row, label, moveTargets, format, handlers }: Omit<RowProps, "owned" | "editable" | "cardImages">) {
-  const { view, board } = row;
-  if (moveTargets.length === 0) return null;
+/** Only the shortfall: nothing when you own enough, a small red "need N" when you don't. */
+function NeedBadge({ entry, count }: { entry: OwnershipEntry | undefined; count: number }) {
+  if (!entry) return null;
+  const need = count - Math.min(entry.owned, count);
+  if (need <= 0) return null;
   return (
-    <select
-      aria-label={`Move ${label}`}
-      className={`${selectInput} w-auto min-w-0 shrink-0 py-0.5 text-xs`}
-      value=""
-      disabled={handlers.disabled}
-      onChange={(e) => {
-        const to = moveTargets.find((target) => target === e.target.value);
-        if (to) handlers.onMove(view.id, board, to);
-      }}
+    <span
+      className="shrink-0 text-xs font-semibold text-red-600 dark:text-red-400"
+      title={`You own ${entry.owned} in your collections, in any printing`}
     >
-      <option value="" disabled>
-        Move to
-      </option>
-      {moveTargets.map((target) => (
-        <option key={target} value={target}>
-          {boardLabel(target, format)}
-        </option>
-      ))}
-    </select>
+      need {need}
+    </span>
+  );
+}
+
+/** The row's edit controls, tucked behind one small button so the list stays clean. */
+function RowMenu({ row, label, moveTargets, format, handlers }: Omit<RowProps, "owned" | "editable" | "cardImages">) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  const { view, board } = row;
+  return (
+    <div ref={ref} className="relative shrink-0">
+      <button
+        type="button"
+        className="rounded-full px-1.5 text-lg leading-none text-gray-500 hover:text-pink-600 dark:hover:text-pink-300"
+        aria-label={`Edit ${label}`}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        ⋯
+      </button>
+      {open && (
+        <div
+          role="group"
+          aria-label={`Edit ${label}`}
+          className="absolute right-0 top-full z-20 mt-1 flex w-44 flex-col gap-2 rounded-xl border border-gray-200 bg-white p-2 shadow-lg dark:border-gray-800 dark:bg-gray-950"
+        >
+          <Stepper row={row} label={label} handlers={handlers} />
+          {moveTargets.map((target) => (
+            <button
+              key={target}
+              type="button"
+              className="rounded-lg px-2 py-1 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-900"
+              disabled={handlers.disabled}
+              onClick={() => {
+                setOpen(false);
+                handlers.onMove(view.id, board, target);
+              }}
+            >
+              Move to {boardLabel(target, format)}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
 /**
- * A tight two-line row: count, name and price on top, mana cost, type,
- * ownership and the move menu under the name. Short enough to sit in
- * columns on a wide screen.
+ * A tight row: "2x", the name and its cost on one line with the price, the
+ * type under the name. Only a shortfall shows ("need 1"), and the edit
+ * controls sit behind a small menu. Short enough for columns on a wide screen.
  */
 function CompactListRow({ row, label, owned, editable, moveTargets, format, handlers, cardImages }: RowProps) {
   const { view, count } = row;
   return (
-    <li className="flex break-inside-avoid items-center gap-3 border-b border-gray-200 py-2 last:border-b-0 dark:border-gray-800">
-      {editable ? (
-        <Stepper row={row} label={label} handlers={handlers} />
-      ) : (
-        <span className="w-6 shrink-0 text-right font-semibold tabular-nums" aria-label={`${label} count`}>
-          {count}
-        </span>
-      )}
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <div className="flex min-w-0 items-baseline gap-2">
+    <li className="flex break-inside-avoid items-center gap-2 border-b border-gray-200 py-1.5 last:border-b-0 dark:border-gray-800">
+      <span className="w-7 shrink-0 text-right text-sm font-semibold tabular-nums">
+        <span aria-label={`${label} count`}>{count}</span>
+        <span aria-hidden="true">x</span>
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 items-center gap-2">
           <CardPeek
             href={`/card/${view.id}`}
             name={view.name}
@@ -409,25 +453,19 @@ function CompactListRow({ row, label, owned, editable, moveTargets, format, hand
           >
             {view.name}
           </CardPeek>
-          <span className="ml-auto">
-            <Price row={row} label={label} />
-          </span>
-        </div>
-        <div className="flex min-w-0 items-center gap-2">
           {view.manaCost && (
             <span className="shrink-0 text-xs">
               <ManaSymbols cost={view.manaCost} size="sm" />
             </span>
           )}
-          {view.typeLine && <span className={`min-w-0 truncate text-xs ${mutedText}`}>{view.typeLine}</span>}
           <span className="ml-auto flex shrink-0 items-center gap-2">
-            <OwnedBadge entry={owned} count={row.count} />
-            {editable && (
-              <MoveSelect row={row} label={label} moveTargets={moveTargets} format={format} handlers={handlers} />
-            )}
+            <NeedBadge entry={owned} count={count} />
+            <Price row={row} label={label} />
           </span>
         </div>
+        {view.typeLine && <span className={`min-w-0 truncate text-xs ${mutedText}`}>{view.typeLine}</span>}
       </div>
+      {editable && <RowMenu row={row} label={label} moveTargets={moveTargets} format={format} handlers={handlers} />}
     </li>
   );
 }
@@ -590,13 +628,16 @@ export default function DeckCardList({ cards, format, ownership, editable = true
         const boardRows = shown.filter((row) => row.board === board);
         if (boardRows.length === 0) return null;
         const label = boardLabel(board, format);
+        // In the List view the commander stays a whole card at the top, not a row.
+        const commanderCards = tightList && board === "commander";
+        const boardCommon = commanderCards ? { ...common, view: "cards" as const } : common;
 
         return (
           <section key={board} aria-label={label} className="flex flex-col gap-3">
             <h3 className="text-lg font-semibold">
               {label} <span className={`font-normal ${mutedText}`}>({total(boardRows)})</span>
             </h3>
-            {grouped ? (
+            {grouped && !commanderCards ? (
               <div className={tightList ? "gap-x-8 lg:columns-2 2xl:columns-3" : "flex flex-col gap-3"}>
                 {groupByType(boardRows).map(({ group, entries }) => (
                   <div
@@ -604,14 +645,14 @@ export default function DeckCardList({ cards, format, ownership, editable = true
                     className={`flex flex-col gap-2 ${tightList ? "mb-5 break-inside-avoid last:mb-0" : ""}`}
                   >
                     <h4 className={`text-xs font-semibold uppercase tracking-wide ${mutedText}`}>
-                      {CARD_TYPE_GROUP_LABELS[group]} ({total(entries)})
+                      {CARD_TYPE_GROUP_LABELS[group]} {tightList ? total(entries) : `(${total(entries)})`}
                     </h4>
                     <CardRows rows={entries} {...common} />
                   </div>
                 ))}
               </div>
             ) : (
-              <CardRows rows={boardRows} {...common} columns={tightList} />
+              <CardRows rows={boardRows} {...boardCommon} columns={tightList && !commanderCards} />
             )}
           </section>
         );

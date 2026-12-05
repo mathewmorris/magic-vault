@@ -258,11 +258,20 @@ for (const { id: look, name } of THEMES) {
       await expectLooksRight(page, problems, "full deck, cards");
       await shot(page, "full-deck-cards");
       await views.getByRole("button", { name: "List", exact: true }).click();
-      await expect(page.getByRole("link", { name: "Muldrotha, the Gravetide", exact: true })).toBeVisible();
+      // The commander stays a whole card at the top; the rest are rows.
+      await expect(page.getByRole("img", { name: /^Muldrotha, the Gravetide/ }).first()).toBeVisible();
+      await expect(page.getByRole("link", { name: "Sol Ring", exact: true })).toBeVisible();
       await expectLooksRight(page, problems, "full deck, list");
+      await shot(page, "full-deck-list-top");
       await page.getByRole("heading", { name: /^Main deck/ }).scrollIntoViewIfNeeded();
       await page.mouse.wheel(0, 260);
       await shot(page, "full-deck-list");
+      // Each row's edit controls sit behind a small menu.
+      await page.getByRole("button", { name: "Edit Sol Ring (Main deck)" }).click();
+      await expect(page.getByRole("button", { name: "Add one Sol Ring (Main deck)" })).toBeVisible();
+      await shot(page, "full-deck-list-menu");
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("button", { name: "Add one Sol Ring (Main deck)" })).toHaveCount(0);
     });
 
     test("Vic: dashboard, collections and decks", async ({ page }) => {
