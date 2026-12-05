@@ -31,9 +31,45 @@ import CardPeek, { Faces, type PeekedCard } from "./CardPeek";
 
 export type DeckCardEntry = RouterOutputs["deck"]["getById"]["cards"][number];
 
-export type DeckView = "cards" | "art" | "list";
-const DECK_VIEW_LABELS: Record<DeckView, string> = { cards: "Cards", art: "Art", list: "List" };
-const isDeckView = (value: unknown): value is DeckView => value === "cards" || value === "art" || value === "list";
+export type DeckView = "cards" | "stacked" | "art" | "list";
+const DECK_VIEW_LABELS: Record<DeckView, string> = { cards: "Cards", stacked: "Stacked", art: "Art", list: "List" };
+const isDeckView = (value: unknown): value is DeckView =>
+  value === "cards" || value === "stacked" || value === "art" || value === "list";
+/** The views drawn as rows or tiles; Stacked draws its own stacks. */
+type RowView = Exclude<DeckView, "stacked">;
+
+export type CardSize = "small" | "medium" | "large";
+const CARD_SIZES: CardSize[] = ["small", "medium", "large"];
+const CARD_SIZE_LABELS: Record<CardSize, string> = { small: "S", medium: "M", large: "L" };
+const CARD_SIZE_NAMES: Record<CardSize, string> = { small: "Small cards", medium: "Medium cards", large: "Large cards" };
+const isCardSize = (value: unknown): value is CardSize => value === "small" || value === "medium" || value === "large";
+/** The Cards view's grid at each card size. Medium is the size it always had. */
+const CARD_GRID: Record<CardSize, string> = {
+  small: "grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8",
+  medium: "grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6",
+  large: "grid grid-cols-1 gap-x-4 gap-y-6 min-[420px]:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4",
+};
+/** The Stacked view's columns of stacks at each card size. */
+const STACK_GRID: Record<CardSize, string> = {
+  small: "grid-cols-3 min-[480px]:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8",
+  medium: "grid-cols-2 min-[480px]:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6",
+  large: "grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4",
+};
+
+export type OwnFilter = "all" | "need" | "have";
+const OWN_FILTERS: OwnFilter[] = ["all", "need", "have"];
+const OWN_FILTER_LABELS: Record<OwnFilter, string> = { all: "All cards", need: "Cards I need", have: "Cards I have" };
+const isOwnFilter = (value: unknown): value is OwnFilter => value === "all" || value === "need" || value === "have";
+
+/** Does a card pass the ownership filter? Cards with no ownership info only show under "All cards". */
+export function passesOwnFilter(entry: OwnershipEntry | undefined, filter: OwnFilter): boolean {
+  if (filter === "all") return true;
+  if (!entry) return false;
+  return filter === "need" ? entry.missing > 0 : entry.missing === 0;
+}
+
+/** Where a type's section starts, for the type list to jump to. */
+const typeAnchor = (board: DeckBoard, group: string) => `deck-${board}-${group}`;
 const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
 
 const BOARD_ORDER: DeckBoard[] = ["commander", "main", "side"];
@@ -489,9 +525,163 @@ function CompactListRow({
   );
 }
 
+/** One card in a stack: only its top strip, with the name and cost, shows until the last card. */
+function StackedCard({ row, label }: { row: Row; label: string }) {
+  const { view, count } = row;
+  const src = view.cardImages[0] ?? null;
+  return (
+    // Each card after the first slides up over the one before, leaving that one's
+    // name strip showing. A margin in % is a share of the stack's width, so the
+    // strip stays the same share of the card at any size.
+    <li className="relative -mt-[118%] first:mt-0">
+      <CardPeek
+        href={`/card/${view.id}`}
+        name={view.name}
+        images={view.cardImages}
+        className="relative block aspect-[488/680] overflow-hidden rounded-[4.75%/3.5%] bg-gradient-to-br from-purple-100 to-pink-100 shadow-[0_-2px_6px_rgba(0,0,0,0.35)] ring-pink-500 transition hover:ring-2 focus-visible:ring-2 dark:from-purple-950 dark:to-gray-900"
+      >
+        {src ? (
+          <CardImage
+            src={src}
+            alt={view.name}
+            fill
+            sizes="(min-width: 1280px) 15vw, (min-width: 1024px) 18vw, (min-width: 768px) 24vw, (min-width: 480px) 32vw, 48vw"
+            className="object-cover"
+            unoptimized
+          />
+        ) : (
+          <span className="block px-2 pt-2 text-sm font-semibold">{view.name}</span>
+        )}
+      </CardPeek>
+      {count > 1 && (
+        <span
+          className="pointer-events-none absolute -left-1.5 top-[3%] rounded-full bg-pink-600 px-1.5 text-xs font-bold tabular-nums text-white shadow"
+          aria-label={`${label} count`}
+        >
+          x{count}
+        </span>
+      )}
+    </li>
+  );
+}
+
+/** Stacks by type when grouped, by mana value otherwise (lands in their own stack). */
+function stacksFor<T extends Row>(rows: T[], grouped: boolean): { key: string; label: string; rows: T[] }[] {
+  if (grouped) {
+    return groupByType(rows).map(({ group, entries }) => ({
+      key: group,
+      label: CARD_TYPE_GROUP_LABELS[group],
+      rows: entries,
+    }));
+  }
+  const lands = rows.filter((row) => row.view.group === "lands");
+  const byCost = new Map<number, T[]>();
+  for (const row of rows) {
+    if (row.view.group === "lands") continue;
+    const cost = Math.min(Math.floor(row.view.manaValue), 7);
+    byCost.set(cost, [...(byCost.get(cost) ?? []), row]);
+  }
+  const stacks = [...byCost.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([cost, inStack]) => ({ key: `mv${cost}`, label: cost === 7 ? "7+ mana" : `${cost} mana`, rows: inStack }));
+  return lands.length > 0 ? [...stacks, { key: "lands", label: "Lands", rows: lands }] : stacks;
+}
+
+/**
+ * Cards overlapped in stacks, like a deck builder's table: each card shows its
+ * name and cost, and hovering (or tapping on a phone) shows the whole card.
+ */
+function StackedBoard({
+  rows,
+  grouped,
+  format,
+  board,
+  size,
+}: {
+  rows: Row[];
+  grouped: boolean;
+  format: string;
+  board: DeckBoard;
+  size: CardSize;
+}) {
+  return (
+    <div className={`grid items-start gap-x-3 gap-y-6 ${STACK_GRID[size]}`}>
+      {stacksFor(rows, grouped).map((stack) => (
+        <div
+          key={stack.key}
+          id={grouped ? typeAnchor(board, stack.key) : undefined}
+          className="flex min-w-0 scroll-mt-36 flex-col gap-2"
+        >
+          <h4 className={`text-xs font-semibold uppercase tracking-wide ${mutedText}`}>
+            {stack.label} ({total(stack.rows)})
+          </h4>
+          <ul className="flex flex-col" aria-label={stack.label}>
+            {stack.rows.map((row) => (
+              <StackedCard
+                key={`${row.board}:${row.view.id}`}
+                row={row}
+                label={`${row.view.name} (${boardLabel(row.board, format)})`}
+              />
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+type TypeJump = { id: string; label: string; count: number };
+
+/**
+ * The deck's card types as a short list on a wide screen; a click jumps to
+ * that type's section. Folds down to its heading to get out of the way.
+ */
+function TypeNav({ types, onJump, onTop }: { types: TypeJump[]; onJump: (id: string) => void; onTop: () => void }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <nav aria-label="Card types" className="sticky top-36 hidden w-40 shrink-0 self-start xl:block">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls="deck-type-nav"
+        className="flex w-full items-center gap-2 px-2 py-1 text-sm font-semibold hover:text-pink-600 dark:hover:text-pink-300"
+        onClick={() => setOpen(!open)}
+      >
+        <span aria-hidden className={`inline-block text-xs transition-transform ${open ? "" : "-rotate-90"}`}>
+          &#9662;
+        </span>
+        Card types
+      </button>
+      <ul id="deck-type-nav" className={open ? "mt-1 flex flex-col" : "hidden"}>
+        {types.map((type) => (
+          <li key={type.id}>
+            <button
+              type="button"
+              className="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-sm hover:bg-gray-100 hover:text-pink-600 dark:hover:bg-gray-800 dark:hover:text-pink-300"
+              onClick={() => onJump(type.id)}
+            >
+              {type.label}
+              <span className={`tabular-nums ${mutedText}`}>{type.count}</span>
+            </button>
+          </li>
+        ))}
+        <li>
+          <button
+            type="button"
+            className={`mt-2 w-full rounded px-2 py-1 text-left text-sm ${mutedText} hover:text-pink-600 dark:hover:text-pink-300`}
+            onClick={onTop}
+          >
+            Scroll to top
+          </button>
+        </li>
+      </ul>
+    </nav>
+  );
+}
+
 type CardRowsProps = {
   rows: Row[];
-  view: DeckView;
+  view: RowView;
   format: string;
   editable: boolean;
   boards: DeckBoard[];
@@ -503,22 +693,26 @@ type CardRowsProps = {
   /** Keep a short board (the commander) in one readable column. */
   oneColumn?: boolean;
   onPeek?: (card: PeekedCard | null) => void;
+  /** The Cards view's card size, when the size control is on. */
+  size?: CardSize;
 };
 
 const ITEMS = { cards: CardImageTile, art: ArtTile, list: ListRow } as const;
 /** With whole cards on, the List view uses the tight row and goes into columns on wide screens. */
 const ITEMS_WITH_IMAGES = { ...ITEMS, list: CompactListRow } as const;
 
-const LAYOUTS: Record<DeckView, string> = {
+const LAYOUTS: Record<RowView, string> = {
   cards: "grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6",
   art: "grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-4",
   list: "flex flex-col divide-y divide-gray-200 dark:divide-gray-800",
 };
-const LAYOUTS_WITH_IMAGES: Record<DeckView, string> = { ...LAYOUTS, list: "flex flex-col" };
+const LAYOUTS_WITH_IMAGES: Record<RowView, string> = { ...LAYOUTS, list: "flex flex-col" };
 /** Columns for a List view that isn't grouped by type; grouped lists put whole groups in columns instead. */
 // One column beside the preview on a small laptop, so names have room; two or three on wider screens.
 const LIST_COLUMNS = "gap-x-6 md:columns-2 lg:columns-1 xl:columns-2 2xl:columns-3 [&>li]:break-inside-avoid";
 const GROUP_COLUMNS = "gap-x-6 md:columns-2 lg:columns-1 xl:columns-2 2xl:columns-3";
+/** With the card type list beside the preview there is less room, so each step gets one column fewer. */
+const GROUP_COLUMNS_BESIDE_NAV = "gap-x-6 md:columns-2 lg:columns-1 2xl:columns-2";
 
 /**
  * The wide-screen List view's left column: the commander as a whole card,
@@ -597,9 +791,10 @@ function CardRows({
   columns = false,
   oneColumn = false,
   onPeek,
+  size,
 }: CardRowsProps) {
   const Item = (cardImages ? ITEMS_WITH_IMAGES : ITEMS)[view];
-  const layout = (cardImages ? LAYOUTS_WITH_IMAGES : LAYOUTS)[view];
+  const layout = view === "cards" && size ? CARD_GRID[size] : (cardImages ? LAYOUTS_WITH_IMAGES : LAYOUTS)[view];
   return (
     <ul className={columns ? `block ${oneColumn ? "max-w-xl" : LIST_COLUMNS}` : layout}>
       {rows.map((row) => (
@@ -629,7 +824,13 @@ export default function DeckCardList({ cards, format, ownership, editable = true
   const [query, setQuery] = useState("");
   // Whole cards (Cards view, list pop-out) are behind a flag until Mat turns them on in production.
   const cardImages = isFeatureEnabled("deckCardImages");
-  const views: DeckView[] = cardImages ? ["cards", "art", "list"] : ["art", "list"];
+  // The Stacked view and folding boards (issue 153) wait on their own flag.
+  const stacks = cardImages && isFeatureEnabled("deckStacks");
+  const views: DeckView[] = stacks
+    ? ["cards", "stacked", "art", "list"]
+    : cardImages
+      ? ["cards", "art", "list"]
+      : ["art", "list"];
   // Remembered in this browser, for every deck. With whole cards on, everyone
   // starts on Cards once (new key), then their own pick sticks.
   const [storedView, setView] = useStoredState<DeckView>(
@@ -641,29 +842,75 @@ export default function DeckCardList({ cards, format, ownership, editable = true
   const [sort, setSort] = useStoredState<DeckSort>("deck:sort", "name", isDeckSort);
   const [grouped, setGrouped] = useStoredState<boolean>("deck:group", true, isBoolean);
   const [peek, setPeek] = useState<PeekedCard | null>(null);
+  // Boards folded shut with their heading, e.g. a Commander deck's 99 while you look at the commander.
+  const [collapsed, setCollapsed] = useState<DeckBoard[]>([]);
+  const [size, setSize] = useStoredState<CardSize>("deck:size", "medium", isCardSize);
+  const [ownFilter, setOwnFilter] = useStoredState<OwnFilter>("deck:own", "all", isOwnFilter);
+  const top = useRef<HTMLDivElement>(null);
 
   const rows = useMemo<Row[]>(
     () => cards.map(({ card, count, board }) => ({ view: deckCardView(card), count, board })),
     [cards],
   );
+  // The ownership filter is part of the toolbar, which waits on the Stacked view's flag.
+  const activeOwnFilter: OwnFilter = stacks && ownership.size > 0 ? ownFilter : "all";
   const shown = useMemo(
-    () => sortDeckEntries(rows.filter((row) => matchesQuery(row.view, query)), sort),
-    [rows, query, sort],
+    () =>
+      sortDeckEntries(
+        rows.filter(
+          (row) =>
+            matchesQuery(row.view, query) &&
+            passesOwnFilter(ownership.get(row.view.id), activeOwnFilter),
+        ),
+        sort,
+      ),
+    [rows, query, sort, ownership, activeOwnFilter],
   );
   const boards = boardsFor(
     format,
     rows.map((row) => row.board),
   );
-  const filtered = query.trim() !== "";
-  const common = { view, format, editable, boards, ownership, handlers, cardImages };
+  const filtered = query.trim() !== "" || activeOwnFilter !== "all";
+  const rowView: RowView = view === "stacked" ? "cards" : view;
+  const common = {
+    view: rowView,
+    format,
+    editable,
+    boards,
+    ownership,
+    handlers,
+    cardImages,
+    size: stacks ? size : undefined,
+  };
+  const sized = stacks && (view === "cards" || view === "stacked");
+  // The type list follows the main deck (or whatever board there is), when cards are grouped by type.
+  const navBoard: DeckBoard = shown.some((row) => row.board === "main") ? "main" : (shown[0]?.board ?? "main");
+  const types: TypeJump[] =
+    stacks && grouped
+      ? groupByType(shown.filter((row) => row.board === navBoard)).map(({ group, entries }) => ({
+          id: typeAnchor(navBoard, group),
+          label: CARD_TYPE_GROUP_LABELS[group],
+          count: total(entries),
+        }))
+      : [];
+  const jump = (id: string) => {
+    setCollapsed(collapsed.filter((b) => b !== navBoard));
+    // After the board unfolds, so the section has somewhere to be.
+    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
+  const toTop = () => top.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   const tightList = cardImages && view === "list";
   const commanders = rows.filter((row) => row.board === "commander");
   const listCommon = tightList ? { ...common, onPeek: setPeek } : common;
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2" role="search" aria-label="Find cards in this deck">
-        <div className="flex flex-wrap items-center gap-2">
+      <div ref={top} className="flex scroll-mt-36 flex-col gap-2" role="search" aria-label="Find cards in this deck">
+        <div
+          className={`flex flex-wrap items-center gap-2 ${
+            stacks ? "rounded-xl border border-gray-200 p-2 dark:border-gray-800" : ""
+          }`}
+        >
           <input
             type="search"
             aria-label="Search this deck"
@@ -688,6 +935,24 @@ export default function DeckCardList({ cards, format, ownership, editable = true
               ))}
             </select>
           </label>
+          {stacks && ownership.size > 0 && (
+            <label className="flex items-center gap-2 text-sm">
+              <span className={mutedText}>Show</span>
+              <select
+                className={selectInput}
+                value={ownFilter}
+                onChange={(e) => {
+                  if (isOwnFilter(e.target.value)) setOwnFilter(e.target.value);
+                }}
+              >
+                {OWN_FILTERS.map((option) => (
+                  <option key={option} value={option}>
+                    {OWN_FILTER_LABELS[option]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <button type="button" aria-pressed={grouped} className={chip(grouped)} onClick={() => setGrouped(!grouped)}>
             Group by type
           </button>
@@ -712,6 +977,51 @@ export default function DeckCardList({ cards, format, ownership, editable = true
               </button>
             ))}
           </div>
+          {sized && (
+            <div
+              className="inline-flex rounded-full border border-gray-300 p-0.5 dark:border-gray-700"
+              role="group"
+              aria-label="Card size"
+            >
+              {CARD_SIZES.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={size === option}
+                  aria-label={CARD_SIZE_NAMES[option]}
+                  title={CARD_SIZE_NAMES[option]}
+                  onClick={() => setSize(option)}
+                  className={`rounded-full px-2.5 py-1 text-sm font-medium transition ${
+                    size === option
+                      ? "bg-pink-600 text-white"
+                      : "text-gray-700 hover:text-pink-600 dark:text-gray-300 dark:hover:text-pink-300"
+                  }`}
+                >
+                  {CARD_SIZE_LABELS[option]}
+                </button>
+              ))}
+            </div>
+          )}
+          {types.length > 0 && (
+            // The wide screen has the type list beside the deck instead.
+            <select
+              aria-label="Jump to a card type"
+              className={`${selectInput} w-auto xl:hidden`}
+              value=""
+              onChange={(e) => {
+                if (e.target.value) jump(e.target.value);
+              }}
+            >
+              <option value="" disabled>
+                Jump to
+              </option>
+              {types.map((type) => (
+                <option key={type.id} value={type.id}>
+                  {type.label} ({type.count})
+                </option>
+              ))}
+            </select>
+          )}
         </div>
         {filtered && (
           <p className={`text-sm ${mutedText}`} aria-live="polite">
@@ -720,9 +1030,12 @@ export default function DeckCardList({ cards, format, ownership, editable = true
             <button
               type="button"
               className="font-semibold text-pink-600 underline dark:text-pink-300"
-              onClick={() => setQuery("")}
+              onClick={() => {
+                setQuery("");
+                setOwnFilter("all");
+              }}
             >
-              Clear search
+              {query.trim() !== "" ? "Clear search" : "Show all cards"}
             </button>
           </p>
         )}
@@ -730,6 +1043,9 @@ export default function DeckCardList({ cards, format, ownership, editable = true
 
       {filtered && shown.length === 0 && <p className={mutedText}>No cards match.</p>}
 
+      <div className={types.length > 0 ? "flex gap-6" : "contents"}>
+        {types.length > 0 && <TypeNav types={types} onJump={jump} onTop={toTop} />}
+        <div className={types.length > 0 ? "flex min-w-0 flex-1 flex-col gap-6" : "contents"}>
       {tightList && <CommanderCards commanders={commanders} />}
 
       <div className={tightList ? "flex gap-8" : "contents"}>
@@ -739,18 +1055,41 @@ export default function DeckCardList({ cards, format, ownership, editable = true
         const boardRows = shown.filter((row) => row.board === board);
         if (boardRows.length === 0) return null;
         const label = boardLabel(board, format);
+        const folded = collapsed.includes(board);
 
         return (
           <section key={board} aria-label={label} className="flex flex-col gap-3">
             <h3 className="text-lg font-semibold">
-              {label} <span className={`font-normal ${mutedText}`}>({total(boardRows)})</span>
+              {stacks ? (
+                <button
+                  type="button"
+                  aria-expanded={!folded}
+                  aria-controls={`deck-board-${board}`}
+                  className="inline-flex items-center gap-2 hover:text-pink-600 dark:hover:text-pink-300"
+                  onClick={() => setCollapsed(folded ? collapsed.filter((b) => b !== board) : [...collapsed, board])}
+                >
+                  <span aria-hidden className={`inline-block text-sm transition-transform ${folded ? "-rotate-90" : ""}`}>
+                    &#9662;
+                  </span>
+                  {label} <span className={`font-normal ${mutedText}`}>({total(boardRows)})</span>
+                </button>
+              ) : (
+                <>
+                  {label} <span className={`font-normal ${mutedText}`}>({total(boardRows)})</span>
+                </>
+              )}
             </h3>
-            {grouped && !(tightList && board === "commander") ? (
-              <div className={tightList ? GROUP_COLUMNS : "flex flex-col gap-3"}>
+            {/* A class, not the hidden attribute, which Tailwind's flex would override. */}
+            <div id={`deck-board-${board}`} className={folded ? "hidden" : "contents"}>
+            {view === "stacked" ? (
+              <StackedBoard rows={boardRows} grouped={grouped} format={format} board={board} size={size} />
+            ) : grouped && !(tightList && board === "commander") ? (
+              <div className={tightList ? (types.length > 0 ? GROUP_COLUMNS_BESIDE_NAV : GROUP_COLUMNS) : "flex flex-col gap-3"}>
                 {groupByType(boardRows).map(({ group, entries }) => (
                   <div
                     key={group}
-                    className={`flex flex-col ${tightList ? "mb-5 break-inside-avoid gap-1 last:mb-0" : "gap-2"}`}
+                    id={typeAnchor(board, group)}
+                    className={`flex scroll-mt-36 flex-col ${tightList ? "mb-5 break-inside-avoid gap-1 last:mb-0" : "gap-2"}`}
                   >
                     {tightList ? (
                       <h4 className="px-2 text-sm font-semibold">
@@ -768,9 +1107,12 @@ export default function DeckCardList({ cards, format, ownership, editable = true
             ) : (
               <CardRows rows={boardRows} {...listCommon} columns={tightList} oneColumn={board === "commander"} />
             )}
+            </div>
           </section>
         );
       })}
+        </div>
+      </div>
         </div>
       </div>
     </div>

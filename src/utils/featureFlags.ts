@@ -51,6 +51,13 @@ const FLAG_ENV = {
    * turned on there.
    */
   deckCardImages: "NEXT_PUBLIC_FEATURE_DECK_CARD_IMAGES",
+  /**
+   * Deck page follow-up (issue 153): the Stacked view, folding a board shut
+   * from its heading, and the type sidebar and toolbar. Needs deckCardImages
+   * too. Follows aiScanDebug while unset, so it's on in previews and off in
+   * production until it's turned on there.
+   */
+  deckStacks: "NEXT_PUBLIC_FEATURE_DECK_STACKS",
 } as const;
 
 export type FeatureFlag = keyof typeof FLAG_ENV;
@@ -72,6 +79,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     plainSleeves: process.env.NEXT_PUBLIC_FEATURE_PLAIN_SLEEVES,
     themes: process.env.NEXT_PUBLIC_FEATURE_THEMES,
     deckCardImages: process.env.NEXT_PUBLIC_FEATURE_DECK_CARD_IMAGES,
+    deckStacks: process.env.NEXT_PUBLIC_FEATURE_DECK_STACKS,
   };
 }
 
@@ -81,6 +89,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   deckRunV2: "aiScanDebug",
   plainSleeves: "aiScanDebug",
   deckCardImages: "aiScanDebug",
+  deckStacks: "aiScanDebug",
 };
 
 /** Flags that are on while their own variable is unset (or blank). */
