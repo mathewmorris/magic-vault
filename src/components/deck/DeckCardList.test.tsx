@@ -199,6 +199,60 @@ describe("with whole cards on", () => {
   });
 });
 
+describe("foil marks", () => {
+  const FOIL_FLAG = "NEXT_PUBLIC_FEATURE_DECK_FOIL";
+  const originalFoil = process.env[FOIL_FLAG];
+  beforeEach(() => {
+    process.env[FLAG] = "on";
+    process.env[FOIL_FLAG] = "on";
+  });
+  afterEach(() => {
+    if (originalFoil === undefined) delete process.env[FOIL_FLAG];
+    else process.env[FOIL_FLAG] = originalFoil;
+  });
+
+  const foilDeck = [
+    { card: card({ finishes: ["nonfoil", "foil"] }), count: 2, board: "main", finish: "foil" },
+    { card: delver, count: 1, board: "main", finish: "nonfoil" },
+  ] as unknown as DeckCardEntry[];
+
+  function renderFoilList(onSetFinish?: ReturnType<typeof jest.fn>) {
+    const handlers = { onIncrement: jest.fn(), onDecrement: jest.fn(), onMove: jest.fn(), onSetFinish };
+    render(<DeckCardList cards={foilDeck} format="standard" ownership={new Map()} {...handlers} />);
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+  }
+
+  test("the List view marks a foil copy and leaves a plain one alone", () => {
+    renderFoilList();
+    const bolt = screen.getByRole("link", { name: "Lightning Bolt" }).closest("li")!;
+    expect(within(bolt).getByLabelText("Lightning Bolt (Main deck) is foil")).toBeTruthy();
+    const delverRow = screen.getAllByRole("link", { name: /^Delver of Secrets/ })[0]!.closest("li")!;
+    expect(within(delverRow).queryByLabelText(/is foil|is etched/)).toBeNull();
+  });
+
+  test("the row menu sets the finish, offering only what the card is printed in", () => {
+    const onSetFinish = jest.fn();
+    renderFoilList(onSetFinish);
+    const bolt = screen.getByRole("link", { name: "Lightning Bolt" }).closest("li")!;
+    fireEvent.click(within(bolt).getByRole("button", { name: "Edit Lightning Bolt (Main deck)" }));
+    const picker = within(bolt).getByRole("group", { name: "Lightning Bolt (Main deck) finish" });
+    expect(within(picker).getByRole("button", { name: "Foil" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(picker).queryByRole("button", { name: "Etched" })).toBeNull();
+
+    fireEvent.click(within(picker).getByRole("button", { name: "Not foil" }));
+    expect(onSetFinish).toHaveBeenCalledWith("bolt", "main", "nonfoil");
+  });
+
+  test("no mark and no finish buttons with the flag off", () => {
+    process.env[FOIL_FLAG] = "off";
+    renderFoilList(undefined);
+    const bolt = screen.getByRole("link", { name: "Lightning Bolt" }).closest("li")!;
+    expect(within(bolt).queryByLabelText(/is foil/)).toBeNull();
+    fireEvent.click(within(bolt).getByRole("button", { name: "Edit Lightning Bolt (Main deck)" }));
+    expect(within(bolt).queryByRole("group", { name: /finish/ })).toBeNull();
+  });
+});
+
 describe("with whole cards off", () => {
   beforeEach(() => {
     process.env[FLAG] = "off";

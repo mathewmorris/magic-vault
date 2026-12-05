@@ -281,6 +281,44 @@ for (const { id: look, name } of THEMES) {
       await shot(page, "full-deck-list-menu");
       await page.keyboard.press("Escape");
       await expect(page.getByRole("button", { name: "Add one Sol Ring (Main deck)" })).toHaveCount(0);
+
+      // Foil marker (issue 153): mark Sol Ring foil from its menu, check the
+      // mark sticks after a reload, then put it back. Only in one look, since
+      // the looks run at once on the same deck.
+      if (look === DEFAULT_THEME) {
+        const solRingRow = page.locator("li").filter({ has: solRing });
+        const pickFinish = async (finish: "Foil" | "Not foil") => {
+          await page.getByRole("button", { name: "Edit Sol Ring (Main deck)" }).click();
+          const finishes = page.getByRole("group", { name: "Sol Ring (Main deck) finish" });
+          await expect(finishes.getByRole("button", { name: "Etched" })).toHaveCount(0);
+          await finishes.getByRole("button", { name: finish, exact: true }).click();
+          await page.waitForLoadState("networkidle").catch(() => {});
+        };
+        const foilMark = solRingRow.getByLabel("Sol Ring (Main deck) is foil");
+        try {
+          await pickFinish("Foil");
+          await expect(foilMark).toBeVisible();
+          await page.reload();
+          await expect(foilMark).toBeVisible();
+          await expectLooksRight(page, problems, "full deck, list, foil");
+          await page.getByRole("heading", { name: /^Main deck/ }).scrollIntoViewIfNeeded();
+          await page.mouse.move(0, 0);
+          await shot(page, "full-deck-list-foil");
+          await page.getByRole("button", { name: "Edit Sol Ring (Main deck)" }).click();
+          await expect(
+            page.getByRole("group", { name: "Sol Ring (Main deck) finish" }).getByRole("button", { name: "Foil", exact: true }),
+          ).toHaveAttribute("aria-pressed", "true");
+          await shot(page, "full-deck-list-foil-menu");
+          await page.keyboard.press("Escape");
+        } finally {
+          // Leave the shared preview deck as it was.
+          if ((await foilMark.count()) > 0) await pickFinish("Not foil");
+        }
+        await expect(foilMark).toHaveCount(0);
+        await page.reload();
+        await expect(solRing).toBeVisible();
+        await expect(foilMark).toHaveCount(0);
+      }
     });
 
     test("Vic: dashboard, collections and decks", async ({ page }) => {
