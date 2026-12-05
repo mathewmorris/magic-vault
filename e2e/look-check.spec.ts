@@ -86,10 +86,25 @@ const expectedLook = new WeakMap<Page, { look: ThemeId; mode: Mode }>();
 
 /** Scrolls so the Main deck heading sits just under the sticky header, for shots of the cards. */
 async function showMainDeck(page: Page) {
+  // Park the pointer first, or a card that scrolls under it pops out over the shot.
+  await page.mouse.move(0, 0);
   await page.getByRole("heading", { name: /^Main deck/ }).evaluate((heading) => {
     heading.scrollIntoView({ block: "start" });
     window.scrollBy(0, -140);
   });
+  // Cards load as they scroll into view; wait for the ones on screen, then for their fade-in.
+  await page.waitForFunction(
+    () =>
+      [...document.images]
+        .filter((img) => {
+          const box = img.getBoundingClientRect();
+          return box.bottom > 0 && box.top < window.innerHeight && box.width > 0;
+        })
+        .every((img) => img.complete),
+    undefined,
+    { timeout: 20_000 },
+  );
+  await page.waitForTimeout(600);
 }
 
 /** Fails when anything in a board runs past the board's right edge, like list rows too wide for their column. */
