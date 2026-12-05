@@ -468,7 +468,7 @@ function CompactListRow({
             name={view.name}
             images={cardImages ? view.cardImages : []}
             onPeek={onPeek}
-            className="min-w-0 truncate text-sm font-medium hover:text-pink-600 dark:hover:text-pink-300"
+            className="min-w-[7rem] truncate text-sm font-medium hover:text-pink-600 dark:hover:text-pink-300"
           >
             {view.name}
           </CardPeek>
@@ -514,8 +514,9 @@ const LAYOUTS: Record<DeckView, string> = {
 };
 const LAYOUTS_WITH_IMAGES: Record<DeckView, string> = { ...LAYOUTS, list: "flex flex-col" };
 /** Columns for a List view that isn't grouped by type; grouped lists put whole groups in columns instead. */
-const LIST_COLUMNS = "gap-x-6 md:columns-2 xl:columns-3 2xl:columns-4 [&>li]:break-inside-avoid";
-const GROUP_COLUMNS = "gap-x-6 md:columns-2 xl:columns-3 2xl:columns-4";
+// One column beside the preview on a small laptop, so names have room; two or three on wider screens.
+const LIST_COLUMNS = "gap-x-6 md:columns-2 lg:columns-1 xl:columns-2 2xl:columns-3 [&>li]:break-inside-avoid";
+const GROUP_COLUMNS = "gap-x-6 md:columns-2 lg:columns-1 xl:columns-2 2xl:columns-3";
 
 /**
  * The wide-screen List view's left column: the commander as a whole card,
@@ -543,9 +544,13 @@ function PreviewPane({ commanders, peek }: { commanders: Row[]; peek: PeekedCard
           <div
             role="tooltip"
             aria-label={`${peek.name} card`}
-            className={`pointer-events-none ${hasCommander ? "absolute left-[96px] top-[150px]" : ""}`}
+            // Over the lower part of the commander, like a card laid on top. Both faces of a
+            // double-faced card fit side by side across the column.
+            className={`pointer-events-none ${
+              hasCommander ? `absolute top-[150px] ${peek.images.length > 1 ? "left-0" : "left-[96px]"}` : ""
+            }`}
           >
-            <Faces name={peek.name} images={peek.images.slice(0, hasCommander ? 1 : 2)} size="peek" />
+            <Faces name={peek.name} images={peek.images.slice(0, 2)} size="pane" />
           </div>
         )}
       </div>
@@ -737,7 +742,7 @@ export default function DeckCardList({ cards, format, ownership, editable = true
             <h3 className="text-lg font-semibold">
               {label} <span className={`font-normal ${mutedText}`}>({total(boardRows)})</span>
             </h3>
-            {grouped ? (
+            {grouped && !(tightList && board === "commander") ? (
               <div className={tightList ? GROUP_COLUMNS : "flex flex-col gap-3"}>
                 {groupByType(boardRows).map(({ group, entries }) => (
                   <div

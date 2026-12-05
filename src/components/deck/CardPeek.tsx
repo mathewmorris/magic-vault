@@ -28,7 +28,8 @@ export function peekSpot(anchor: DOMRect, faces: number, viewport: { width: numb
   return { left, top };
 }
 
-export function Faces({ name, images, size }: { name: string; images: string[]; size: "peek" | "sheet" }) {
+/** Pop-out next to a name, full-screen sheet on a phone, or the List view's preview column. */
+export function Faces({ name, images, size }: { name: string; images: string[]; size: "peek" | "sheet" | "pane" }) {
   const two = images.length > 1;
   return (
     <div className="flex items-start justify-center gap-2">
@@ -37,7 +38,13 @@ export function Faces({ name, images, size }: { name: string; images: string[]; 
         <span
           key={src}
           className={`relative block aspect-[488/680] rounded-[4.75%/3.5%] shadow-xl ${
-            size === "sheet" ? (two ? "w-[min(244px,42vw)]" : "w-[min(320px,80vw)]") : "w-[244px]"
+            size === "sheet"
+              ? two
+                ? "w-[min(244px,42vw)]"
+                : "w-[min(320px,80vw)]"
+              : size === "pane" && two
+                ? "w-[166px]"
+                : "w-[244px]"
           }`}
         >
           <CardImage
