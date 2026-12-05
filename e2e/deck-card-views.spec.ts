@@ -138,6 +138,7 @@ for (const { id: look, name } of THEMES) {
         const peek = page.getByRole("tooltip", { name: `${DELVER} card` });
         await expect(peek.getByRole("img", { name: `${DELVER} (front)` })).toBeVisible();
         await expect(peek.getByRole("img", { name: `${DELVER} (back)` })).toBeVisible();
+        await expect(peek.getByRole("img", { name: `${DELVER} (back)` })).toHaveCSS("opacity", "1");
         await expectAllLoaded(page, problems);
         await shot(page, `${look}-deck-list-hover`);
 

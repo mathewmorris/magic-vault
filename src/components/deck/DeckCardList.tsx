@@ -500,6 +500,8 @@ type CardRowsProps = {
   cardImages: boolean;
   /** Spread the rows over columns on a wide screen (tight List view only). */
   columns?: boolean;
+  /** Keep a short board (the commander) in one readable column. */
+  oneColumn?: boolean;
   onPeek?: (card: PeekedCard | null) => void;
 };
 
@@ -525,7 +527,7 @@ const GROUP_COLUMNS = "gap-x-6 md:columns-2 lg:columns-1 xl:columns-2 2xl:column
 function PreviewPane({ commanders, peek }: { commanders: Row[]; peek: PeekedCard | null }) {
   const hasCommander = commanders.length > 0;
   return (
-    <aside aria-label="Card preview" className="sticky top-4 hidden self-start lg:block">
+    <aside aria-label="Card preview" className="sticky top-36 hidden self-start lg:block">
       <div className="relative min-h-[360px] w-[340px]">
         {commanders.map((row) => (
           <div key={row.view.id} className="mb-3 flex w-[244px] flex-col gap-1">
@@ -593,12 +595,13 @@ function CardRows({
   handlers,
   cardImages,
   columns = false,
+  oneColumn = false,
   onPeek,
 }: CardRowsProps) {
   const Item = (cardImages ? ITEMS_WITH_IMAGES : ITEMS)[view];
   const layout = (cardImages ? LAYOUTS_WITH_IMAGES : LAYOUTS)[view];
   return (
-    <ul className={columns ? `block ${LIST_COLUMNS}` : layout}>
+    <ul className={columns ? `block ${oneColumn ? "max-w-xl" : LIST_COLUMNS}` : layout}>
       {rows.map((row) => (
         <Item
           key={`${row.board}:${row.view.id}`}
@@ -763,7 +766,7 @@ export default function DeckCardList({ cards, format, ownership, editable = true
                 ))}
               </div>
             ) : (
-              <CardRows rows={boardRows} {...listCommon} columns={tightList} />
+              <CardRows rows={boardRows} {...listCommon} columns={tightList} oneColumn={board === "commander"} />
             )}
           </section>
         );

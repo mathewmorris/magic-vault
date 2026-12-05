@@ -268,7 +268,10 @@ for (const { id: look, name } of THEMES) {
       await shot(page, "full-deck-list");
       // Hovering a row shows that card beside the commander.
       await solRing.hover();
-      await expect(preview.getByRole("tooltip", { name: "Sol Ring card" }).getByRole("img", { name: "Sol Ring" })).toBeVisible();
+      const peeked = preview.getByRole("tooltip", { name: "Sol Ring card" }).getByRole("img", { name: "Sol Ring" });
+      await expect(peeked).toBeVisible();
+      // Wait out the fade-in from the card back so the shot shows the card.
+      await expect(peeked).toHaveCSS("opacity", "1");
       await expectLooksRight(page, problems, "full deck, list hover");
       await shot(page, "full-deck-list-hover");
       await page.mouse.move(0, 0);
