@@ -44,7 +44,16 @@ export const metadata: Metadata = {
   metadataBase: siteUrl(),
   title: "Magic Vault",
   description: SITE_DESCRIPTION,
-  icons: { icon: "/favicon.ico" },
+  icons: {
+    icon: "/favicon.ico",
+    // iPhone Home Screen icon (scripts/app-icons/generate.py). Full bleed,
+    // no transparency: iOS rounds the corners itself.
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+  // The name under the Home Screen icon. capable stays false so the icon
+  // still opens the site in Safari, as today (Next turns it on by default
+  // when appleWebApp is set). See src/app/manifest.ts.
+  appleWebApp: { title: "Magic Vault", capable: false },
   // The preview image itself comes from opengraph-image.tsx.
   openGraph: {
     type: "website",
