@@ -229,6 +229,9 @@ model CardsOnDecks {
     cardId        String
     count         Int       @default(1)
     board         String    @default("main")
+    /// "nonfoil", "foil" or "etched", like CardsOnCollections.finish. Not part
+    /// of the key: one entry per card and board, marked with the finish you run.
+    finish        String    @default("nonfoil")
     createdAt     DateTime  @default(now())
     updatedAt     DateTime  @updatedAt
 

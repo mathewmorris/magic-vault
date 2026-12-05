@@ -52,6 +52,13 @@ const FLAG_ENV = {
    */
   deckCardImages: "NEXT_PUBLIC_FEATURE_DECK_CARD_IMAGES",
   /**
+   * Foil marker on deck entries (issue 153): mark a card in a deck foil or
+   * etched from its row menu, and the List view shows a small foil mark.
+   * Follows aiScanDebug while unset, so it's on in previews and off in
+   * production until it's turned on there.
+   */
+  deckFoil: "NEXT_PUBLIC_FEATURE_DECK_FOIL",
+  /**
    * Deck page follow-up (issue 153): the Stacked view, folding a board shut
    * from its heading, and the type sidebar and toolbar. Needs deckCardImages
    * too. Follows aiScanDebug while unset, so it's on in previews and off in
@@ -79,6 +86,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     plainSleeves: process.env.NEXT_PUBLIC_FEATURE_PLAIN_SLEEVES,
     themes: process.env.NEXT_PUBLIC_FEATURE_THEMES,
     deckCardImages: process.env.NEXT_PUBLIC_FEATURE_DECK_CARD_IMAGES,
+    deckFoil: process.env.NEXT_PUBLIC_FEATURE_DECK_FOIL,
     deckStacks: process.env.NEXT_PUBLIC_FEATURE_DECK_STACKS,
   };
 }
@@ -89,6 +97,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   deckRunV2: "aiScanDebug",
   plainSleeves: "aiScanDebug",
   deckCardImages: "aiScanDebug",
+  deckFoil: "aiScanDebug",
   deckStacks: "aiScanDebug",
 };
 

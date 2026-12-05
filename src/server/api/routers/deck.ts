@@ -6,6 +6,7 @@ import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
 import { verifyDeckOwnership } from "~/server/api/util";
 import { deckImportExportProcedures } from "./deck/importExport";
 import { DECK_BOARDS, DECK_FORMATS, parseBoard } from "~/utils/deck/checkDeck";
+import { cardFinishes, FINISHES, isFinish } from "~/utils/price";
 import { computeOwnership } from "~/utils/deck/ownership";
 import { deckPageProcedures } from "./deck/lifecycle";
 import { deckListProcedures } from "./deck/summaries";
@@ -96,9 +97,11 @@ export const deckRouter = createTRPCRouter({
 
       return {
         ...deck,
-        cards: entries.flatMap(({ cardId, count, board }) => {
+        cards: entries.flatMap(({ cardId, count, board, finish }) => {
           const card = cardsById.get(cardId);
-          return card ? [{ card, count, board: parseBoard(board) }] : [];
+          return card
+            ? [{ card, count, board: parseBoard(board), finish: isFinish(finish) ? finish : ("nonfoil" as const) }]
+            : [];
         }),
       };
     }),
@@ -256,6 +259,44 @@ export const deckRouter = createTRPCRouter({
       });
 
       return { removed: false };
+    }),
+
+  // Marks a deck entry foil or etched (or back to nonfoil). Only finishes the
+  // card is printed in, unless the card has no finishes list stored yet.
+  setFinish: protectedProcedure
+    .input(
+      z.object({
+        deckId: z.string(),
+        cardId: z.string().min(1),
+        board: deckBoard.default("main"),
+        finish: z.enum(FINISHES),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const deck = await verifyDeckOwnership(ctx.prisma, ctx.session.user.id, input.deckId);
+      const key = { deckId: deck.id, cardId: input.cardId, board: input.board };
+
+      const entry = await ctx.prisma.cardsOnDecks.findUnique({
+        where: { deckId_cardId_board: key },
+      });
+      if (!entry) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "That card isn't on that board" });
+      }
+
+      const card = await ctx.prisma.card.findUnique({
+        where: { id: input.cardId },
+        select: { finishes: true },
+      });
+      const printed = cardFinishes(card?.finishes);
+      if (input.finish !== "nonfoil" && printed.length > 0 && !printed.includes(input.finish)) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: `That card doesn't come ${input.finish}` });
+      }
+
+      await ctx.prisma.cardsOnDecks.update({
+        where: { deckId_cardId_board: key },
+        data: { finish: input.finish },
+      });
+      return { finish: input.finish };
     }),
 
   // How many copies of each deck card the user owns, in any printing, across
