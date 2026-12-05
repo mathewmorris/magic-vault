@@ -1,7 +1,7 @@
 import { type PrismaClient } from "@prisma/client";
 import { mockDeep } from "jest-mock-extended";
 
-import { ensureTestUser, findTestUser, pickFinish, pickPrintings, TEST_USERS } from "./testUsers";
+import { ensureTestUser, findTestUser, pickFinish, pickPrintings, TEST_USERS, topUpDeckId } from "./testUsers";
 
 describe("TEST_USERS", () => {
   test("has four users with fixed ids and .invalid emails", () => {
@@ -58,10 +58,42 @@ describe("ensureTestUser", () => {
   test("leaves an existing test user alone", async () => {
     const prisma = mockDeep<PrismaClient>();
     prisma.user.findUnique.mockResolvedValue({ email: dana.email } as never);
+    prisma.deck.findMany.mockResolvedValue([{ id: "renamed", name: "Muldrotha Graveyard Value" }] as never);
 
     await ensureTestUser(prisma, dana);
 
     expect(prisma.user.create).not.toHaveBeenCalled();
+    expect(prisma.deck.create).not.toHaveBeenCalled();
+  });
+
+  test("gives an existing test user a topUp deck they don't have", async () => {
+    const prisma = mockDeep<PrismaClient>();
+    prisma.user.findUnique.mockResolvedValue({ email: dana.email } as never);
+    prisma.deck.findMany.mockResolvedValue([]);
+    prisma.card.findMany.mockResolvedValue([
+      { id: "muldrotha", name: "Muldrotha, the Gravetide", finishes: ["nonfoil"], released_at: "2018-06-08", price: null },
+      { id: "forest", name: "Forest", finishes: ["nonfoil"], released_at: "2024-01-01", price: null },
+    ] as never);
+
+    await ensureTestUser(prisma, dana);
+
+    expect(prisma.user.create).not.toHaveBeenCalled();
+    expect(prisma.deck.create).toHaveBeenCalledTimes(1);
+    const data = prisma.deck.create.mock.calls[0]![0].data as unknown as {
+      id: string;
+      name: string;
+      userId: string;
+      cardEntries: { create: { cardId: string; board: string; count: number }[] };
+    };
+    expect(data.name).toBe("Muldrotha Graveyard Value");
+    // e2e/look-check.spec.ts opens the deck at this id.
+    expect(data.id).toBe("preview-user-deckbuilder--muldrotha-graveyard-value");
+    expect(topUpDeckId(dana.id, "Muldrotha Graveyard Value")).toBe(data.id);
+    expect(data.userId).toBe(dana.id);
+    expect(data.cardEntries.create).toEqual([
+      { cardId: "muldrotha", board: "commander", count: 1 },
+      { cardId: "forest", board: "main", count: 9 },
+    ]);
   });
 
   test("refuses when the id belongs to someone who isn't the test user", async () => {
@@ -91,7 +123,7 @@ describe("ensureTestUser", () => {
     expect(data.id).toBe(dana.id);
     expect(data.email).toBe(dana.email);
     expect(data.collections.create.map((c) => c.name)).toEqual(["Deck staples"]);
-    expect(data.decks.create.map((d) => d.name)).toEqual(["Atraxa Superfriends", "Mono-Red Burn", "Izzet Tempo"]);
+    expect(data.decks.create.map((d) => d.name)).toEqual(["Atraxa Superfriends", "Mono-Red Burn", "Muldrotha Graveyard Value", "Izzet Tempo"]);
     expect(data.decks.create[0]!.cardEntries.create).toContainEqual({ cardId: "atraxa", board: "commander", count: 1 });
     // Cards the database doesn't have are skipped.
     expect(data.collections.create[0]!.cardEntries.create).toEqual([{ cardId: "bolt", finish: "nonfoil", count: 4 }]);

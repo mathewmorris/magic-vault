@@ -141,7 +141,7 @@ function Legality({ format, problems }: { format: string; problems: DeckProblem[
           <p className="text-sm font-semibold">
             Not legal in {label} yet: {problems.length} {problems.length === 1 ? "thing" : "things"} to fix
           </p>
-          <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
+          <ul className="flex list-disc flex-col gap-1 break-words pl-5 text-sm">
             {problems.map((problem, index) => (
               // Problems have no id, and the list is rebuilt whole every render.
               <li key={`${problem.kind}-${index}`}>{problem.message}</li>
@@ -325,7 +325,7 @@ export default function DeckStats({
         />
       </dl>
 
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         <ManaCurve curve={stats.curve} />
         <div className="flex flex-col gap-5">
           <ColorBreakdown stats={stats} />
@@ -333,7 +333,7 @@ export default function DeckStats({
         </div>
       </div>
 
-      <div className="grid gap-5 border-t border-purple-100 pt-5 dark:border-purple-900/70 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 border-t border-purple-100 pt-5 dark:border-purple-900/70 sm:grid-cols-2">
         <Legality format={format} problems={problems} />
         <Ownership cards={cards} ownership={ownership} error={ownershipError} onRetry={onRetryOwnership} />
       </div>
