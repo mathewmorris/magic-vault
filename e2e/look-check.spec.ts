@@ -301,7 +301,8 @@ for (const { id: look, name } of THEMES) {
           await page.reload();
           await expect(foilMark).toBeVisible();
           await expectLooksRight(page, problems, "full deck, list, foil");
-          await page.getByRole("heading", { name: /^Main deck/ }).scrollIntoViewIfNeeded();
+          // Sol Ring sits low in the Artifacts group, so centre its row for the shot.
+          await solRing.evaluate((link) => link.scrollIntoView({ block: "center" }));
           await page.mouse.move(0, 0);
           await shot(page, "full-deck-list-foil");
           await page.getByRole("button", { name: "Edit Sol Ring (Main deck)" }).click();
