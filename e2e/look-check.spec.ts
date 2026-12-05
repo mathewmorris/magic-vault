@@ -281,6 +281,36 @@ for (const { id: look, name } of THEMES) {
       await shot(page, "full-deck-list-menu");
       await page.keyboard.press("Escape");
       await expect(page.getByRole("button", { name: "Add one Sol Ring (Main deck)" })).toHaveCount(0);
+
+      // Stacked view (issue 153): overlapped cards by type, with the type list beside them.
+      await views.getByRole("button", { name: "Stacked", exact: true }).click();
+      const artifacts = page.getByRole("list", { name: "Artifacts" }).first();
+      const stackedSolRing = artifacts.getByRole("link", { name: "Sol Ring", exact: true });
+      await expect(stackedSolRing).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Card types" })).toBeVisible();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await expectLooksRight(page, problems, "full deck, stacked");
+      await shot(page, "full-deck-stacked");
+      // Only the top strip of a stacked card shows, so hover there.
+      await stackedSolRing.hover({ position: { x: 24, y: 8 } });
+      const stackPeek = page.getByRole("tooltip", { name: "Sol Ring card" }).getByRole("img", { name: "Sol Ring" });
+      await expect(stackPeek).toBeVisible();
+      await expect(stackPeek).toHaveCSS("opacity", "1");
+      await shot(page, "full-deck-stacked-hover");
+      await page.mouse.move(0, 0);
+      // The type list jumps to a type.
+      await page.getByRole("navigation", { name: "Card types" }).getByRole("button", { name: /^Lands/ }).click();
+      await expect(page.getByRole("list", { name: "Lands" }).first()).toBeInViewport();
+      await shot(page, "full-deck-stacked-lands");
+      // The main deck folds shut from its heading, leaving the commander.
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const mainToggle = page.getByRole("button", { name: /^Main deck/ });
+      await mainToggle.click();
+      await expect(mainToggle).toHaveAttribute("aria-expanded", "false");
+      await expect(stackedSolRing).toBeHidden();
+      await shot(page, "full-deck-folded");
+      await mainToggle.click();
+      await expect(stackedSolRing).toBeVisible();
     });
 
     test("Vic: dashboard, collections and decks", async ({ page }) => {
@@ -358,6 +388,16 @@ for (const { id: look, name } of THEMES) {
         await expectLooksRight(page, problems, "phone full deck, list");
         await expectNoSideScroll(page, "phone full deck, list");
         await shot(page, "phone-full-deck-list");
+
+        // Stacked view on a phone: two stacks across, nothing off the side.
+        await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Stacked", exact: true }).click();
+        await expect(
+          page.getByRole("list", { name: "Artifacts" }).first().getByRole("link", { name: "Sol Ring", exact: true }),
+        ).toBeVisible();
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await expectLooksRight(page, problems, "phone full deck, stacked");
+        await expectNoSideScroll(page, "phone full deck, stacked");
+        await shot(page, "phone-full-deck-stacked");
       });
     });
   });

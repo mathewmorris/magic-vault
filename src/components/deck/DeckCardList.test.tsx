@@ -66,11 +66,19 @@ function pointer(element: Element, type: "pointerDown" | "pointerEnter", pointer
   fireEvent(element, event);
 }
 
+const STACKS_FLAG = "NEXT_PUBLIC_FEATURE_DECK_STACKS";
+
 const original = process.env[FLAG];
-beforeEach(() => window.localStorage.clear());
+const originalStacks = process.env[STACKS_FLAG];
+beforeEach(() => {
+  window.localStorage.clear();
+  process.env[STACKS_FLAG] = "off";
+});
 afterEach(() => {
   if (original === undefined) delete process.env[FLAG];
   else process.env[FLAG] = original;
+  if (originalStacks === undefined) delete process.env[STACKS_FLAG];
+  else process.env[STACKS_FLAG] = originalStacks;
 });
 
 describe("with whole cards on", () => {
@@ -196,6 +204,124 @@ describe("with whole cards on", () => {
     expect(screen.getAllByRole("img", { name: "Atraxa, Praetors' Voice" }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("link", { name: "Atraxa, Praetors' Voice" }).length).toBeGreaterThan(1);
     expect(screen.queryByRole("img", { name: "Lightning Bolt" })).toBeNull();
+  });
+});
+
+describe("with the Stacked view on", () => {
+  beforeEach(() => {
+    process.env[FLAG] = "on";
+    process.env[STACKS_FLAG] = "on";
+  });
+
+  test("the Stacked view stacks cards by type, with each card's count", () => {
+    renderList();
+    fireEvent.click(screen.getByRole("button", { name: "Stacked" }));
+
+    const instants = screen.getByRole("list", { name: "Instants" });
+    const bolt = within(instants).getByRole("link", { name: "Lightning Bolt" });
+    expect(bolt.getAttribute("href")).toBe("/card/bolt");
+    expect(within(instants).getByLabelText(/^Lightning Bolt .* count$/).textContent).toBe("x2");
+    const creatures = screen.getByRole("list", { name: "Creatures" });
+    expect(within(creatures).getByRole("img", { name: "Delver of Secrets // Insectile Aberration" })).toBeTruthy();
+  });
+
+  test("the Stacked view stacks by mana value when not grouped by type", () => {
+    renderList();
+    fireEvent.click(screen.getByRole("button", { name: "Stacked" }));
+    fireEvent.click(screen.getByRole("button", { name: "Group by type" }));
+
+    expect(within(screen.getByRole("list", { name: "1 mana" })).getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  test("the Stacked view pops the whole card out on hover", () => {
+    renderList();
+    fireEvent.click(screen.getByRole("button", { name: "Stacked" }));
+    pointer(screen.getByRole("link", { name: "Lightning Bolt" }), "pointerEnter", "mouse");
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+  });
+
+  test("the card size control changes how big the cards are", () => {
+    renderList();
+    const grid = () => screen.getByRole("link", { name: "Lightning Bolt" }).closest("ul")!.className;
+    expect(grid()).toContain("sm:grid-cols-3");
+
+    fireEvent.click(screen.getByRole("button", { name: "Large cards" }));
+
+    expect(grid()).toContain("lg:grid-cols-3");
+    expect(screen.getByRole("button", { name: "Large cards" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("shows only the cards you still need", () => {
+    const entry = (id: string, needed: number, owned: number) => ({
+      key: id,
+      name: id,
+      cardIds: [id],
+      needed,
+      owned,
+      missing: Math.max(needed - owned, 0),
+    });
+    const ownership = new Map([
+      ["bolt", entry("bolt", 2, 2)],
+      ["delver", entry("delver", 1, 0)],
+    ]);
+    const handlers = { onIncrement: jest.fn(), onDecrement: jest.fn(), onMove: jest.fn() };
+    render(<DeckCardList cards={cards} format="standard" ownership={ownership} {...handlers} />);
+
+    fireEvent.change(screen.getByRole("combobox", { name: /^Show/ }), { target: { value: "need" } });
+
+    expect(screen.queryByRole("link", { name: "Lightning Bolt" })).toBeNull();
+    expect(screen.getAllByRole("link", { name: /Delver of Secrets/ }).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Show all cards" }));
+    expect(screen.getByRole("link", { name: "Lightning Bolt" })).toBeTruthy();
+  });
+
+  test("jumps to a card type", () => {
+    const scrolled: string[] = [];
+    const scrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.id);
+    };
+    const raf = jest.spyOn(window, "requestAnimationFrame").mockImplementation((done) => {
+      done(0);
+      return 0;
+    });
+    renderList();
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Jump to a card type" }), {
+      target: { value: "deck-main-instants" },
+    });
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Card types" })).getByRole("button", { name: /Creatures/ }));
+
+    expect(scrolled).toEqual(["deck-main-instants", "deck-main-creatures"]);
+    expect(document.getElementById("deck-main-instants")).toBeTruthy();
+    raf.mockRestore();
+    Element.prototype.scrollIntoView = scrollIntoView;
+  });
+
+  test("a board folds shut from its heading", () => {
+    renderList();
+    const toggle = screen.getByRole("button", { name: /^Main/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.click(toggle);
+
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.getElementById(toggle.getAttribute("aria-controls")!)!.className).toBe("hidden");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  });
+});
+
+describe("with whole cards on and the Stacked view off", () => {
+  beforeEach(() => {
+    process.env[FLAG] = "on";
+  });
+
+  test("has no Stacked view and no folding boards", () => {
+    renderList();
+    const views = screen.getByRole("group", { name: "View" });
+    expect(within(views).queryByRole("button", { name: "Stacked" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Main/ })).toBeNull();
   });
 });
 
