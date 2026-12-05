@@ -84,6 +84,25 @@ function realProblems(page: Page, problems: string[]) {
 /** The look and mode a test asked for, so each page can be checked against it. */
 const expectedLook = new WeakMap<Page, { look: ThemeId; mode: Mode }>();
 
+/** Scrolls so the Main deck heading sits just under the sticky header, for shots of the cards. */
+async function showMainDeck(page: Page) {
+  await page.getByRole("heading", { name: /^Main deck/ }).evaluate((heading) => {
+    heading.scrollIntoView({ block: "start" });
+    window.scrollBy(0, -140);
+  });
+}
+
+/** Fails when anything in a board runs past the board's right edge, like list rows too wide for their column. */
+async function expectInsideBoard(page: Page, board: string) {
+  const sticking = await page.getByRole("region", { name: board, exact: true }).evaluate((section) => {
+    const edge = section.getBoundingClientRect().right + 1;
+    return [...section.querySelectorAll("li")]
+      .filter((item) => item.getBoundingClientRect().right > edge || item.scrollWidth > item.clientWidth + 1)
+      .map((item) => item.textContent?.trim().slice(0, 40));
+  });
+  expect(sticking, `${board} rows past the edge`).toEqual([]);
+}
+
 async function shot(page: Page, name: string, fullPage = false) {
   if (!SHOTS && !PRINT_SHOTS) return;
   const look = await page.locator("html").getAttribute("data-theme");
@@ -265,6 +284,7 @@ for (const { id: look, name } of THEMES) {
       await expect(solRing).toBeVisible();
       await expectLooksRight(page, problems, "full deck, list");
       await page.getByRole("heading", { name: /^Main deck/ }).scrollIntoViewIfNeeded();
+      await expectInsideBoard(page, "Main deck");
       await shot(page, "full-deck-list");
       // Hovering a row shows that card beside the commander.
       await solRing.hover();
@@ -288,7 +308,7 @@ for (const { id: look, name } of THEMES) {
       const stackedSolRing = artifacts.getByRole("link", { name: "Sol Ring", exact: true });
       await expect(stackedSolRing).toBeVisible();
       await expect(page.getByRole("navigation", { name: "Card types" })).toBeVisible();
-      await page.evaluate(() => window.scrollTo(0, 0));
+      await showMainDeck(page);
       await expectLooksRight(page, problems, "full deck, stacked");
       await shot(page, "full-deck-stacked");
       // Only the top strip of a stacked card shows, so hover there.
@@ -394,7 +414,7 @@ for (const { id: look, name } of THEMES) {
         await expect(
           page.getByRole("list", { name: "Artifacts" }).first().getByRole("link", { name: "Sol Ring", exact: true }),
         ).toBeVisible();
-        await page.evaluate(() => window.scrollTo(0, 0));
+        await showMainDeck(page);
         await expectLooksRight(page, problems, "phone full deck, stacked");
         await expectNoSideScroll(page, "phone full deck, stacked");
         await shot(page, "phone-full-deck-stacked");

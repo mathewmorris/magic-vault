@@ -711,6 +711,8 @@ const LAYOUTS_WITH_IMAGES: Record<RowView, string> = { ...LAYOUTS, list: "flex f
 // One column beside the preview on a small laptop, so names have room; two or three on wider screens.
 const LIST_COLUMNS = "gap-x-6 md:columns-2 lg:columns-1 xl:columns-2 2xl:columns-3 [&>li]:break-inside-avoid";
 const GROUP_COLUMNS = "gap-x-6 md:columns-2 lg:columns-1 xl:columns-2 2xl:columns-3";
+/** With the card type list beside the preview there is less room, so each step gets one column fewer. */
+const GROUP_COLUMNS_BESIDE_NAV = "gap-x-6 md:columns-2 lg:columns-1 2xl:columns-2";
 
 /**
  * The wide-screen List view's left column: the commander as a whole card,
@@ -1082,7 +1084,7 @@ export default function DeckCardList({ cards, format, ownership, editable = true
             {view === "stacked" ? (
               <StackedBoard rows={boardRows} grouped={grouped} format={format} board={board} size={size} />
             ) : grouped && !(tightList && board === "commander") ? (
-              <div className={tightList ? GROUP_COLUMNS : "flex flex-col gap-3"}>
+              <div className={tightList ? (types.length > 0 ? GROUP_COLUMNS_BESIDE_NAV : GROUP_COLUMNS) : "flex flex-col gap-3"}>
                 {groupByType(boardRows).map(({ group, entries }) => (
                   <div
                     key={group}
