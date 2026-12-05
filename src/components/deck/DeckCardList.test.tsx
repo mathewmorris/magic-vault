@@ -277,10 +277,14 @@ describe("with the Stacked view on", () => {
 
   test("jumps to a card type", () => {
     const scrolled: string[] = [];
-    const scrollIntoView = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = function (this: Element) {
-      scrolled.push(this.id);
-    };
+    // jsdom has no scrollIntoView; stand one in that notes where it went.
+    const before = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      value: function (this: Element) {
+        scrolled.push(this.id);
+      },
+    });
     const raf = jest.spyOn(window, "requestAnimationFrame").mockImplementation((done) => {
       done(0);
       return 0;
@@ -295,7 +299,8 @@ describe("with the Stacked view on", () => {
     expect(scrolled).toEqual(["deck-main-instants", "deck-main-creatures"]);
     expect(document.getElementById("deck-main-instants")).toBeTruthy();
     raf.mockRestore();
-    Element.prototype.scrollIntoView = scrollIntoView;
+    if (before) Object.defineProperty(Element.prototype, "scrollIntoView", before);
+    else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   });
 
   test("a board folds shut from its heading", () => {
