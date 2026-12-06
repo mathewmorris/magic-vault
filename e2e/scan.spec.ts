@@ -308,8 +308,9 @@ function defineScanTest(user: ScanCase) {
     const started = Date.now();
     const mark = (what: string) => timeline.push(`${((Date.now() - started) / 1000).toFixed(1)}s ${what}`);
     // Which ONNX Runtime .wasm loaded: the WebGPU build's (jsep) or the plain one.
+    // The context sees a worker's requests too, not just the page's.
     const ortWasm: string[] = [];
-    page.on("request", (request) => {
+    context.on("request", (request) => {
       const name = /onnxruntime-web@[^/]+\/dist\/(ort-wasm[^?]*)/.exec(request.url())?.[1];
       if (name) ortWasm.push(name);
     });
@@ -368,11 +369,6 @@ function defineScanTest(user: ScanCase) {
       }
       await expect(loading, "the scanner finished loading").toBeHidden({ timeout: 1000 });
       mark("scanner loaded");
-      mark(`ONNX Runtime files: ${[...new Set(ortWasm)].join(", ") || "none seen"}`);
-      if (user.iPhone) {
-        expect(ortWasm, "an iPhone gets the plain WASM build").toContain("ort-wasm-simd-threaded.wasm");
-        expect(ortWasm.filter((f) => f.includes("jsep")), "and not the WebGPU one").toEqual([]);
-      }
       await expect(page.getByText(/reads card names instead/), "no fallback to the name reader").toHaveCount(0);
 
       await page.waitForFunction(
@@ -478,6 +474,12 @@ function defineScanTest(user: ScanCase) {
       }
       await expect(added, "the card was added").toBeVisible({ timeout: 1000 });
       mark(picked ? `added ${card!.name} after picking it` : `added ${card!.name} on its own`);
+      // The models have run by now, so their runtime has loaded.
+      mark(`ONNX Runtime files: ${[...new Set(ortWasm)].join(", ") || "none seen"}`);
+      if (user.iPhone) {
+        expect(ortWasm, "an iPhone gets the plain WASM build").toContain("ort-wasm-simd-threaded.wasm");
+        expect(ortWasm.filter((f) => f.includes("jsep")), "and not the WebGPU one").toEqual([]);
+      }
       const corners = await page
         .getByTestId("debug-corner")
         .allTextContents()
