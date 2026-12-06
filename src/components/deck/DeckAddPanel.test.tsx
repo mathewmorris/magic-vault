@@ -61,9 +61,7 @@ test("clears the box after a card is added and keeps focus there", async () => {
   const box = renderPanel(onAdd);
   await search(box, "sol ring");
 
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: /^Add Sol Ring/ }));
-  });
+  fireEvent.click(screen.getByRole("button", { name: /^Add Sol Ring/ }));
 
   expect(onAdd).toHaveBeenCalledWith("sol-ring", "main");
   await waitFor(() => expect(box.value).toBe(""));
@@ -76,23 +74,26 @@ test("keeps the search when the add fails", async () => {
   const box = renderPanel(onAdd);
   await search(box, "sol ring");
 
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: /^Add Sol Ring/ }));
-  });
+  fireEvent.click(screen.getByRole("button", { name: /^Add Sol Ring/ }));
 
+  await waitFor(() => expect(screen.queryByText(/Just added/)).toBeNull());
   expect(box.value).toBe("sol ring");
-  expect(screen.queryByText(/Just added/)).toBeNull();
 });
 
 test("leaves new typing alone if the add lands after it", async () => {
   let finish: () => void = () => undefined;
-  const onAdd = jest.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+  const onAdd = jest.fn(() => new Promise<void>((resolve) => {
+    finish = resolve;
+  }));
   const box = renderPanel(onAdd);
   await search(box, "sol ring");
 
   fireEvent.click(screen.getByRole("button", { name: /^Add Sol Ring/ }));
   fireEvent.change(box, { target: { value: "arcane" } });
-  await act(async () => finish());
+  await act(() => {
+    finish();
+    return Promise.resolve();
+  });
 
   expect(box.value).toBe("arcane");
 });
