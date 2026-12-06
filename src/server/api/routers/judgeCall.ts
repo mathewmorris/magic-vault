@@ -8,6 +8,13 @@ import { createIssue, issueStatus } from "~/server/judgeCall/github";
 import { ISSUE_LABELS, issueBody, issueTitle } from "~/server/judgeCall/issue";
 import { JUDGE_CALL_LIMITS, rateLimitMessage } from "~/server/judgeCall/limits";
 import { siteUrl } from "~/server/linkPreview/siteUrl";
+import { answerQuestion } from "~/server/judgeCall/ask/answer";
+import { ASK_LIMITS, takeAskSlot } from "~/server/judgeCall/ask/askLimits";
+import { synergyFor } from "~/server/judgeCall/ask/edhrec";
+import { findCards } from "~/server/judgeCall/ask/findCards";
+import { combosWith } from "~/server/judgeCall/ask/spellbook";
+import { rulingOracleIds, rulingsFromDb } from "~/server/rulings/cardRulings";
+import { isFeatureEnabled } from "~/utils/featureFlags";
 
 const HOUR = 60 * 60 * 1000;
 // How stale a report's GitHub status can get before "mine" checks it again.
@@ -32,6 +39,22 @@ const sendInput = z.object({
 });
 
 export const judgeCallRouter = createTRPCRouter({
+  // Ask the judge about cards, synergies and combos. Answers come from our
+  // card data, Commander Spellbook and EDHREC. Never files anything.
+  ask: protectedProcedure
+    .input(z.object({ question: z.string().trim().min(1).max(ASK_LIMITS.questionMax) }))
+    .mutation(async ({ ctx, input }) => {
+      if (!isFeatureEnabled("judgeAsk")) throw new TRPCError({ code: "NOT_FOUND" });
+      const limited = takeAskSlot(ctx.session.user.id);
+      if (limited) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: limited });
+      return answerQuestion(input.question, {
+        findCards: (question) => findCards(ctx.prisma, question),
+        rulingsFor: (card) => rulingsFromDb(ctx.prisma, rulingOracleIds(card)),
+        combosWith: (names) => combosWith(names),
+        synergyFor: (name, opts) => synergyFor(name, opts),
+      });
+    }),
+
   // File a report: saved here, and as a GitHub issue when a token is set.
   send: protectedProcedure.input(sendInput).mutation(async ({ ctx, input }) => {
     const userId = ctx.session.user.id;
