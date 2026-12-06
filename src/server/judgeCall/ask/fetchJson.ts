@@ -51,7 +51,7 @@ export async function fetchJson(
   // Outages aren't remembered, so the next question tries again.
   if (result.status !== "unavailable") {
     if (memory.size >= MAX_ENTRIES) {
-      const oldest = memory.keys().next().value;
+      const oldest: string | undefined = [...memory.keys()][0];
       if (oldest !== undefined) memory.delete(oldest);
     }
     memory.set(url, { at: Date.now(), result });

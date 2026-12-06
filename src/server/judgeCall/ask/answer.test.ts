@@ -18,14 +18,14 @@ function row(name: string, overrides: Partial<AskCardRow> = {}): AskCardRow {
 
 function deps(rows: AskCardRow[], overrides: Partial<AskDeps> = {}): AskDeps & { [K in keyof AskDeps]: jest.Mock } {
   return {
-    findCards: jest.fn(async () => rows),
-    rulingsFor: jest.fn(async (card: AskCardRow) => [
+    findCards: jest.fn(() => Promise.resolve(rows)),
+    rulingsFor: jest.fn((card: AskCardRow) => Promise.resolve([
       { published_at: "2020-01-01", comment: `${card.name} old ruling.` },
       { published_at: "2023-01-01", comment: `${card.name} new ruling.` },
       { published_at: "2021-01-01", comment: `${card.name} works with ${rows.find((r) => r !== card)?.name ?? "nothing"}.` },
-    ]),
-    combosWith: jest.fn(async () => ({ status: "ok" as const, combos: [], total: 0, searchUrl: "https://commanderspellbook.com/search/?q=x" })),
-    synergyFor: jest.fn(async () => ({ status: "none" as const, pageUrl: "https://edhrec.com/cards/x", asCommander: false })),
+    ])),
+    combosWith: jest.fn(() => Promise.resolve({ status: "ok" as const, combos: [], total: 0, searchUrl: "https://commanderspellbook.com/search/?q=x" })),
+    synergyFor: jest.fn(() => Promise.resolve({ status: "none" as const, pageUrl: "https://edhrec.com/cards/x", asCommander: false })),
     ...overrides,
   } as AskDeps & { [K in keyof AskDeps]: jest.Mock };
 }
@@ -128,12 +128,8 @@ describe("answerQuestion", () => {
 
   test("a source failing doesn't sink the answer", async () => {
     const d = deps([row("A"), row("B")], {
-      rulingsFor: jest.fn(async () => {
-        throw new Error("db");
-      }),
-      combosWith: jest.fn(async () => {
-        throw new Error("down");
-      }),
+      rulingsFor: jest.fn(() => Promise.reject(new Error("db"))),
+      combosWith: jest.fn(() => Promise.reject(new Error("down"))),
     });
     const answer = await answerQuestion("A and B", d);
     expect(answer.cards).toHaveLength(2);

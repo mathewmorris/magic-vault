@@ -10,7 +10,7 @@ jest.mock("~/server/judgeCall/ask/spellbook", () => ({ combosWith: jest.fn() }))
 jest.mock("~/server/judgeCall/ask/edhrec", () => ({ synergyFor: jest.fn() }));
 jest.mock("~/server/rulings/cardRulings", () => ({
   rulingOracleIds: jest.fn(() => ["o-1"]),
-  rulingsFromDb: jest.fn(async () => [{ published_at: "2024-01-01", comment: "A ruling." }]),
+  rulingsFromDb: jest.fn(() => Promise.resolve([{ published_at: "2024-01-01", comment: "A ruling." }])),
 }));
 
 import { findCards } from "~/server/judgeCall/ask/findCards";

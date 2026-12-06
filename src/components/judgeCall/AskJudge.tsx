@@ -155,7 +155,7 @@ function Combos({ combos }: { combos: NonNullable<Answer["combos"]> }) {
                 Mana needed: <SymbolText segments={splitSymbols(combo.manaNeeded)} />
               </p>
             )}
-            {(combo.steps || combo.prerequisites) && (
+            {(combo.steps ?? combo.prerequisites) && (
               <details className="text-xs">
                 <summary className="cursor-pointer font-semibold">How it goes</summary>
                 {combo.prerequisites && <p className="mt-1 whitespace-pre-wrap">{combo.prerequisites}</p>}

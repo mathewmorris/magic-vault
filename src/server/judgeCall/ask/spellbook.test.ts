@@ -13,7 +13,7 @@ const variant = (id: string, cards: string[], extra: Record<string, unknown> = {
 });
 
 function jsonResponse(body: unknown, status = 200) {
-  return { ok: status >= 200 && status < 300, status, json: async () => body } as Response;
+  return { ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) } as Response;
 }
 
 beforeEach(() => clearAskCache());
@@ -60,7 +60,7 @@ describe("readCombos", () => {
 
 describe("combosWith", () => {
   test("asks Spellbook by card, most popular first", async () => {
-    const fetchImpl = jest.fn(async () => jsonResponse({ count: 1, results: [variant("1", ["Sol Ring", "X"])] }));
+    const fetchImpl = jest.fn(() => Promise.resolve(jsonResponse({ count: 1, results: [variant("1", ["Sol Ring", "X"])] })));
     const result = await combosWith(["Sol Ring"], { fetchImpl: fetchImpl as unknown as typeof fetch });
     expect(result).toMatchObject({ status: "ok", total: 1 });
     const url = new URL(String((fetchImpl.mock.calls[0] as unknown[])[0]));
@@ -70,8 +70,7 @@ describe("combosWith", () => {
   });
 
   test("falls back to a plain name search if card: is refused", async () => {
-    const fetchImpl = jest
-      .fn()
+    const fetchImpl = jest.fn<Promise<Response>, [input: RequestInfo | URL, init?: RequestInit]>()
       .mockResolvedValueOnce(jsonResponse({}, 400))
       .mockResolvedValueOnce(jsonResponse({ count: 0, results: [] }));
     const result = await combosWith(["Sol Ring"], { fetchImpl });
@@ -81,7 +80,7 @@ describe("combosWith", () => {
   });
 
   test("says so when Spellbook is down, and asks again next time", async () => {
-    const fetchImpl = jest.fn(async () => jsonResponse({}, 503));
+    const fetchImpl = jest.fn(() => Promise.resolve(jsonResponse({}, 503)));
     const first = await combosWith(["Sol Ring"], { fetchImpl: fetchImpl as unknown as typeof fetch });
     expect(first.status).toBe("unavailable");
     expect(first.searchUrl).toContain("commanderspellbook.com/search/");
@@ -90,7 +89,7 @@ describe("combosWith", () => {
   });
 
   test("remembers an answer", async () => {
-    const fetchImpl = jest.fn(async () => jsonResponse({ count: 0, results: [] }));
+    const fetchImpl = jest.fn(() => Promise.resolve(jsonResponse({ count: 0, results: [] })));
     await combosWith(["Sol Ring"], { fetchImpl: fetchImpl as unknown as typeof fetch });
     await combosWith(["Sol Ring"], { fetchImpl: fetchImpl as unknown as typeof fetch });
     expect(fetchImpl).toHaveBeenCalledTimes(1);

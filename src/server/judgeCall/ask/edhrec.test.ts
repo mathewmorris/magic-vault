@@ -2,7 +2,7 @@ import { clearAskCache } from "./fetchJson";
 import { edhrecSlug, readSynergy, synergyFor } from "./edhrec";
 
 function jsonResponse(body: unknown, status = 200) {
-  return { ok: status >= 200 && status < 300, status, json: async () => body } as Response;
+  return { ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) } as Response;
 }
 
 const page = (lists: unknown[]) => ({ container: { json_dict: { cardlists: lists } } });
@@ -53,8 +53,8 @@ describe("readSynergy", () => {
 
 describe("synergyFor", () => {
   test("reads a commander's page", async () => {
-    const fetchImpl = jest.fn(async () =>
-      jsonResponse(page([{ header: "High Synergy Cards", cardviews: [{ name: "Goblin Chieftain" }] }])),
+    const fetchImpl = jest.fn(() =>
+      Promise.resolve(jsonResponse(page([{ header: "High Synergy Cards", cardviews: [{ name: "Goblin Chieftain" }] }]))),
     );
     const result = await synergyFor("Krenko, Mob Boss", { asCommander: true, fetchImpl: fetchImpl as unknown as typeof fetch });
     expect(String((fetchImpl.mock.calls[0] as unknown[])[0])).toBe("https://json.edhrec.com/pages/commanders/krenko-mob-boss.json");
@@ -62,8 +62,7 @@ describe("synergyFor", () => {
   });
 
   test("falls back to the card page when there's no commander page", async () => {
-    const fetchImpl = jest
-      .fn()
+    const fetchImpl = jest.fn<Promise<Response>, [input: RequestInfo | URL, init?: RequestInit]>()
       .mockResolvedValueOnce(jsonResponse({}, 404))
       .mockResolvedValueOnce(jsonResponse(page([{ header: "High Lift Cards", cardviews: [{ name: "Y" }] }])));
     const result = await synergyFor("Some Legend", { asCommander: true, fetchImpl });
@@ -72,11 +71,9 @@ describe("synergyFor", () => {
   });
 
   test("a missing card page is none, an outage is unavailable", async () => {
-    const missing = jest.fn(async () => jsonResponse({}, 404));
+    const missing = jest.fn(() => Promise.resolve(jsonResponse({}, 404)));
     expect((await synergyFor("Nope", { asCommander: false, fetchImpl: missing as unknown as typeof fetch })).status).toBe("none");
-    const down = jest.fn(async () => {
-      throw new Error("offline");
-    });
+    const down = jest.fn(() => Promise.reject(new Error("offline")));
     expect((await synergyFor("Other", { asCommander: false, fetchImpl: down as unknown as typeof fetch })).status).toBe(
       "unavailable",
     );
