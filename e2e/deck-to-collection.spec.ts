@@ -23,6 +23,20 @@ async function signIn(page: Page, name: string) {
   await page.waitForLoadState("networkidle");
 }
 
+/**
+ * Vercel previews send a bare OPTIONS fetch to "/" that gets 400 back (empty
+ * body, not from our code); look-check.spec.ts skips it the same way. Any
+ * other 4xx/5xx still fails the test.
+ */
+function skipOptionsProbes(page: Page, problems: string[]) {
+  const urls = new Set<string>();
+  page.on("response", (response) => {
+    if (response.request().method() === "OPTIONS" && response.status() >= 400) urls.add(response.url());
+  });
+  return () =>
+    problems.filter((problem) => ![...urls].some((url) => problem.endsWith(` ${url}`) || problem.endsWith(`(${url})`)));
+}
+
 type TrpcResult<T> = { result: { data: { json: T } } };
 
 async function mutate<T>(request: APIRequestContext, path: string, input: unknown): Promise<T> {
@@ -55,6 +69,7 @@ type Ownership = { totals: { needed: number; owned: number; missing: number } };
 
 test("a deck's missing cards go into a collection from the deck page", async ({ page }) => {
   const problems = watchPage(page);
+  const realProblems = skipOptionsProbes(page, problems);
   await signIn(page, USER);
   const request = page.request;
 
@@ -120,7 +135,7 @@ test("a deck's missing cards go into a collection from the deck page", async ({ 
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/deck-to-collection-owned.png` });
 
     await page.waitForLoadState("networkidle");
-    expect(problems).toEqual([]);
+    expect(realProblems()).toEqual([]);
   } finally {
     await mutate(request, "deck.softDelete", { deckId: deck.id });
     await mutate(request, "collection.softDelete", { collectionId: collection.id });
