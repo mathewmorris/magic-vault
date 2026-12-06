@@ -14,7 +14,7 @@ const addToCollection = jest.fn((_input: unknown, options?: MutateOptions) => op
 const addToDeck = jest.fn((_input: unknown, options?: MutateOptions) => options?.onSuccess?.());
 const invalidate = jest.fn();
 let collections: { id: string; name: string | null }[] = [];
-let decks: { id: string; name: string }[] = [];
+let decks: { id: string; name: string; format: string }[] = [];
 
 jest.mock("~/utils/api", () => ({
   api: {
@@ -39,7 +39,10 @@ beforeEach(() => {
     { id: "c1", name: "Trade binder" },
     { id: "c2", name: null },
   ];
-  decks = [{ id: "d1", name: "Elves" }];
+  decks = [
+    { id: "d1", name: "Elves", format: "modern" },
+    { id: "d2", name: "Muldrotha", format: "commander" },
+  ];
 });
 
 function open(props: Partial<Parameters<typeof AddToPicker>[0]> = {}) {
@@ -76,6 +79,19 @@ test("adds to a deck's main board, or its sideboard when picked", () => {
   fireEvent.click(within(dialog).getByRole("button", { name: "Elves" }));
   expect(addToDeck).toHaveBeenLastCalledWith({ deckId: "d1", cardId: "sol-ring", board: "side" }, expect.anything());
   expect(success).toHaveBeenLastCalledWith("Added Sol Ring to Elves (sideboard)");
+});
+
+test("hides decks whose format has no sideboard while Sideboard is picked", () => {
+  const dialog = open();
+  expect(within(dialog).getByRole("button", { name: "Muldrotha" })).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Sideboard" }));
+  expect(within(dialog).queryByRole("button", { name: "Muldrotha" })).toBeNull();
+  expect(within(dialog).getByRole("button", { name: "Elves" })).toBeTruthy();
+
+  decks = [{ id: "d2", name: "Muldrotha", format: "commander" }];
+  fireEvent.click(within(dialog).getByRole("button", { name: "Main" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Sideboard" }));
+  expect(within(dialog).getByText("None of your decks play with a sideboard.")).toBeTruthy();
 });
 
 test("can show only collections or only decks", () => {

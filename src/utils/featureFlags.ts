@@ -72,6 +72,13 @@ const FLAG_ENV = {
    * production until it's turned on there.
    */
   deckToCollection: "NEXT_PUBLIC_FEATURE_DECK_TO_COLLECTION",
+  /**
+   * Combos and synergy picks on deck pages (issue 160): the deck's combos and
+   * the ones a card away from Commander Spellbook, and cards that go with the
+   * commander from EDHREC. Follows aiScanDebug while unset, so it's on in
+   * previews and off in production until it's turned on there.
+   */
+  deckCombos: "NEXT_PUBLIC_FEATURE_DECK_COMBOS",
 } as const;
 
 export type FeatureFlag = keyof typeof FLAG_ENV;
@@ -96,6 +103,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     deckFoil: process.env.NEXT_PUBLIC_FEATURE_DECK_FOIL,
     deckStacks: process.env.NEXT_PUBLIC_FEATURE_DECK_STACKS,
     deckToCollection: process.env.NEXT_PUBLIC_FEATURE_DECK_TO_COLLECTION,
+    deckCombos: process.env.NEXT_PUBLIC_FEATURE_DECK_COMBOS,
   };
 }
 
@@ -108,6 +116,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   deckFoil: "aiScanDebug",
   deckStacks: "aiScanDebug",
   deckToCollection: "aiScanDebug",
+  deckCombos: "aiScanDebug",
 };
 
 /** Flags that are on while their own variable is unset (or blank). */

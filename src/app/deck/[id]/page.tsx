@@ -7,6 +7,7 @@ import Spinner from "~/components/Spinner";
 import { COLOR_SWATCH } from "~/components/collection/ui";
 import DeckAddPanel from "~/components/deck/DeckAddPanel";
 import DeckCardList from "~/components/deck/DeckCardList";
+import DeckCombos from "~/components/deck/DeckCombos";
 import DeckName, { DeckFormatSelect } from "~/components/deck/DeckName";
 import DeckNotes from "~/components/deck/DeckNotes";
 import DeckExportMenu from "~/components/deck/DeckExportMenu";
@@ -24,7 +25,7 @@ import {
   type DeckBoard,
   type DeckFormat,
 } from "~/utils/deck/checkDeck";
-import { boardsFor, deckCardView, deckSummary } from "~/utils/deck/deckCardView";
+import { addTargetsFor, boardsFor, deckCardView, deckSummary } from "~/utils/deck/deckCardView";
 import { type OwnershipEntry } from "~/utils/deck/ownership";
 import { isFeatureEnabled } from "~/utils/featureFlags";
 import { formatUsd, type Finish } from "~/utils/price";
@@ -190,6 +191,8 @@ export default function DeckPage() {
       });
     }
   }
+  // Combos and synergy picks (issue 160), same.
+  const deckCombos = isFeatureEnabled("deckCombos");
 
   // Marks every deck query stale without refetching, so this page doesn't
   // reload itself on the way out (a destroyed deck would 404), while the
@@ -250,6 +253,18 @@ export default function DeckPage() {
     }
     return byCardId;
   }, [ownershipQuery.data]);
+
+  // Changes whenever a card goes in or out of the deck or the commander, so
+  // the combos panel asks again. The sideboard doesn't count.
+  const listKey = useMemo(() => {
+    const keys = (deck?.cards ?? [])
+      .filter(({ board }) => board !== "side")
+      .map(({ card, board }) => `${board}:${card.id}`)
+      .sort();
+    let hash = 5381;
+    for (const ch of keys.join("|")) hash = ((hash * 33) ^ ch.charCodeAt(0)) >>> 0;
+    return `${keys.length}-${hash.toString(36)}`;
+  }, [deck]);
 
   // Copies of each printing on any board, for the add panel's "In deck N".
   const inDeck = useMemo(() => {
@@ -574,13 +589,30 @@ export default function DeckPage() {
                   addingMissing={addingMissing}
                 />
               </section>
+
+              {deckCombos && (
+                <DeckCombos
+                  deckId={deck.id}
+                  listKey={listKey}
+                  adding={addCard.isLoading}
+                  onAdd={
+                    editable
+                      ? (cardId, name) =>
+                          addCard.mutate(
+                            { deckId: deck.id, cardId, board: "main" },
+                            { onSuccess: () => toast.success(`Added ${name} to the main deck.`) },
+                          )
+                      : undefined
+                  }
+                />
+              )}
             </>
           )}
         </div>
         {adding && editable && (
           <DeckAddPanel
             format={deck.format}
-            boards={boards}
+            boards={addTargetsFor(boards, deck.format)}
             inDeck={inDeck}
             onAdd={(cardId, board) => addCard.mutate({ deckId: deck.id, cardId, board })}
             onUndo={(cardId, board) => removeCard.mutate({ deckId: deck.id, cardId, board })}
