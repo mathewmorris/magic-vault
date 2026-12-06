@@ -54,6 +54,10 @@ function userId(name: string) {
 async function fillCall(page: Page, happened: string, expected: string) {
   await page.getByRole("button", { name: /^Judge Call/ }).click();
   const panel = page.getByRole("dialog", { name: "Judge Call" });
+  // With Ask on (NEXT_PUBLIC_FEATURE_JUDGE_ASK), the panel opens on Ask and reports have their own tab.
+  if (process.env.NEXT_PUBLIC_FEATURE_JUDGE_ASK === "on") {
+    await panel.getByRole("button", { name: "Report", exact: true }).click();
+  }
   await expect(panel.getByText("Judge here. What happened?")).toBeVisible();
   const input = panel.getByLabel("What happened?");
   await expect(input).toBeFocused();

@@ -3,14 +3,19 @@ name: Judge Call
 # hidden when signed out, the whole chat, the page screenshot, the saved
 # report and its screenshot link, the hourly limit, the "fixed" note, and the
 # phone layout (e2e/judge-call.spec.ts). No GitHub token here, so reports are
-# saved to the database only.
+# saved to the database only. Built twice: with the Ask tab off (as in
+# production) and on, where it also runs e2e/judge-ask.spec.ts.
 on:
   pull_request:
   workflow_dispatch:
 
 jobs:
   judge-call:
-    name: Judge Call in a browser
+    name: Judge Call in a browser (Ask ${{ matrix.ask }})
+    strategy:
+      fail-fast: false
+      matrix:
+        ask: ["off", "on"]
     # Playwright 1.59 has no Chromium build for ubuntu-latest (26.04) yet.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -37,6 +42,7 @@ jobs:
       VERCEL_ENV: "preview"
       PREVIEW_LOGIN: "on"
       E2E_PREVIEW_LOGIN: "on"
+      NEXT_PUBLIC_FEATURE_JUDGE_ASK: ${{ matrix.ask }}
     steps:
       - uses: actions/checkout@v5
 
@@ -65,7 +71,9 @@ jobs:
           npm run start > e2e-out/server.log 2>&1 &
           for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:3000 && break; sleep 1; done
           curl -sf -o /dev/null http://localhost:3000 || { cat e2e-out/server.log; exit 1; }
-          E2E_SHOTS=e2e-out npx playwright test e2e/judge-call.spec.ts --reporter=list --retries=1
+          specs="e2e/judge-call.spec.ts"
+          if [ "$NEXT_PUBLIC_FEATURE_JUDGE_ASK" = "on" ]; then specs="$specs e2e/judge-ask.spec.ts"; fi
+          E2E_SHOTS=e2e-out npx playwright test $specs --reporter=list --retries=1
 
       - name: Server log
         if: failure()
@@ -75,7 +83,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: judge-call
+          name: judge-call-ask-${{ matrix.ask }}
           path: |
             e2e-out/*.png
             e2e-out/*.jpg

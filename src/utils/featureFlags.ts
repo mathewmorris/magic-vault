@@ -66,6 +66,14 @@ const FLAG_ENV = {
    */
   deckStacks: "NEXT_PUBLIC_FEATURE_DECK_STACKS",
   /**
+   * Judge Call's Ask tab (issue 161, Reid's idea): ask about cards, rulings,
+   * combos and synergy, answered from our card data, Commander Spellbook and
+   * EDHREC. Off, Judge Call is only the report chat. Follows aiScanDebug while
+   * unset, so it's on in previews and off in production until it's turned on
+   * there.
+   */
+  judgeAsk: "NEXT_PUBLIC_FEATURE_JUDGE_ASK",
+  /**
    * "Add to collection" on the deck page (issue 157, from Reid): puts the
    * deck's cards, or only the ones you're missing, into a collection.
    * Follows aiScanDebug while unset, so it's on in previews and off in
@@ -102,6 +110,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     deckCardImages: process.env.NEXT_PUBLIC_FEATURE_DECK_CARD_IMAGES,
     deckFoil: process.env.NEXT_PUBLIC_FEATURE_DECK_FOIL,
     deckStacks: process.env.NEXT_PUBLIC_FEATURE_DECK_STACKS,
+    judgeAsk: process.env.NEXT_PUBLIC_FEATURE_JUDGE_ASK,
     deckToCollection: process.env.NEXT_PUBLIC_FEATURE_DECK_TO_COLLECTION,
     deckCombos: process.env.NEXT_PUBLIC_FEATURE_DECK_COMBOS,
   };
@@ -115,6 +124,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   deckCardImages: "aiScanDebug",
   deckFoil: "aiScanDebug",
   deckStacks: "aiScanDebug",
+  judgeAsk: "aiScanDebug",
   deckToCollection: "aiScanDebug",
   deckCombos: "aiScanDebug",
 };

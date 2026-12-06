@@ -59,6 +59,7 @@ A flag is on when its value is `true`, `1`, `on` or `yes` (any case), and off ot
 | `NEXT_PUBLIC_FEATURE_SCAN_REVIEW` | Follows `AI_SCAN_DEBUG` | Scanned cards wait in a review list (kept in the browser) and only go into the collection, and a deck run's deck, on "Add all". |
 | `NEXT_PUBLIC_FEATURE_DECK_RUN_V2` | Follows `AI_SCAN_DEBUG` | Deck run v2 on /scan: good guesses go in marked, the run builds a deck, and the end screen has the full numbers. |
 | `NEXT_PUBLIC_FEATURE_PLAIN_SLEEVES` | Follows `AI_SCAN_DEBUG` | The scanner finds cards inside clear and black sleeves too, not only coloured ones. |
+| `NEXT_PUBLIC_FEATURE_JUDGE_ASK` | Follows `AI_SCAN_DEBUG` | Judge Call's Ask tab: questions about cards, rulings, combos (Commander Spellbook) and synergy (EDHREC). Never files an issue. |
 | `NEXT_PUBLIC_FEATURE_DECK_TO_COLLECTION` | Follows `AI_SCAN_DEBUG` | "Add to collection" on the deck page: puts the deck's cards, or only the ones you're missing, into a collection (issue 157). |
 | `NEXT_PUBLIC_FEATURE_DECK_COMBOS` | Follows `AI_SCAN_DEBUG` | Combos and synergy picks on deck pages (issue 160): combos in the deck and one card away from Commander Spellbook, and cards that go with the commander from EDHREC. Both free, no keys. |
 | `NEXT_PUBLIC_FEATURE_THEMES` | On | The three Late Shift looks with the switcher in the nav. `off` keeps the classic look. Tailwind reads it too. |
