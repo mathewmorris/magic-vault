@@ -105,6 +105,8 @@ async function fullRound(page: Page, label: string, problems: string[]) {
   await page.getByRole("button", { name: "Add cards", exact: true }).click();
   const adder = page.getByRole("complementary", { name: "Add cards" });
   await adder.getByLabel("Card name").fill("Opt");
+  // First the card name, then the printing.
+  await adder.getByRole("button", { name: "Pick a printing of Opt", exact: true }).click();
   const addOpt = adder.getByRole("button", { name: /^Add Opt \(/ }).first();
   await addOpt.click();
   await expect(page.getByLabel("Opt (Non-foil) count")).toHaveText("1");

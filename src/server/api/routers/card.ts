@@ -7,6 +7,7 @@ import {
 } from "~/server/api/trpc";
 import { affiliateConfig } from "~/server/affiliate";
 import { buildCardSearch, type CardSearchRow } from "~/server/search/buildCardSearch";
+import { buildNameSearch, setReadings, type AddQuery, type NameRow } from "~/server/search/addSearch";
 import { cacheScryfallCards } from "~/server/scryfall/cacheCards";
 import {
     isScryfallFallbackEnabled,
@@ -25,6 +26,26 @@ export const PRINTINGS_LIMIT = 60;
 
 /** How far back the card page's price chart goes, in stored price changes. */
 export const PRICE_HISTORY_LIMIT = 400;
+
+/** Card names per page in the add panels' first step. */
+export const ADD_NAMES_PAGE = 20;
+/** Names from a set-code reading ("swiftfoot cma") shown above the rest. */
+const ADD_SET_NAMES = 10;
+/** Printings per page in the add panels' second step. */
+export const ADD_PRINTINGS_PAGE = 30;
+
+/** The columns an add-panel row reads. */
+const addRowSelect = {
+    id: true,
+    name: true,
+    set: true,
+    set_name: true,
+    collector_number: true,
+    rarity: true,
+    released_at: true,
+    image_uris: true,
+    card_faces: true,
+} as const;
 
 /** The columns the card page's printings list reads. */
 export const printingSelect = {
@@ -188,6 +209,122 @@ export const cardRouter = createTRPCRouter({
             return {
                 items,
                 nextCursor,
+            };
+        }),
+    addNames: publicProcedure
+        .meta({ description: "Card names for the add panels, one row per name, closest match first. Understands set codes and collector numbers (\"swiftfoot cma\", \"cma 233\")." })
+        .input(
+            z.object({
+                q: z.string().trim().min(2).max(200),
+                cursor: z.number().int().min(0).max(2000).nullish(),
+            }),
+        )
+        .query(async ({ ctx, input }) => {
+            const { q } = input;
+            const offset = input.cursor ?? 0;
+            const plainSearch = () =>
+                ctx.prisma.$queryRaw<NameRow[]>(
+                    buildNameSearch({ name: q }, { limit: ADD_NAMES_PAGE + 1, offset }),
+                );
+            let plain = await plainSearch();
+
+            // "swiftfoot cma" or "cma 233": names from that set go near the
+            // top, and picking one opens just that set's printings.
+            let fromSet: { row: NameRow; query: AddQuery }[] = [];
+            if (offset === 0) {
+                const readings = setReadings(q);
+                if (readings.length > 0) {
+                    const codes = [...new Set(readings.map((reading) => reading.set!))];
+                    const known = await ctx.prisma.card.findMany({
+                        where: { set: { in: codes } },
+                        select: { set: true },
+                        distinct: ["set"],
+                    });
+                    const reading = readings.find((r) => known.some((k) => k.set === r.set));
+                    if (reading) {
+                        const rows = await ctx.prisma.$queryRaw<NameRow[]>(
+                            buildNameSearch(reading, { limit: ADD_SET_NAMES, offset: 0 }),
+                        );
+                        fromSet = rows.map((row) => ({ row, query: reading }));
+                    }
+                }
+            }
+
+            // Read-through cache, as in search: a miss may be a card newer than
+            // the last bulk sync.
+            if (offset === 0 && plain.length === 0 && fromSet.length === 0 && isScryfallFallbackEnabled()) {
+                const outcome = await scryfall.searchByName(q);
+                if (outcome.status === "ok") {
+                    try {
+                        const added = await cacheScryfallCards(ctx.prisma, outcome.cards);
+                        if (added > 0) plain = await plainSearch();
+                    } catch (err) {
+                        console.error("Caching Scryfall cards failed", err);
+                    }
+                } else if (outcome.status === "error") {
+                    console.warn("Scryfall name search fallback failed:", outcome.message);
+                }
+            }
+
+            const hasMore = plain.length > ADD_NAMES_PAGE;
+            plain = plain.slice(0, ADD_NAMES_PAGE);
+            const typed = q.toLowerCase();
+            const exact = plain.filter((row) => row.name.toLowerCase() === typed);
+            const rest = plain.filter((row) => row.name.toLowerCase() !== typed);
+            const ordered = [
+                ...exact.map((row) => ({ row, query: undefined })),
+                ...fromSet,
+                ...rest.map((row) => ({ row, query: undefined })),
+            ];
+
+            const cards = await ctx.prisma.card.findMany({
+                where: { id: { in: ordered.map(({ row }) => row.id) } },
+                select: addRowSelect,
+            });
+            const byId = new Map(cards.map((card) => [card.id, card]));
+            return {
+                items: ordered.flatMap(({ row, query }) => {
+                    const card = byId.get(row.id);
+                    if (!card) return [];
+                    return [{
+                        key: query ? `${row.name}|${query.set}|${query.number ?? ""}` : row.name,
+                        name: row.name,
+                        printings: Number(row.printings),
+                        set: query?.set ?? null,
+                        number: query?.number ?? null,
+                        card,
+                    }];
+                }),
+                nextCursor: hasMore ? offset + ADD_NAMES_PAGE : null,
+            };
+        }),
+    printings: publicProcedure
+        .meta({ description: "Every printing of one card name, newest first, for the add panels." })
+        .input(
+            z.object({
+                name: z.string().min(1).max(200),
+                set: z.string().max(10).nullish(),
+                number: z.string().max(12).nullish(),
+                cursor: z.number().int().min(0).max(5000).nullish(),
+            }),
+        )
+        .query(async ({ ctx, input }) => {
+            const offset = input.cursor ?? 0;
+            const rows = await ctx.prisma.card.findMany({
+                where: {
+                    name: input.name,
+                    ...(input.set ? { set: input.set } : {}),
+                    ...(input.number ? { collector_number: { equals: input.number, mode: "insensitive" as const } } : {}),
+                },
+                select: addRowSelect,
+                orderBy: [{ released_at: { sort: "desc", nulls: "last" } }, { set: "asc" }, { collector_number: "asc" }, { id: "asc" }],
+                skip: offset,
+                take: ADD_PRINTINGS_PAGE + 1,
+            });
+            const hasMore = rows.length > ADD_PRINTINGS_PAGE;
+            return {
+                items: rows.slice(0, ADD_PRINTINGS_PAGE),
+                nextCursor: hasMore ? offset + ADD_PRINTINGS_PAGE : null,
             };
         }),
     searchAdvanced: publicProcedure
