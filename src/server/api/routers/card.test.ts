@@ -341,6 +341,96 @@ describe("card procedures", () => {
       await expect(caller.card.search({ name: "" })).rejects.toThrow();
     });
   });
+  describe("addNames", () => {
+    test("lists the exact name first, then names from a typed set, then the rest", async () => {
+      prismaMock.$queryRaw
+        .mockResolvedValueOnce([
+          { name: "Swiftfoot Boots", printings: 4, id: "boots-c21" },
+          { name: "Swiftfoot Boots Deluxe", printings: 1, id: "deluxe" },
+        ])
+        .mockResolvedValueOnce([{ name: "Swiftfoot Boots", printings: 1, id: "boots-cma" }]);
+      prismaMock.card.findMany
+        .mockResolvedValueOnce([{ set: "cma" }] as never)
+        .mockResolvedValueOnce([
+          buildCard({ id: "boots-c21", name: "Swiftfoot Boots" }),
+          buildCard({ id: "deluxe", name: "Swiftfoot Boots Deluxe" }),
+          buildCard({ id: "boots-cma", name: "Swiftfoot Boots" }),
+        ]);
+
+      const result = await callerWithoutSession().card.addNames({ q: "swiftfoot boots cma" });
+
+      expect(result.items.map((item) => [item.name, item.set, item.printings])).toStrictEqual([
+        ["Swiftfoot Boots", "cma", 1],
+        ["Swiftfoot Boots", null, 4],
+        ["Swiftfoot Boots Deluxe", null, 1],
+      ]);
+      expect(result.nextCursor).toBeNull();
+    });
+
+    test("puts an exact name above a set reading", async () => {
+      prismaMock.$queryRaw
+        .mockResolvedValueOnce([{ name: "War Elemental", printings: 1, id: "war-elemental" }])
+        .mockResolvedValueOnce([{ name: "Elemental Thing", printings: 1, id: "thing" }]);
+      prismaMock.card.findMany
+        .mockResolvedValueOnce([{ set: "war" }] as never)
+        .mockResolvedValueOnce([
+          buildCard({ id: "war-elemental", name: "War Elemental" }),
+          buildCard({ id: "thing", name: "Elemental Thing" }),
+        ]);
+
+      const result = await callerWithoutSession().card.addNames({ q: "war elemental" });
+
+      expect(result.items.map((item) => item.name)).toStrictEqual(["War Elemental", "Elemental Thing"]);
+    });
+
+    test("skips the set reading when no such set exists, and pages", async () => {
+      const rows = Array.from({ length: 21 }, (_, i) => ({ name: `Terror ${i}`, printings: 1, id: `t${i}` }));
+      prismaMock.$queryRaw.mockResolvedValueOnce(rows);
+      prismaMock.card.findMany.mockResolvedValueOnce([]);
+      prismaMock.card.findMany.mockResolvedValueOnce(rows.map((row) => buildCard({ id: row.id, name: row.name })));
+
+      const result = await callerWithoutSession().card.addNames({ q: "zzz terror" });
+
+      expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(result.items).toHaveLength(20);
+      expect(result.nextCursor).toBe(20);
+    });
+
+    test("rejects a one-letter search", async () => {
+      await expect(callerWithoutSession().card.addNames({ q: "t" })).rejects.toThrow();
+    });
+  });
+
+  describe("printings", () => {
+    test("lists one name's printings newest first, narrowed to a set when asked", async () => {
+      prismaMock.card.findMany.mockResolvedValue([buildCard({ id: "boots-cma", name: "Swiftfoot Boots" })]);
+
+      const result = await callerWithoutSession().card.printings({ name: "Swiftfoot Boots", set: "cma", number: "233" });
+
+      expect(result.nextCursor).toBeNull();
+      expect(prismaMock.card.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { name: "Swiftfoot Boots", set: "cma", collector_number: { equals: "233", mode: "insensitive" } },
+          orderBy: [{ released_at: { sort: "desc", nulls: "last" } }, { set: "asc" }, { collector_number: "asc" }, { id: "asc" }],
+          skip: 0,
+          take: 31,
+        }),
+      );
+    });
+
+    test("pages with a cursor", async () => {
+      prismaMock.card.findMany.mockResolvedValue(
+        Array.from({ length: 31 }, (_, i) => buildCard({ id: `p${i}`, name: "Terror" })),
+      );
+
+      const result = await callerWithoutSession().card.printings({ name: "Terror", cursor: 30 });
+
+      expect(result.items).toHaveLength(30);
+      expect(result.nextCursor).toBe(60);
+      expect(prismaMock.card.findMany).toHaveBeenCalledWith(expect.objectContaining({ skip: 30 }));
+    });
+  });
+
   describe("search Scryfall fallback", () => {
     const scryfallCard = {
       id: "new-1",

@@ -68,6 +68,8 @@ async function addFromPanel(page: Page, name: string, board: string) {
   const adder = page.getByRole("complementary", { name: "Add cards" });
   await adder.getByRole("group", { name: "Add to" }).getByRole("button", { name: board, exact: true }).click();
   await adder.getByLabel("Card name").fill(name);
+  // First the card name, then the printing.
+  await adder.getByRole("button", { name: `Pick a printing of ${name}`, exact: true }).click();
   await adder
     .getByRole("button", { name: new RegExp(`^Add ${name} \\(.*\\) to ${board}$`) })
     .first()
@@ -96,16 +98,18 @@ async function fullRound(page: Page, label: string, problems: string[], touch = 
     await expect(adder).toBeVisible();
     await addFromPanel(page, "Lightning Bolt", "Main deck");
     await expect(page.getByLabel("Lightning Bolt (Main deck) count")).toHaveText("1");
-    await adder.getByRole("button", { name: /^Add Lightning Bolt \(/ }).first().click();
+    // The box empties after an add, ready for the next card.
+    await expect(adder.getByLabel("Card name")).toHaveValue("");
+    await expect(adder.getByText(/Added Lightning Bolt \(.*\) to Main deck/)).toBeVisible();
+    await addFromPanel(page, "Lightning Bolt", "Main deck");
     await expect(page.getByLabel("Lightning Bolt (Main deck) count")).toHaveText("2");
-    await expect(adder.getByText("In deck 2").first()).toBeVisible();
     await addFromPanel(page, "Opt", "Sideboard");
     await expect(page.getByLabel("Opt (Sideboard) count")).toHaveText("1");
 
     // A mis-tap comes back off with Undo.
     await addFromPanel(page, "Shock", "Main deck");
     await expect(page.getByLabel("Shock (Main deck) count")).toHaveText("1");
-    await adder.getByRole("button", { name: "Undo adding Shock" }).click();
+    await adder.getByRole("button", { name: /^Undo adding Shock \(/ }).click();
     await expect(page.getByLabel("Shock (Main deck) count")).toHaveCount(0);
     await shot(page, `${label}-add-panel`);
     await adder.getByRole("button", { name: "Close add cards" }).click();
