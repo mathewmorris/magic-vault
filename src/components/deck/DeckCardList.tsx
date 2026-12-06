@@ -9,7 +9,7 @@ import ManaSymbols from "~/components/ManaSymbols";
 import { CardImage } from "~/components/deck/CardBack";
 import { type RouterOutputs } from "~/utils/api";
 import { CARD_TYPE_GROUP_LABELS } from "~/utils/deck/cardType";
-import { type DeckBoard } from "~/utils/deck/checkDeck";
+import { sideboardRefusal, type DeckBoard } from "~/utils/deck/checkDeck";
 import {
   boardLabel,
   boardsFor,
@@ -78,7 +78,8 @@ const BOARD_ORDER: DeckBoard[] = ["commander", "main", "side"];
 
 type Handlers = {
   disabled?: boolean;
-  onIncrement: (cardId: string, board: DeckBoard) => void;
+  /** Left out for a row that can't grow, like leftovers on a sideboard the format doesn't have. */
+  onIncrement?: (cardId: string, board: DeckBoard) => void;
   onDecrement: (cardId: string, board: DeckBoard) => void;
   /** Moves every copy of the card from one board to another. */
   onMove: (cardId: string, from: DeckBoard, to: DeckBoard) => void;
@@ -262,15 +263,17 @@ function Controls({ row, label, moveTargets, format, handlers }: Omit<RowProps, 
         <span className="min-w-[2ch] text-center font-semibold tabular-nums" aria-label={`${label} count`}>
           {count}
         </span>
-        <button
-          type="button"
-          className={iconButton}
-          aria-label={`Add one ${label}`}
-          disabled={disabled}
-          onClick={() => onIncrement(view.id, board)}
-        >
-          +
-        </button>
+        {onIncrement && (
+          <button
+            type="button"
+            className={iconButton}
+            aria-label={`Add one ${label}`}
+            disabled={disabled}
+            onClick={() => onIncrement(view.id, board)}
+          >
+            +
+          </button>
+        )}
       </div>
       {moveTargets.length > 0 && (
         <select
@@ -481,15 +484,17 @@ function Stepper({ row, label, handlers }: Pick<RowProps, "row" | "label" | "han
       <span className="min-w-[2ch] text-center font-semibold tabular-nums" aria-label={`${label} count`}>
         {count}
       </span>
-      <button
-        type="button"
-        className={iconButton}
-        aria-label={`Add one ${label}`}
-        disabled={disabled}
-        onClick={() => onIncrement(view.id, board)}
-      >
-        +
-      </button>
+      {onIncrement && (
+        <button
+          type="button"
+          className={iconButton}
+          aria-label={`Add one ${label}`}
+          disabled={disabled}
+          onClick={() => onIncrement(view.id, board)}
+        >
+          +
+        </button>
+      )}
     </div>
   );
 }
@@ -1006,6 +1011,9 @@ function CardRows({
 }: CardRowsProps) {
   const Item = (cardImages ? ITEMS_WITH_IMAGES : ITEMS)[view];
   const layout = view === "cards" && size ? CARD_GRID[size] : (cardImages ? LAYOUTS_WITH_IMAGES : LAYOUTS)[view];
+  // Cards left on a sideboard the format doesn't have can be moved or taken
+  // off, but not added to.
+  const sideHandlers = sideboardRefusal(format) ? { ...handlers, onIncrement: undefined } : handlers;
   return (
     <ul className={columns ? `block ${oneColumn ? "max-w-xl" : LIST_COLUMNS}` : layout}>
       {rows.map((row) => (
@@ -1017,7 +1025,7 @@ function CardRows({
           editable={editable}
           moveTargets={moveTargetsFor(boards, row.board, format)}
           format={format}
-          handlers={handlers}
+          handlers={row.board === "side" ? sideHandlers : handlers}
           cardImages={cardImages}
           onPeek={onPeek}
           showType={columns}
@@ -1297,6 +1305,11 @@ export default function DeckCardList({ cards, format, ownership, editable = true
                 </>
               )}
             </h3>
+            {board === "side" && sideboardRefusal(format) && (
+              <p className={`-mt-2 text-sm ${mutedText}`}>
+                {sideboardRefusal(format)}. These cards aren&apos;t counted: move them into the deck or take them out.
+              </p>
+            )}
             {/* A class, not the hidden attribute, which Tailwind's flex would override. */}
             <div id={`deck-board-${board}`} className={folded ? "hidden" : "contents"}>
             {view === "stacked" ? (

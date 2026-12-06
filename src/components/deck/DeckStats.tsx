@@ -7,7 +7,7 @@ import ManaSymbols from "~/components/ManaSymbols";
 import Spinner from "~/components/Spinner";
 import { COLOR_NAMES } from "~/utils/collectionView";
 import { CARD_TYPE_GROUP_LABELS, CARD_TYPE_GROUPS } from "~/utils/deck/cardType";
-import { FORMAT_LABELS, isDeckFormat, type DeckProblem } from "~/utils/deck/checkDeck";
+import { FORMAT_LABELS, formatHasSideboard, isDeckFormat, type DeckProblem } from "~/utils/deck/checkDeck";
 import {
   curveSummary,
   deckStats,
@@ -120,6 +120,12 @@ function TypeCounts({ stats }: { stats: Stats }) {
       </ul>
     </div>
   );
+}
+
+/** The line under the card count about the sideboard, or the cards left outside a deck that has none. */
+function sideboardNote(format: string, sideboardCards: number): string {
+  if (sideboardCards === 0) return "No sideboard";
+  return formatHasSideboard(format) ? `+${sideboardCards} in sideboard` : `+${sideboardCards} outside the deck`;
 }
 
 function formatLabel(format: string): string {
@@ -311,7 +317,7 @@ export default function DeckStats({
         <Stat
           label="Cards"
           value={stats.totalCards.toLocaleString("en-US")}
-          notes={[stats.sideboardCards > 0 ? `+${stats.sideboardCards} in sideboard` : "No sideboard"]}
+          notes={[sideboardNote(format, stats.sideboardCards)]}
         />
         <Stat
           label="Avg mana value"
