@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "~/utils/api";
+import { isFeatureEnabled } from "~/utils/featureFlags";
+import AskJudge, { type AskExchange } from "./AskJudge";
 import { captureViewport, SKIP_ATTR } from "./capture";
 
 /**
@@ -13,7 +15,7 @@ import { captureViewport, SKIP_ATTR } from "./capture";
  */
 
 type Step = "happened" | "expected" | "confirm" | "sent";
-type View = "call" | "mine";
+type View = "ask" | "call" | "mine";
 
 const PROMPTS: Record<"happened" | "expected", string> = {
   happened: "What happened?",
@@ -46,8 +48,12 @@ function Bubble({ from, children }: { from: "judge" | "you"; children: React.Rea
  * button tells the truth on previews and before a token is set.
  */
 export default function JudgeCall({ filesToGitHub }: { filesToGitHub: boolean }) {
+  // The Ask tab (issue 161). Off, Judge Call is only the report chat.
+  const askOn = isFeatureEnabled("judgeAsk");
+  const firstView: View = askOn ? "ask" : "call";
   const [open, setOpen] = useState(false);
-  const [view, setView] = useState<View>("call");
+  const [view, setView] = useState<View>(firstView);
+  const [askLog, setAskLog] = useState<AskExchange[]>([]);
   const [step, setStep] = useState<Step>("happened");
   const [whatHappened, setWhatHappened] = useState("");
   const [expected, setExpected] = useState("");
@@ -94,7 +100,7 @@ export default function JudgeCall({ filesToGitHub }: { filesToGitHub: boolean })
       return;
     }
     if (step === "sent") reset();
-    setView("call");
+    setView(firstView);
     setPageUrl(window.location.href);
     setOpen(true);
     // The widget is left out of the picture, so it can open right away.
@@ -134,6 +140,14 @@ export default function JudgeCall({ filesToGitHub }: { filesToGitHub: boolean })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, view, unseenFixed]);
 
+  // A question that turned out to be a bug: start a report with it filled in.
+  function reportFromQuestion(text: string) {
+    reset();
+    setDraft(text);
+    setView("call");
+    void captureViewport().then(setShot);
+  }
+
   function answer(skip = false) {
     const text = skip ? "" : draft.trim();
     if (step === "happened") {
@@ -168,7 +182,7 @@ export default function JudgeCall({ filesToGitHub }: { filesToGitHub: boolean })
         aria-expanded={open}
         aria-controls="judge-call-panel"
         aria-label={unseenFixed > 0 ? `Judge Call (${unseenFixed} fixed)` : "Judge Call"}
-        title="Something off? Call a judge."
+        title={askOn ? "Card question, or something off? Call a judge." : "Something off? Call a judge."}
         className="fixed bottom-4 left-4 z-30 flex items-center gap-2 rounded-full bg-purple-700 px-4 py-2 text-sm font-semibold text-white shadow-lg hover:bg-purple-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-300 dark:hover:drop-shadow-glow"
       >
         <span aria-hidden="true">⚖</span>
@@ -183,17 +197,27 @@ export default function JudgeCall({ filesToGitHub }: { filesToGitHub: boolean })
           id="judge-call-panel"
           role="dialog"
           aria-label="Judge Call"
-          className="fixed bottom-16 left-4 z-50 flex max-h-[70vh] w-[calc(100%-2rem)] max-w-sm flex-col rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-gray-800 dark:bg-gray-950"
+          className={`fixed bottom-16 left-4 z-50 flex max-h-[70vh] w-[calc(100%-2rem)] ${askOn ? "max-w-md" : "max-w-sm"} flex-col rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-gray-800 dark:bg-gray-950`}
         >
           <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3 dark:border-gray-800">
             <div className="flex gap-3 text-sm font-semibold">
+              {askOn && (
+                <button
+                  type="button"
+                  onClick={() => setView("ask")}
+                  aria-pressed={view === "ask"}
+                  className={view === "ask" ? "text-purple-700 dark:text-purple-300" : "text-gray-500"}
+                >
+                  Ask
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setView("call")}
                 aria-pressed={view === "call"}
                 className={view === "call" ? "text-purple-700 dark:text-purple-300" : "text-gray-500"}
               >
-                Call a judge
+                {askOn ? "Report" : "Call a judge"}
               </button>
               <button
                 type="button"
@@ -214,7 +238,9 @@ export default function JudgeCall({ filesToGitHub }: { filesToGitHub: boolean })
             </button>
           </div>
 
-          {view === "call" ? (
+          {view === "ask" ? (
+            <AskJudge log={askLog} setLog={setAskLog} onReport={reportFromQuestion} />
+          ) : view === "call" ? (
             <div className="flex min-h-0 flex-1 flex-col">
               <div
                 ref={chatRef}
