@@ -126,13 +126,15 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
         }}
       />
 
-      <p role="status" className={`min-h-[1.25rem] truncate text-sm ${mutedText}`}>
+      <p role="status" className={`flex min-h-[1.25rem] items-baseline gap-1.5 text-sm ${mutedText}`}>
         {last && (
           <>
-            Added {last.label} to {boardLabel(last.board, format)}.{" "}
+            <span className="min-w-0 truncate" title={`Added ${last.label} to ${boardLabel(last.board, format)}.`}>
+              Added {last.label} to {boardLabel(last.board, format)}.
+            </span>
             <button
               type="button"
-              className="font-semibold text-pink-600 underline dark:text-pink-300"
+              className="shrink-0 font-semibold text-pink-600 underline dark:text-pink-300"
               aria-label={`Undo adding ${last.label}`}
               onClick={() => undo(last)}
             >

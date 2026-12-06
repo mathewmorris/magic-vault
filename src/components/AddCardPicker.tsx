@@ -196,7 +196,7 @@ function Printings({
                 <Thumb card={card} />
                 <div className="flex min-w-0 flex-1 flex-col">
                   <span
-                    className={`flex items-center gap-1.5 truncate text-xs font-semibold uppercase ${RARITY_TEXT[card.rarity ?? "common"] ?? ""}`}
+                    className={`flex items-center gap-1.5 truncate text-xs font-semibold uppercase ${mutedText}`}
                     title={card.set_name ?? undefined}
                   >
                     <SetSymbol set={card.set} rarity={card.rarity} />
