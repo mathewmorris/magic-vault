@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Spinner from "~/components/Spinner";
 import { chip, iconButton, RARITY_TEXT, textInput } from "~/components/collection/ui";
 import { mutedText } from "~/components/home/styles";
@@ -18,7 +18,8 @@ type DeckAddPanelProps = {
   boards: DeckBoard[];
   /** Copies of each card in the deck on any board, by card id. */
   inDeck: Map<string, number>;
-  onAdd: (cardId: string, board: DeckBoard) => void;
+  /** Adds one copy; resolves once the deck has it, rejects if the add failed. */
+  onAdd: (cardId: string, board: DeckBoard) => Promise<unknown>;
   /** Takes back one copy added from this panel. */
   onUndo: (cardId: string, board: DeckBoard) => void;
   onClose: () => void;
@@ -41,6 +42,12 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
   // Cards added since the panel opened, newest first, so a mis-tap is easy to take back.
   const [added, setAdded] = useState<Added[]>([]);
   const [nextKey, setNextKey] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Mirrors `input` so an add that lands later can tell whether the box changed meanwhile.
+  const inputNow = useRef(input);
+  useEffect(() => {
+    inputNow.current = input;
+  }, [input]);
 
   useEffect(() => {
     const timer = setTimeout(() => setName(input.trim()), SEARCH_DELAY_MS);
@@ -55,9 +62,25 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
   const picked = boards.includes(board) ? board : "main";
 
   function add(cardId: string, cardName: string) {
-    onAdd(cardId, picked);
-    setAdded((current) => [{ key: nextKey, cardId, name: cardName, board: picked }, ...current]);
-    setNextKey((key) => key + 1);
+    const typed = input;
+    const key = nextKey;
+    setAdded((current) => [{ key, cardId, name: cardName, board: picked }, ...current]);
+    setNextKey((current) => current + 1);
+    // Keep the box focused so the next card can be typed straight away.
+    inputRef.current?.focus();
+    onAdd(cardId, picked).then(
+      () => {
+        // Clear only if nothing new was typed while the add was in flight.
+        if (inputNow.current === typed) {
+          setInput("");
+          setName("");
+        }
+      },
+      () => {
+        // Failed add: keep the search so it can be tried again, and drop it from Just added.
+        setAdded((current) => current.filter((item) => item.key !== key));
+      },
+    );
   }
 
   function undo(item: Added) {
@@ -95,6 +118,7 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
       <input
         type="search"
         autoFocus
+        ref={inputRef}
         aria-label="Card name"
         {...searchInputProps}
         placeholder="Type a card name"
