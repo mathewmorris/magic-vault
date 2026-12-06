@@ -141,6 +141,12 @@ export type RecognitionResult = {
   candidates: RecognitionCandidate[];
   confident: boolean;
   /**
+   * Name first only: the name read is sure which card this is, but nothing
+   * read off the card picks one printing of it, so the scanner asks only
+   * which printing. Absent otherwise.
+   */
+  cardSure?: { name: string };
+  /**
    * The colour cues as read off the card, for the training log (scanLog.ts).
    * Absent when neither was read.
    */
@@ -155,6 +161,14 @@ export type RecognitionInput = {
   printing: ScanCard | null;
   /** The server's printings of the card whose name is closest to the name read (scan.match `named`). */
   named?: ScanCard[];
+  /** How sure the server's name pick is (scan.match `namedMatch`). */
+  namedMatch?: { similarity: number; next: number | null } | null;
+  /**
+   * The name finds the card (the scanNameFirst flag): a rough read brings in
+   * its printings (NAME_FIND), and the confidence rule f can add one. Off,
+   * ranking works as before.
+   */
+  nameFirst?: boolean;
   /** The last copyright year on an older card's bottom line. */
   printedYear?: number | null;
   ocrName: string | null;
@@ -546,9 +560,10 @@ function oldPrintingRead(
   nameScore: number,
   collectorSignals: SignalEvidence[],
   yearSignals: SignalEvidence[],
+  nameBar: number = knobs.NAME_AGREES,
 ): boolean {
   return (
-    nameScore >= knobs.NAME_AGREES &&
+    nameScore >= nameBar &&
     collectorSignals.some(signalAgrees) &&
     yearSignals.some(signalAgrees)
   );
@@ -657,6 +672,16 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
   // with, the other printings stay out: they'd only crowd the lead of the
   // one the card itself says it is.
   const printingJoined = printing !== null && byId.get(printing.id)?.foundBy === "printing";
+  // Name first: the server already picked the one closest name of every
+  // card, so a rough read of it is enough to bring its printings in, as long
+  // as no other card's name came nearly as close.
+  const nameFirst = input.nameFirst === true;
+  const pick = input.namedMatch ?? null;
+  const namePickClear = pick?.next == null || pick.similarity - pick.next >= knobs.NAME_PICK_LEAD;
+  // An older card's number, year and name pick its printing (rule e); name
+  // first lets a rough name do it, since the number and year say the rest.
+  const oldNameBar = nameFirst ? Math.min(knobs.NAME_CARD_SURE, knobs.NAME_AGREES) : knobs.NAME_AGREES;
+  const namedJoin = nameFirst && namePickClear ? Math.min(knobs.NAME_FIND, knobs.NAME_AGREES) : knobs.NAME_AGREES;
   if (ocrName !== null && !printingJoined) {
     for (const card of input.named ?? []) {
       if (byId.has(card.id)) continue;
@@ -664,7 +689,7 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
       let bestScore = -1;
       for (let face = 0; face < faceCount(card); face++) {
         const score = ocrNameScore(ocrName, card, face);
-        if (score >= knobs.NAME_AGREES && score > bestScore) {
+        if (score >= namedJoin && score > bestScore) {
           bestScore = score;
           bestFace = face;
         }
@@ -690,6 +715,7 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
   const ramp = (score: number) => clamp((score - knobs.NAME_FLOOR) / (1 - knobs.NAME_FLOOR), 0, 1);
 
   const candidates: RecognitionCandidate[] = [];
+  const order = new Map(entries.map((entry, index) => [entry.card.id, index]));
   for (const { card, face, similarity, foundBy } of entries) {
     const reasons: string[] = [];
     const signals: SignalEvidence[] = [];
@@ -763,7 +789,7 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
     }
     // An older card's number, its year and its name, all this printing's:
     // that's the printing, as surely as set and number on a newer card.
-    if (!collector?.setCode && oldPrintingRead(card, nameScores.get(card.id) ?? 0, collectorSignals, yearSignals)) {
+    if (!collector?.setCode && oldPrintingRead(card, nameScores.get(card.id) ?? 0, collectorSignals, yearSignals, oldNameBar)) {
       printingBonus += knobs.OLD_PRINTING_BONUS;
       reasons.push("number, year and name match");
     }
@@ -804,12 +830,16 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
     (a, b) =>
       b.score - a.score ||
       (b.similarity ?? -1) - (a.similarity ?? -1) ||
-      a.card.name.localeCompare(b.card.name),
+      a.card.name.localeCompare(b.card.name) ||
+      // Same score, same card: the server's likeliest printing first (the
+      // set read, then the language, then newest).
+      (order.get(a.card.id) ?? 0) - (order.get(b.card.id) ?? 0),
   );
 
   const top = candidates[0];
   const runnerUp = candidates[1];
   let confident = false;
+  let cardSure: RecognitionResult["cardSure"];
   if (top) {
     const contradicted = top.signals.some(signalContradicts);
 
@@ -848,12 +878,50 @@ export function rankRecognition(input: RecognitionInput): RecognitionResult {
         (other) => sameName(other.card, top.card) && normalizeNumber(other.card.collector_number) === topNumber,
       );
 
-    confident = !contradicted && (signalsSure || printingSure || imageAloneSure || nameAloneSure || oldPrintingSure);
+    // f: name first. With no pictures, a good-enough name read that no other
+    // card's name competes with is sure of the card. It's added on its own
+    // when something read off the card picks the printing: set and number,
+    // a set code only one of its printings has, an older card's number and
+    // year, or it only ever had one printing. Otherwise only the printing
+    // is asked.
+    let nameFirstSure = false;
+    if (nameFirst && input.matches.length === 0 && namePickClear && !contradicted) {
+      const topName = top.nameScore ?? 0;
+      const others = candidates.slice(1);
+      const sameCard = (other: RecognitionCandidate) => sameName(other.card, top.card);
+      const knowsCard =
+        topName >= knobs.NAME_CARD_SURE &&
+        top.signals.some((e) => e.signal === "name" && e.quality >= knobs.SIGNAL_QUALITY) &&
+        !others.some((other) => !sameCard(other) && (other.nameScore ?? 0) >= knobs.NAME_FIND);
+      if (knowsCard) {
+        const printings = [top, ...others.filter(sameCard)];
+        const readSet = collector?.setCode?.trim().toLowerCase() ?? null;
+        const inReadSet = readSet ? printings.filter((c) => sameCode(c.card.set, readSet)) : [];
+        const topNumber = normalizeNumber(top.card.collector_number);
+        const onlyPrinting = printings.length === 1;
+        const exact = isExactPrinting(top.card, collector);
+        const onlyInSet = inReadSet.length === 1 && inReadSet[0] === top;
+        const oldCard =
+          top.reasons.includes("number, year and name match") &&
+          !printings.slice(1).some((other) => normalizeNumber(other.card.collector_number) === topNumber);
+        // Anything else read (set, number, year) has to fit this printing.
+        const nothingOff = !top.signals.some(
+          (e) => (e.signal === "collector" || e.signal === "year") && !signalAgrees(e) && e.quality >= knobs.SIGNAL_QUALITY,
+        );
+        nameFirstSure = nothingOff && (onlyPrinting || exact || onlyInSet || oldCard);
+        if (!nameFirstSure) cardSure = { name: top.card.name };
+      }
+    }
+
+    confident =
+      !contradicted &&
+      (signalsSure || printingSure || imageAloneSure || nameAloneSure || oldPrintingSure || nameFirstSure);
+    if (confident) cardSure = undefined;
   }
 
   const colours =
     (input.rarityColour ?? input.border)
       ? { colours: { rarityColour: input.rarityColour ?? null, border: input.border ?? null } }
       : {};
-  return { candidates: candidates.slice(0, MAX_CANDIDATES), confident, ...colours };
+  return { candidates: candidates.slice(0, MAX_CANDIDATES), confident, ...(cardSure ? { cardSure } : {}), ...colours };
 }
