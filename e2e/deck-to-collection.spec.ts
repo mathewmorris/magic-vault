@@ -3,9 +3,9 @@ import { watchPage } from "./pageWatch";
 
 // "Add to collection" on the deck page (issue 157): builds a deck and a new
 // collection through the tRPC API from cards that
-// e2e/collections/seed-cards.mjs puts in the CI database, adds only the
-// missing cards to the collection from the deck page, checks the deck now
-// shows them all owned, then cleans up.
+// e2e/collections/seed-cards.mjs puts in the CI database, adds one card's
+// missing copies with a tap on its count, adds the rest from the panel,
+// checks the deck now shows them all owned, then cleans up.
 //
 // Set E2E_BASE_URL to run it against a preview. E2E_SHOTS=<dir> saves
 // screenshots there.
@@ -65,7 +65,10 @@ async function cardId(request: APIRequestContext, name: string): Promise<string>
   return card!.id;
 }
 
-type Ownership = { totals: { needed: number; owned: number; missing: number } };
+type Ownership = {
+  totals: { needed: number; owned: number; missing: number };
+  cards: { name: string; missing: number }[];
+};
 
 test("a deck's missing cards go into a collection from the deck page", async ({ page }) => {
   const problems = watchPage(page);
@@ -96,15 +99,34 @@ test("a deck's missing cards go into a collection from the deck page", async ({ 
       }
     }
 
-    const before = await query<Ownership>(request, "deck.ownership", { deckId: deck.id });
-    test.skip(before.totals.missing === 0, `${USER} already owns every card in the test deck`);
+    const start = await query<Ownership>(request, "deck.ownership", { deckId: deck.id });
+    const missingOf = (name: string) => start.cards.find((card) => card.name === name)?.missing ?? 0;
+    test.skip(
+      missingOf("Lightning Bolt") === 0 || missingOf("Counterspell") === 0,
+      `${USER} already owns enough Lightning Bolts or Counterspells`,
+    );
 
     await page.goto(`/deck/${deck.id}`);
+
+    // One tap on a card's need count adds just that card's missing copies.
+    const bar = page.getByRole("group", { name: "Missing cards" });
+    await expect(bar).toContainText(`Missing ${start.totals.missing} cards`);
+    await bar.getByLabel("Collection for missing cards").selectOption({ label: collectionName });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/deck-to-collection-need.png` });
+    const counterspells = missingOf("Counterspell");
+    await page.getByRole("button", { name: `Add ${counterspells} Counterspell to ${collectionName}` }).click();
+    await expect(page.getByText(`Added ${counterspells} Counterspell to ${collectionName}.`).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: new RegExp(`Counterspell to ${collectionName}$`) })).toHaveCount(0);
+    const before = await query<Ownership>(request, "deck.ownership", { deckId: deck.id });
+    expect(before.totals.missing).toBe(start.totals.missing - counterspells);
+    await expect(bar).toContainText(`Missing ${before.totals.missing} card`);
+
+    // The panel adds the rest in one go, starting on the collection picked above.
     await page.getByRole("button", { name: "Add to collection" }).click();
     const panel = page.getByRole("region", { name: "Add to a collection" });
     await expect(panel).toBeVisible();
 
-    await panel.getByLabel("Collection", { exact: true }).selectOption({ label: collectionName });
+    await expect(panel.getByLabel("Collection", { exact: true })).toHaveValue(collection.id);
     const missing = panel.getByRole("radio", { name: /Only what I'm missing/ });
     await expect(missing).toBeEnabled();
     await expect(missing).toBeChecked();
@@ -126,6 +148,7 @@ test("a deck's missing cards go into a collection from the deck page", async ({ 
 
     const after = await query<Ownership>(request, "deck.ownership", { deckId: deck.id });
     expect(after.totals.missing).toBe(0);
+    await expect(bar).toBeHidden();
     await expect(page.getByText(`Own ${after.totals.needed} of ${after.totals.needed}`, { exact: true })).toBeVisible();
 
     // Opening it again, nothing is missing, so it starts on every card.

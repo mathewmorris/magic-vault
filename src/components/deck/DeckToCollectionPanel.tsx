@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { iconButton } from "~/components/collection/ui";
 import { mutedText, panel, primaryAction, secondaryAction } from "~/components/home/styles";
-import { api } from "~/utils/api";
+import { type CollectionTarget, NEW_COLLECTION, NEW_COLLECTION_NAME } from "~/components/deck/useCollectionTarget";
 import { type OwnershipEntry } from "~/utils/deck/ownership";
 import {
   copiesIn,
@@ -18,11 +18,11 @@ type DeckToCollectionPanelProps = {
   cards: DeckToCollectionEntry[];
   /** Each deck card id's ownership entry; undefined while it loads. */
   ownership: ReadonlyMap<string, OwnershipEntry> | undefined;
+  /** Where the cards go; the page shares it with the one-tap need counts. */
+  collection: CollectionTarget;
   onClose: () => void;
   onAdded: (summary: { cards: number; collectionName: string }) => void;
 };
-
-const NEW_COLLECTION = "__new__";
 
 const cardsLabel = (count: number) => `${count} ${count === 1 ? "card" : "cards"}`;
 const rowKey = (row: DeckToCollectionRow) => `${row.cardId}\u0000${row.finish}`;
@@ -39,31 +39,15 @@ export default function DeckToCollectionPanel({
   deckName,
   cards,
   ownership,
+  collection,
   onClose,
   onAdded,
 }: DeckToCollectionPanelProps) {
   const id = useId();
-  const utils = api.useUtils();
-  const collections = api.collection.getAll.useQuery();
-
-  const sorted = useMemo(
-    () =>
-      [...(collections.data ?? [])].sort(
-        (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
-      ),
-    [collections.data],
-  );
-
-  const [target, setTarget] = useState<string | null>(null);
-  const [newName, setNewName] = useState("My Collection");
+  const { collections: sorted, target, setTarget } = collection;
+  const [newName, setNewName] = useState(NEW_COLLECTION_NAME);
   const [mode, setMode] = useState<DeckToCollectionMode>("missing");
   const [left, setLeft] = useState<Set<string>>(new Set());
-
-  // Starts on the collection changed last, or a new one when there are none.
-  useEffect(() => {
-    if (target !== null || !collections.data) return;
-    setTarget(sorted[0]?.id ?? NEW_COLLECTION);
-  }, [collections.data, sorted, target]);
 
   const missingRows = useMemo(
     () => (ownership ? deckToCollectionRows(cards, ownership, "missing") : []),
@@ -79,33 +63,15 @@ export default function DeckToCollectionPanel({
     if (ownership && missingRows.length === 0) setMode("all");
   }, [ownership, missingRows.length]);
 
-  const createCollection = api.collection.create.useMutation();
-  const applyImport = api.collection.applyImport.useMutation();
-  const busy = createCollection.isLoading || applyImport.isLoading;
-  const error = createCollection.error ?? applyImport.error;
-
+  const busy = collection.busy;
+  const error = collection.error;
   const creating = target === NEW_COLLECTION;
-  const targetName = creating
-    ? newName.trim() || "My Collection"
-    : sorted.find((collection) => collection.id === target)?.name ?? "My Collection";
+  const targetName = collection.nameOf(target, newName);
 
   async function add() {
     if (!target || picked.length === 0) return;
-    const collectionId = creating
-      ? (await createCollection.mutateAsync({ name: targetName, cards: [] })).id
-      : target;
-    const result = await applyImport.mutateAsync({
-      collectionId,
-      rows: picked.map((row) => ({
-        cardId: row.cardId,
-        finish: row.finish,
-        condition: "NM" as const,
-        language: "en",
-        quantity: row.quantity,
-      })),
-    });
-    await Promise.all([utils.collection.invalidate(), utils.deck.ownership.invalidate()]);
-    onAdded({ cards: result.cards, collectionName: targetName });
+    const result = await collection.add(target, picked, newName);
+    onAdded({ cards: result.cards, collectionName: result.collectionName });
   }
 
   function toggle(row: DeckToCollectionRow) {
@@ -160,16 +126,16 @@ export default function DeckToCollectionPanel({
           id={`${id}-collection`}
           className={field}
           value={target ?? ""}
-          disabled={collections.isLoading || busy}
+          disabled={collection.loading || busy}
           onChange={(e) => setTarget(e.target.value)}
         >
-          {collections.isLoading && <option value="">Loading collections...</option>}
-          {sorted.map((collection) => (
-            <option key={collection.id} value={collection.id}>
-              {collection.name ?? "My Collection"}
+          {collection.loading && <option value="">Loading collections...</option>}
+          {sorted.map((choice) => (
+            <option key={choice.id} value={choice.id}>
+              {choice.name ?? NEW_COLLECTION_NAME}
             </option>
           ))}
-          {!collections.isLoading && <option value={NEW_COLLECTION}>New collection...</option>}
+          {!collection.loading && <option value={NEW_COLLECTION}>New collection...</option>}
         </select>
         {creating && (
           <>
@@ -186,7 +152,7 @@ export default function DeckToCollectionPanel({
             />
           </>
         )}
-        {collections.isError && (
+        {collection.loadError && (
           <p role="alert" className="text-sm text-red-600 dark:text-red-400">
             Couldn&apos;t load your collections.
           </p>

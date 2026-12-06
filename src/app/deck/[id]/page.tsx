@@ -13,6 +13,8 @@ import DeckExportMenu from "~/components/deck/DeckExportMenu";
 import DeckImportPanel from "~/components/deck/DeckImportPanel";
 import DeckStats from "~/components/deck/DeckStats";
 import DeckToCollectionPanel from "~/components/deck/DeckToCollectionPanel";
+import MissingCardsBar from "~/components/deck/MissingCardsBar";
+import { useCollectionTarget } from "~/components/deck/useCollectionTarget";
 import { mutedText, panel, primaryAction, secondaryAction } from "~/components/home/styles";
 import { useToast } from "~/components/toast";
 import { api } from "~/utils/api";
@@ -167,6 +169,27 @@ export default function DeckPage() {
   const deckFoil = isFeatureEnabled("deckFoil");
   // Adding the deck's cards to a collection (issue 157), same deal.
   const deckToCollection = isFeatureEnabled("deckToCollection");
+  const collectionTarget = useCollectionTarget(deckToCollection && ownershipQuery.isSuccess);
+  const [addingMissing, setAddingMissing] = useState<ReadonlySet<string>>(new Set());
+
+  // A need count's one tap: the copies you're short of go to the picked collection.
+  async function addMissing(card: { cardId: string; name: string; finish: Finish; quantity: number }) {
+    const target = collectionTarget.target;
+    if (!target) return;
+    setAddingMissing((current) => new Set(current).add(card.cardId));
+    try {
+      const { collectionName } = await collectionTarget.add(target, [card]);
+      toast.success(`Added ${card.quantity} ${card.name} to ${collectionName}.`);
+    } catch (error) {
+      toast.error(mutationErrorMessage(`add ${card.name} to your collection`, error));
+    } finally {
+      setAddingMissing((current) => {
+        const next = new Set(current);
+        next.delete(card.cardId);
+        return next;
+      });
+    }
+  }
 
   // Marks every deck query stale without refetching, so this page doesn't
   // reload itself on the way out (a destroyed deck would 404), while the
@@ -473,6 +496,7 @@ export default function DeckPage() {
           deckName={deck.name}
           cards={deck.cards}
           ownership={ownershipQuery.data ? ownershipByCardId : undefined}
+          collection={collectionTarget}
           onClose={() => setToCollection(false)}
           onAdded={({ cards, collectionName }) => {
             setToCollection(false);
@@ -528,6 +552,9 @@ export default function DeckPage() {
 
               <section aria-label="Cards" className="flex flex-col gap-4">
                 <h2 className="sr-only">Cards</h2>
+                {deckToCollection && owned && owned.missing > 0 && (
+                  <MissingCardsBar missing={owned.missing} collection={collectionTarget} />
+                )}
                 <DeckCardList
                   cards={deck.cards}
                   format={deck.format}
@@ -542,6 +569,9 @@ export default function DeckPage() {
                       ? (cardId, board, finish) => setFinish.mutate({ deckId: deck.id, cardId, board, finish })
                       : undefined
                   }
+                  onAddMissing={deckToCollection && collectionTarget.target ? (card) => void addMissing(card) : undefined}
+                  addMissingTo={collectionTarget.targetName}
+                  addingMissing={addingMissing}
                 />
               </section>
             </>
