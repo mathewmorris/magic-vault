@@ -1,7 +1,8 @@
 name: Look check
 # Once Vercel finishes a preview deploy, drive that preview in Chromium as
 # each test user and walk the main pages (e2e/look-check.spec.ts), and check
-# the app icons are served (e2e/app-icons.spec.ts). Prints
+# the app icons are served (e2e/app-icons.spec.ts), and add a deck to a
+# collection (e2e/deck-to-collection.spec.ts). Prints
 # screenshots to the log as E2E_IMAGE lines and saves them as an artifact.
 on:
   deployment_status:
@@ -36,7 +37,7 @@ jobs:
       - name: Walk the preview
         run: |
           mkdir -p e2e-shots
-          npx playwright test e2e/look-check.spec.ts e2e/deck-card-views.spec.ts e2e/app-icons.spec.ts --workers=2
+          npx playwright test e2e/look-check.spec.ts e2e/deck-card-views.spec.ts e2e/deck-to-collection.spec.ts e2e/app-icons.spec.ts --workers=2
 
       - uses: actions/upload-artifact@v4
         if: always()

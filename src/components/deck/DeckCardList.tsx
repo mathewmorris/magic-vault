@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { chip, iconButton, selectInput, textInput } from "~/components/collection/ui";
 import { mutedText } from "~/components/home/styles";
 import ManaSymbols from "~/components/ManaSymbols";
@@ -26,7 +26,7 @@ import {
 } from "~/utils/deck/deckCardView";
 import { type OwnershipEntry } from "~/utils/deck/ownership";
 import { isFeatureEnabled } from "~/utils/featureFlags";
-import { cardFinishes, formatUsd, isFinish, type Finish } from "~/utils/price";
+import { cardFinishes, defaultFinish, formatUsd, isFinish, type Finish } from "~/utils/price";
 import { useStoredState } from "~/utils/useStoredState";
 import CardPeek, { Faces, type PeekedCard } from "./CardPeek";
 
@@ -83,6 +83,15 @@ type Handlers = {
   onMove: (cardId: string, from: DeckBoard, to: DeckBoard) => void;
   /** Marks the entry foil, etched or not. Left out, the row menu has no finish buttons. */
   onSetFinish?: (cardId: string, board: DeckBoard, finish: Finish) => void;
+  /**
+   * Adds the copies you're short of to a collection in one tap (issue 157).
+   * Left out, the need counts are plain text.
+   */
+  onAddMissing?: (card: { cardId: string; name: string; finish: Finish; quantity: number }) => void;
+  /** The collection those copies go to, for the buttons' labels. */
+  addMissingTo?: string;
+  /** Card ids being added right now. */
+  addingMissing?: ReadonlySet<string>;
 };
 
 type DeckCardListProps = Handlers & {
@@ -125,20 +134,94 @@ function total(rows: Row[]) {
 }
 
 /** Owned copies against this row's count, so sideboard rows read the same way. */
-function OwnedBadge({ entry, count }: { entry: OwnershipEntry | undefined; count: number }) {
+function OwnedBadge({
+  row,
+  entry,
+  count,
+  handlers,
+}: {
+  row: Row;
+  entry: OwnershipEntry | undefined;
+  count: number;
+  handlers: Handlers;
+}) {
   if (!entry) return null;
   const covered = Math.min(entry.owned, count);
+  const className = `shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${
+    covered === count
+      ? "bg-green-50 text-green-700 dark:bg-green-950/50 dark:text-green-400"
+      : "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400"
+  }`;
+  const title = `You own ${entry.owned} in your collections, in any printing`;
+  const text = `own ${covered} of ${count}`;
+  if (covered < count && handlers.onAddMissing) {
+    return (
+      <AddMissingButton row={row} need={count - covered} handlers={handlers} className={`${className} ${addable}`}>
+        {text}
+      </AddMissingButton>
+    );
+  }
   return (
-    <span
-      className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${
-        covered === count
-          ? "bg-green-50 text-green-700 dark:bg-green-950/50 dark:text-green-400"
-          : "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400"
-      }`}
-      title={`You own ${entry.owned} in your collections, in any printing`}
-    >
-      own {covered} of {count}
+    <span className={className} title={title}>
+      {text}
     </span>
+  );
+}
+
+/** Hover and focus look for a count you can tap to add the missing copies. */
+const addable =
+  "inline-flex items-center gap-1 transition hover:ring-2 hover:ring-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current disabled:cursor-wait disabled:opacity-60";
+
+/**
+ * A shortfall count you can tap: adds the copies you're missing of this
+ * printing to the page's collection. Keeps the deck's foil mark when the
+ * card comes that way.
+ */
+function AddMissingButton({
+  row,
+  need,
+  handlers,
+  className,
+  children,
+  compact = false,
+}: {
+  row: Row;
+  need: number;
+  handlers: Handlers;
+  className: string;
+  children: ReactNode;
+  /** Just the children, no "· add": for the Stacked view, where the pill sits on the card's name. */
+  compact?: boolean;
+}) {
+  const { view } = row;
+  const finish = row.printed.length === 0 || row.printed.includes(row.finish) ? row.finish : defaultFinish(row.printed);
+  const adding = handlers.addingMissing?.has(view.id) ?? false;
+  const where = handlers.addMissingTo ?? "your collection";
+  return (
+    <button
+      type="button"
+      className={className}
+      disabled={adding}
+      aria-label={`Add ${need} ${view.name} to ${where}`}
+      title={`Add ${need} to ${where}`}
+      onClick={() => handlers.onAddMissing?.({ cardId: view.id, name: view.name, finish, quantity: need })}
+    >
+      {adding ? (
+        compact ? "..." : "adding..."
+      ) : compact ? (
+        children
+      ) : (
+        <>
+          {children}
+          <span aria-hidden="true" className="opacity-60">
+            ·
+          </span>
+          <span aria-hidden="true" className="underline decoration-dotted underline-offset-2">
+            add
+          </span>
+        </>
+      )}
+    </button>
   );
 }
 
@@ -254,7 +337,7 @@ function CardImageTile({ row, label, owned, editable, moveTargets, format, handl
               x{count}
             </span>
           )}
-          <OwnedBadge entry={owned} count={count} />
+          <OwnedBadge row={row} entry={owned} count={count} handlers={handlers} />
           <span className="ml-auto flex items-center gap-2">
             {twoFaced && (
               <button
@@ -321,7 +404,7 @@ function ArtTile({ row, label, owned, editable, moveTargets, format, handlers }:
         </div>
         {view.typeLine && <p className={`truncate text-xs ${mutedText}`}>{view.typeLine}</p>}
         <div className="flex items-center justify-between gap-2">
-          <OwnedBadge entry={owned} count={row.count} />
+          <OwnedBadge row={row} entry={owned} count={row.count} handlers={handlers} />
           <span className="ml-auto">
             <Price row={row} label={label} />
           </span>
@@ -370,7 +453,7 @@ function ListRow({ row, label, owned, editable, moveTargets, format, handlers, c
         )}
         <span className="ml-auto flex shrink-0 items-center gap-2">
           <Price row={row} label={label} />
-          <OwnedBadge entry={owned} count={row.count} />
+          <OwnedBadge row={row} entry={owned} count={row.count} handlers={handlers} />
         </span>
       </div>
       {editable && (
@@ -410,16 +493,36 @@ function Stepper({ row, label, handlers }: Pick<RowProps, "row" | "label" | "han
   );
 }
 
-/** Only the shortfall: nothing when you own enough, a small red "need N" when you don't. */
-function NeedBadge({ entry, count }: { entry: OwnershipEntry | undefined; count: number }) {
+/** Only the shortfall: nothing when you own enough, a small red "need N" when you don't. Tap it to add them. */
+function NeedBadge({
+  row,
+  entry,
+  count,
+  handlers,
+}: {
+  row: Row;
+  entry: OwnershipEntry | undefined;
+  count: number;
+  handlers: Handlers;
+}) {
   if (!entry) return null;
   const need = count - Math.min(entry.owned, count);
   if (need <= 0) return null;
+  const className = "shrink-0 text-xs font-semibold text-red-600 dark:text-red-400";
+  if (handlers.onAddMissing) {
+    return (
+      <AddMissingButton
+        row={row}
+        need={need}
+        handlers={handlers}
+        className={`${className} ${addable} rounded-full px-1.5 py-0.5 hover:bg-red-50 dark:hover:bg-red-950/40`}
+      >
+        need {need}
+      </AddMissingButton>
+    );
+  }
   return (
-    <span
-      className="shrink-0 text-xs font-semibold text-red-600 dark:text-red-400"
-      title={`You own ${entry.owned} in your collections, in any printing`}
-    >
+    <span className={className} title={`You own ${entry.owned} in your collections, in any printing`}>
       need {need}
     </span>
   );
@@ -591,7 +694,7 @@ function CompactListRow({
           )}
           {showFoil && <FoilMark finish={row.finish} label={label} />}
           <span className="ml-auto flex shrink-0 items-center gap-2">
-            <NeedBadge entry={owned} count={count} />
+            <NeedBadge row={row} entry={owned} count={count} handlers={handlers} />
             <Price row={row} label={label} />
           </span>
         </div>
@@ -603,8 +706,19 @@ function CompactListRow({
 }
 
 /** One card in a stack: only its top strip, with the name and cost, shows until the last card. */
-function StackedCard({ row, label }: { row: Row; label: string }) {
+function StackedCard({
+  row,
+  label,
+  owned,
+  handlers,
+}: {
+  row: Row;
+  label: string;
+  owned?: OwnershipEntry;
+  handlers?: Handlers;
+}) {
   const { view, count } = row;
+  const need = owned ? count - Math.min(owned.owned, count) : 0;
   const src = view.cardImages[0] ?? null;
   return (
     // Each card after the first slides up over the one before, leaving that one's
@@ -636,6 +750,19 @@ function StackedCard({ row, label }: { row: Row; label: string }) {
           aria-label={`${label} count`}
         >
           x{count}
+        </span>
+      )}
+      {need > 0 && handlers?.onAddMissing && (
+        <span className="absolute -right-1.5 top-[3%]">
+          <AddMissingButton
+            row={row}
+            need={need}
+            handlers={handlers}
+            className={`rounded-full bg-red-600 px-1.5 text-xs font-bold tabular-nums text-white shadow ${addable}`}
+            compact
+          >
+            +{need}
+          </AddMissingButton>
         </span>
       )}
     </li>
@@ -674,12 +801,16 @@ function StackedBoard({
   format,
   board,
   size,
+  ownership,
+  handlers,
 }: {
   rows: Row[];
   grouped: boolean;
   format: string;
   board: DeckBoard;
   size: CardSize;
+  ownership?: Map<string, OwnershipEntry>;
+  handlers?: Handlers;
 }) {
   return (
     <div className={`grid items-start gap-x-3 gap-y-6 ${STACK_GRID[size]}`}>
@@ -698,6 +829,8 @@ function StackedBoard({
                 key={`${row.board}:${row.view.id}`}
                 row={row}
                 label={`${row.view.name} (${boardLabel(row.board, format)})`}
+                owned={ownership?.get(row.view.id)}
+                handlers={handlers}
               />
             ))}
           </ul>
@@ -1166,7 +1299,15 @@ export default function DeckCardList({ cards, format, ownership, editable = true
             {/* A class, not the hidden attribute, which Tailwind's flex would override. */}
             <div id={`deck-board-${board}`} className={folded ? "hidden" : "contents"}>
             {view === "stacked" ? (
-              <StackedBoard rows={boardRows} grouped={grouped} format={format} board={board} size={size} />
+              <StackedBoard
+                rows={boardRows}
+                grouped={grouped}
+                format={format}
+                board={board}
+                size={size}
+                ownership={ownership}
+                handlers={handlers}
+              />
             ) : grouped && !(tightList && board === "commander") ? (
               <div className={tightList ? (types.length > 0 ? GROUP_COLUMNS_BESIDE_NAV : GROUP_COLUMNS) : "flex flex-col gap-3"}>
                 {groupByType(boardRows).map(({ group, entries }) => (
