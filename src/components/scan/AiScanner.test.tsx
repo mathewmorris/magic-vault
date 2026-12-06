@@ -99,6 +99,7 @@ jest.mock("~/utils/recognition/browser/frame", () => ({
   canvasToRgba: (canvas: unknown, maxSide?: number) => mockCanvasToRgba(canvas, maxSide),
   rgbaToCanvas: () => ({}),
   rgbaToDataUrl: () => mockDataUrl(),
+  releaseCanvas: () => undefined,
 }));
 
 jest.mock("~/utils/recognition/browser/detector", () => ({

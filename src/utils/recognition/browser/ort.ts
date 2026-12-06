@@ -31,8 +31,33 @@ export function wasmThreadCount(): number {
   return 1;
 }
 
+type NavigatorLike = { userAgent?: string; maxTouchPoints?: number };
+
+/**
+ * iPhone, iPad or iPod (iPads say "Macintosh" but have a touch screen).
+ * Safari there kills a tab that uses too much memory and reloads the page,
+ * so the scanner runs lighter (see loadOrt and executionProviders).
+ */
+export function isAppleMobile(
+  nav: NavigatorLike | undefined = typeof navigator === "undefined" ? undefined : navigator,
+): boolean {
+  if (!nav) return false;
+  const ua = nav.userAgent ?? "";
+  if (/iPhone|iPad|iPod/i.test(ua)) return true;
+  return /Macintosh/i.test(ua) && (nav.maxTouchPoints ?? 0) > 1;
+}
+
+/**
+ * The default build carries WebGPU and fetches a ~30 MB .wasm. The plain
+ * WASM build's is ~15 MB, and iPhones don't use WebGPU, so they get that one.
+ */
+function importOrt(): Promise<Ort> {
+  // Both builds share one API (the package's types.d.ts).
+  return isAppleMobile() ? (import("onnxruntime-web/wasm") as Promise<Ort>) : import("onnxruntime-web");
+}
+
 export function loadOrt(): Promise<Ort> {
-  ortPromise ??= import("onnxruntime-web")
+  ortPromise ??= importOrt()
     .then((mod) => {
       // Some bundlers put the namespace on .default.
       const ort = (mod as { default?: Ort }).default ?? mod;
@@ -119,6 +144,9 @@ function navigatorGpu(): GpuLike | undefined {
 }
 
 export function executionProviders(preferWebGpu = true): ("webgpu" | "wasm")[] {
+  // On iPhones WebGPU on top of the camera, OpenCV and OCR ran the tab out of
+  // memory, so models stay on WASM there.
+  if (isAppleMobile()) return ["wasm"];
   const hasGpu = typeof navigator !== "undefined" && "gpu" in navigator && !!(navigator as { gpu?: unknown }).gpu;
   return preferWebGpu && hasGpu ? ["webgpu", "wasm"] : ["wasm"];
 }
@@ -196,7 +224,8 @@ export function withWasmFallback<S extends FallbackSession>(gpu: S, makeWasm: ()
 export async function createSession(url: string, opts: { preferWebGpu?: boolean } = {}): Promise<OrtSession> {
   const ort = await loadOrt();
   const bytes = await fetchModelBytes(url);
-  const wantGpu = (opts.preferWebGpu ?? true) && !webGpuFailed && (await webGpuCanRunModels());
+  const wantGpu =
+    (opts.preferWebGpu ?? true) && !webGpuFailed && !isAppleMobile() && (await webGpuCanRunModels());
   const providers = executionProviders(wantGpu);
   const createWasm = () =>
     ort.InferenceSession.create(bytes.slice(), {

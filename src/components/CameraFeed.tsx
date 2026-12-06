@@ -4,7 +4,10 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { preferContinuousFocus } from "~/utils/scan/cameraFocus";
 import Button from "./Button";
 
-/** Snapshot the current frame, long side capped at maxSide if given. */
+/**
+ * The current camera frame, long side capped at maxSide if given. The canvas
+ * is reused by the next grab, so read it right away.
+ */
 export type FrameGrabber = (maxSide?: number) => HTMLCanvasElement | null;
 
 interface CameraFeedProps {
@@ -121,15 +124,17 @@ export default function CameraFeed({
     onReady?.({ width: video.videoWidth, height: video.videoHeight });
   }, [onReady]);
 
-  const grabFrame = useCallback<FrameGrabber>((maxSide) => {
+  /** Draw the current frame into `canvas`, sized to fit maxSide, or null before frames exist. */
+  const drawFrame = useCallback((canvas: HTMLCanvasElement, maxSide?: number): HTMLCanvasElement | null => {
     const video = videoRef.current;
     if (!video || video.videoWidth === 0) return null;
 
     const scale = maxSide ? Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight)) : 1;
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
-    const ctx = canvas.getContext("2d");
+    const width = Math.max(1, Math.round(video.videoWidth * scale));
+    const height = Math.max(1, Math.round(video.videoHeight * scale));
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) return null;
 
     if (scale < 1) {
@@ -140,10 +145,35 @@ export default function CameraFeed({
     return canvas;
   }, []);
 
+  // The live scanner grabs a frame several times a second. A new canvas each
+  // time ran iOS Safari out of canvas memory (it frees them lazily), which
+  // crashed and reloaded the tab, so every grab reuses this one.
+  const frameCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  useEffect(
+    () => () => {
+      const canvas = frameCanvasRef.current;
+      frameCanvasRef.current = null;
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    },
+    [],
+  );
+
+  const grabFrame = useCallback<FrameGrabber>(
+    (maxSide) => {
+      frameCanvasRef.current ??= document.createElement("canvas");
+      return drawFrame(frameCanvasRef.current, maxSide);
+    },
+    [drawFrame],
+  );
+
+  // A capture is handed off and may be kept, so it gets a canvas of its own.
   const capture = useCallback(() => {
-    const canvas = grabFrame();
+    const canvas = drawFrame(document.createElement("canvas"));
     if (canvas) onCapture?.(canvas);
-  }, [grabFrame, onCapture]);
+  }, [drawFrame, onCapture]);
 
   // Hand out the frame grabber once frames exist, and take it back on unmount.
   const onFrameSourceRef = useRef(onFrameSource);

@@ -12,7 +12,7 @@
 
 import type { Worker as TesseractWorker } from "tesseract.js";
 import { extractCardName } from "~/utils/scan/cleanOcrText";
-import { rgbaToCanvas } from "./browser/frame";
+import { releaseCanvas, rgbaToCanvas } from "./browser/frame";
 import { CARD_REGIONS, LOOSE_REGIONS, regionRect, type CardRegion } from "./cardRegions";
 import {
   isEmptyBottomLine,
@@ -219,97 +219,120 @@ export async function createCardOcr(onProgress?: (progress: number) => void): Pr
     mode: (typeof PSM)[keyof typeof PSM],
     whitelist: string,
   ) => {
-    await worker.setParameters({ tessedit_pageseg_mode: mode, tessedit_char_whitelist: whitelist });
-    const { data } = await worker.recognize(canvas);
-    return data.text;
+    try {
+      await worker.setParameters({ tessedit_pageseg_mode: mode, tessedit_char_whitelist: whitelist });
+      const { data } = await worker.recognize(canvas);
+      return data.text;
+    } finally {
+      releaseCanvas(canvas); // each crop is read once (see releaseCanvas)
+    }
   };
   const recognizeScored = async (canvas: HTMLCanvasElement, mode: (typeof PSM)[keyof typeof PSM]) => {
-    await worker.setParameters({ tessedit_pageseg_mode: mode, tessedit_char_whitelist: "" });
-    const { data } = await worker.recognize(canvas);
-    return { text: data.text, confidence: data.confidence };
+    try {
+      await worker.setParameters({ tessedit_pageseg_mode: mode, tessedit_char_whitelist: "" });
+      const { data } = await worker.recognize(canvas);
+      return { text: data.text, confidence: data.confidence };
+    } finally {
+      releaseCanvas(canvas);
+    }
   };
 
   return {
     read: (card, loose, text) =>
       enqueue(async () => {
-        const source = rgbaToCanvas(card);
-        const plan = (region: CardRegion) => planCrop(region, card.width, card.height);
-
-        // The name: each title band in colour first, then in black and white
-        // when that read was missing or unsure. The surest name-like read wins.
-        let title = { text: "", confidence: -1 };
-        let firstRaw: string | null = null;
-        const tryTitle = async (region: CardRegion, blackAndWhite: boolean) => {
-          const read = await recognizeScored(cropForOcr(source, plan(region), blackAndWhite), PSM.SINGLE_LINE);
-          firstRaw ??= read.text;
-          if (extractCardName(read.text) && read.confidence > title.confidence) title = read;
+        // Full-size copies of the card, freed when the read is done.
+        const sources: HTMLCanvasElement[] = [];
+        const toCanvas = (image: RgbaImage) => {
+          const canvas = rgbaToCanvas(image);
+          sources.push(canvas);
+          return canvas;
         };
-        const sure = () => title.confidence >= TITLE_RETRY_CONFIDENCE;
-        await tryTitle(CARD_REGIONS.title, false);
-        if (!sure()) await tryTitle(CARD_REGIONS.title, true);
-        // Nothing sure on a modern title bar: maybe it's an old frame.
-        if (!sure()) await tryTitle(CARD_REGIONS.titleOldFrame, false);
-        if (!sure()) await tryTitle(CARD_REGIONS.titleOldFrame, true);
-        // Keep the first raw read for the debug view when nothing looked like a name.
-        let rawTitle = title.confidence >= 0 ? title.text : (firstRaw ?? "");
-        let rawCollector = await recognize(
-          cropForOcr(source, plan(CARD_REGIONS.collector)),
-          PSM.SINGLE_BLOCK,
-          COLLECTOR_WHITELIST,
-        );
-
-        // A corner a little inside the real one cuts text off the tight crop.
-        // Read the wider bands of the loose crop for whatever's still missing.
-        if (loose) {
-          const tight = interpretOcr(rawTitle, rawCollector);
-          if (!tight.name || !tight.collector) {
-            const looseSource = rgbaToCanvas(loose);
-            const loosePlan = (region: CardRegion) => planCrop(region, loose.width, loose.height);
-            if (!tight.name) {
-              // Sparse text: the band holds the name and a strip of art.
-              const looseTitle = await recognize(
-                cropForOcr(looseSource, loosePlan(LOOSE_REGIONS.title)),
-                PSM.SPARSE_TEXT,
-                "",
-              );
-              if (extractCardName(looseTitle)) rawTitle = looseTitle;
-            }
-            if (!tight.collector) {
-              const looseCollector = await recognize(
-                cropForOcr(looseSource, loosePlan(LOOSE_REGIONS.collector)),
-                PSM.SINGLE_BLOCK,
-                COLLECTOR_WHITELIST,
-              );
-              if (!isEmptyCollectorInfo(parseCollectorInfo(looseCollector))) rawCollector = looseCollector;
-            }
-          }
+        try {
+          return await readCard();
+        } finally {
+          sources.forEach(releaseCanvas);
         }
-        // No set code: an older card (or a missed read). Its bottom line has
-        // the copyright year and, from 8th Edition on, the number.
-        let rawBottom: string | undefined;
-        if (!interpretOcr(rawTitle, rawCollector).collector?.setCode) {
-          // The copyright line is tiny: read it from the biggest copy there
-          // is, in grey then black and white, and stop at the first read with
-          // a year or number in it. The normal card is the last resort.
-          const sources = text && text.width > card.width ? [text, card] : [card];
-          for (const image of sources) {
-            const canvas = image === card ? source : rgbaToCanvas(image);
-            const bottomPlan = planCrop(CARD_REGIONS.bottomLine, image.width, image.height);
-            for (const blackAndWhite of [false, true]) {
-              const read = await recognize(cropForOcr(canvas, bottomPlan, blackAndWhite), PSM.SINGLE_LINE, "");
-              rawBottom ??= read;
-              if (!isEmptyBottomLine(parseBottomLine(read))) {
-                rawBottom = read;
-                break;
+
+        async function readCard() {
+          const source = toCanvas(card);
+          const plan = (region: CardRegion) => planCrop(region, card.width, card.height);
+
+          // The name: each title band in colour first, then in black and white
+          // when that read was missing or unsure. The surest name-like read wins.
+          let title = { text: "", confidence: -1 };
+          let firstRaw: string | null = null;
+          const tryTitle = async (region: CardRegion, blackAndWhite: boolean) => {
+            const read = await recognizeScored(cropForOcr(source, plan(region), blackAndWhite), PSM.SINGLE_LINE);
+            firstRaw ??= read.text;
+            if (extractCardName(read.text) && read.confidence > title.confidence) title = read;
+          };
+          const sure = () => title.confidence >= TITLE_RETRY_CONFIDENCE;
+          await tryTitle(CARD_REGIONS.title, false);
+          if (!sure()) await tryTitle(CARD_REGIONS.title, true);
+          // Nothing sure on a modern title bar: maybe it's an old frame.
+          if (!sure()) await tryTitle(CARD_REGIONS.titleOldFrame, false);
+          if (!sure()) await tryTitle(CARD_REGIONS.titleOldFrame, true);
+          // Keep the first raw read for the debug view when nothing looked like a name.
+          let rawTitle = title.confidence >= 0 ? title.text : (firstRaw ?? "");
+          let rawCollector = await recognize(
+            cropForOcr(source, plan(CARD_REGIONS.collector)),
+            PSM.SINGLE_BLOCK,
+            COLLECTOR_WHITELIST,
+          );
+
+          // A corner a little inside the real one cuts text off the tight crop.
+          // Read the wider bands of the loose crop for whatever's still missing.
+          if (loose) {
+            const tight = interpretOcr(rawTitle, rawCollector);
+            if (!tight.name || !tight.collector) {
+              const looseSource = toCanvas(loose);
+              const loosePlan = (region: CardRegion) => planCrop(region, loose.width, loose.height);
+              if (!tight.name) {
+                // Sparse text: the band holds the name and a strip of art.
+                const looseTitle = await recognize(
+                  cropForOcr(looseSource, loosePlan(LOOSE_REGIONS.title)),
+                  PSM.SPARSE_TEXT,
+                  "",
+                );
+                if (extractCardName(looseTitle)) rawTitle = looseTitle;
+              }
+              if (!tight.collector) {
+                const looseCollector = await recognize(
+                  cropForOcr(looseSource, loosePlan(LOOSE_REGIONS.collector)),
+                  PSM.SINGLE_BLOCK,
+                  COLLECTOR_WHITELIST,
+                );
+                if (!isEmptyCollectorInfo(parseCollectorInfo(looseCollector))) rawCollector = looseCollector;
               }
             }
-            if (rawBottom !== undefined && !isEmptyBottomLine(parseBottomLine(rawBottom))) break;
           }
+          // No set code: an older card (or a missed read). Its bottom line has
+          // the copyright year and, from 8th Edition on, the number.
+          let rawBottom: string | undefined;
+          if (!interpretOcr(rawTitle, rawCollector).collector?.setCode) {
+            // The copyright line is tiny: read it from the biggest copy there
+            // is, in grey then black and white, and stop at the first read with
+            // a year or number in it. The normal card is the last resort.
+            const sources = text && text.width > card.width ? [text, card] : [card];
+            for (const image of sources) {
+              const canvas = image === card ? source : toCanvas(image);
+              const bottomPlan = planCrop(CARD_REGIONS.bottomLine, image.width, image.height);
+              for (const blackAndWhite of [false, true]) {
+                const read = await recognize(cropForOcr(canvas, bottomPlan, blackAndWhite), PSM.SINGLE_LINE, "");
+                rawBottom ??= read;
+                if (!isEmptyBottomLine(parseBottomLine(read))) {
+                  rawBottom = read;
+                  break;
+                }
+              }
+              if (rawBottom !== undefined && !isEmptyBottomLine(parseBottomLine(rawBottom))) break;
+            }
+          }
+          // The type line's wording: older printings of a card often read
+          // differently from today's types (printingCues.ts).
+          const rawTypeLine = await recognize(cropForOcr(source, plan(CARD_REGIONS.typeLine)), PSM.SINGLE_LINE, "");
+          return interpretOcr(rawTitle, rawCollector, rawBottom, rawTypeLine);
         }
-        // The type line's wording: older printings of a card often read
-        // differently from today's types (printingCues.ts).
-        const rawTypeLine = await recognize(cropForOcr(source, plan(CARD_REGIONS.typeLine)), PSM.SINGLE_LINE, "");
-        return interpretOcr(rawTitle, rawCollector, rawBottom, rawTypeLine);
       }),
     terminate: async () => {
       await worker.terminate();
