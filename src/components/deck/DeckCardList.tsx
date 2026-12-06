@@ -203,11 +203,18 @@ function AddMissingButton({
       title={`Add ${need} to ${where}`}
       onClick={() => handlers.onAddMissing?.({ cardId: view.id, name: view.name, finish, quantity: need })}
     >
-      {adding ? "adding..." : children}
-      {!adding && (
-        <span aria-hidden="true" className="text-sm leading-none">
-          +
-        </span>
+      {adding ? (
+        "adding..."
+      ) : (
+        <>
+          {children}
+          <span aria-hidden="true" className="opacity-60">
+            ·
+          </span>
+          <span aria-hidden="true" className="underline decoration-dotted underline-offset-2">
+            add
+          </span>
+        </>
       )}
     </button>
   );
