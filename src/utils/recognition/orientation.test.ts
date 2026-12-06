@@ -465,6 +465,41 @@ describe("comparing card pictures when none are indexed", () => {
     expect(cardPicture).not.toHaveBeenCalled();
   });
 
+  it("with nothing indexed, embeds the card once and reuses it for the pictures", async () => {
+    // Arrange
+    const { f, asked } = withPictures({ "gp-ons": [0.95, 0.31], "gp-ori": [0.2, 0.98] });
+    f.deps.imageIndex = false;
+    const embedBurst = f.deps.embedBurst as jest.Mock;
+
+    // Act
+    const out = await recognizeOriented({ cards: burst, best, quad: cardQuad(0) }, f.deps);
+
+    // Assert: one embed of the sharpest frame, no burst, no turned embeddings.
+    expect(embedBurst).not.toHaveBeenCalled();
+    expect(f.embedded).toEqual([best]);
+    expect(asked.sort()).toEqual(["gp-ons", "gp-ori"]);
+    expect(out.picturesCompared).toBe(true);
+    expect(out.result.candidates[0]!.card.id).toBe("gp-ons");
+  });
+
+  it("with nothing indexed, still reads an upside-down card the right way up", async () => {
+    // Arrange: noise upright, a clean read turned round.
+    const shockPrinting = card("shock-m19", "Shock", { set: "m19", collector_number: "156" });
+    const noise: ScanMatchResult = { matches: [], printing: null, named: [] };
+    const found: ScanMatchResult = { matches: [], printing: shockPrinting, named: [shockPrinting] };
+    const f = fakes([noise, found], [ocr(null), ocr("Shock", "m19", "156")]);
+    f.deps.imageIndex = false;
+
+    // Act
+    const out = await recognizeOriented({ cards: burst, best, quad: cardQuad(0) }, f.deps);
+
+    // Assert
+    expect(out.orientation).toBe(180);
+    expect(f.ocrTurns).toEqual([0, 180]);
+    expect(f.embedded).toEqual([best]);
+    expect(out.result.candidates[0]!.card.id).toBe("shock-m19");
+  });
+
   it("doesn't fetch pictures when the server already matched the art", async () => {
     const f = fakes([{ matches: [m(bolt, 0.9)], printing: null }], [ocr("Lightning Bolt")]);
     const cardPicture = jest.fn(() => Promise.resolve([1]));

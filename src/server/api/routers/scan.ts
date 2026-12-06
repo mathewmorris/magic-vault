@@ -87,6 +87,20 @@ function logText(text: string | undefined, max: number): string | undefined {
 
 export const scanRouter = createTRPCRouter({
   /**
+   * A scan that didn't land (missed, or not sure): write why to the server
+   * logs, so a run of misses on someone's phone can be read back without
+   * their device. The client sends one line (missReport.ts); nothing is
+   * stored and nothing says who it was.
+   */
+  reportMiss: publicProcedure
+    .input(z.object({ summary: z.string().max(4000), device: z.string().max(1000).optional() }))
+    .mutation(({ input }) => {
+      const line = { summary: logText(input.summary, 1500), device: logText(input.device, PROBLEM_LIMITS.device) };
+      console.warn(`[scan-miss] ${JSON.stringify(line)}`);
+      return { logged: true };
+    }),
+
+  /**
    * The scanner couldn't run on someone's device: write why to the server
    * logs (Vercel's runtime logs), since the reason otherwise only shows in
    * that browser's console. Nothing is stored and nothing says who it was.

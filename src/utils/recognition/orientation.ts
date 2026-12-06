@@ -25,6 +25,12 @@
  * sharpest frame only, one embed each) and ask the server again with all of
  * them in one call. A third call happens only when a turned orientation wins
  * and OCR on that turn reads a set and number to look up.
+ *
+ * With no card pictures indexed on the server (`imageIndex: false` in the
+ * deps), none of those embeddings can match anything, and on a phone each one
+ * costs a second or more. So that mode embeds only the sharpest frame, once,
+ * reads the card upside down by text alone when unsure, and reuses that one
+ * embedding to compare the art with each candidate's own picture.
  */
 
 import type { ScanCard, ScanMatch, ScanMatchResult } from "~/server/api/routers/scan";
@@ -185,6 +191,12 @@ export type OrientedRecognitionDeps = {
    * indexed (no image matches came back). Left out, the art isn't compared.
    */
   cardPicture?(card: ScanCard, face: number): Promise<number[] | null>;
+  /**
+   * Whether the server has card pictures to match embeddings against. False
+   * skips the burst and turned embeddings that could only come back empty
+   * (see the top of this file). Left out, it's taken as true.
+   */
+  imageIndex?: boolean;
 };
 
 /** How many candidates' pictures to fetch and compare, best first. */
@@ -210,6 +222,8 @@ export type OrientedRecognition = {
   setSymbol?: SetSymbolOutcome | null;
   /** True when the art was compared here, against each candidate's own picture. */
   picturesCompared?: boolean;
+  /** The embedding of `card` when one was already made for it, so it isn't made twice. */
+  embedding?: number[];
 };
 
 /**
@@ -319,6 +333,42 @@ async function readUpsideDown(
 }
 
 /**
+ * No card pictures on the server: embed the sharpest frame once (for the
+ * picture comparison later), read it upright, and when that isn't sure read
+ * it upside down too and keep the better read. No turned embeddings: with
+ * nothing indexed they can't say which way up the card is.
+ */
+async function recognizeByText(
+  capture: { cards: RgbaImage[]; best: RgbaImage; quad: Quad },
+  deps: OrientedRecognitionDeps,
+  candidates: Orientation[],
+): Promise<OrientedRecognition> {
+  const [embedding, uprightOcr] = await Promise.all([deps.embed(capture.best), deps.ocr(capture.best, 0)]);
+  const uprightServer = await deps.match({ embedding, printing: printingQuery(uprightOcr) });
+  const upright: OrientedRecognition = {
+    orientation: 0,
+    orientationsTried: [0],
+    card: capture.best,
+    ocr: uprightOcr,
+    server: uprightServer,
+    result: rank(uprightServer, uprightOcr, 0, capture.best),
+    embedding,
+  };
+  const turns = candidates.filter((o) => o !== 0).slice(0, MAX_ALTERNATES);
+  if (turns.length === 0 || !needsOrientationRetry(upright.result, uprightServer.matches)) return upright;
+  const flipped = await readUpsideDown(capture, deps, {
+    upright,
+    server: uprightServer,
+    turns,
+    turned: [],
+    alternates: turns.map(() => embedding),
+  });
+  // The embedding was of the upright card: a turned read embeds its own crop.
+  if (!flipped || flipped.orientation === 0) return flipped ? { ...flipped, embedding } : upright;
+  return flipped;
+}
+
+/**
  * One capture (the burst's crops, the sharpest of them, and the detection's
  * quad) -> embedding, OCR, server match and ranking, in the orientation that
  * matched best. See the top of this file for when the other orientations are
@@ -345,7 +395,7 @@ async function withCardPictures(found: OrientedRecognition, deps: OrientedRecogn
   if (candidates.length === 0) return found;
   let query: number[];
   try {
-    query = await deps.embed(found.card);
+    query = found.embedding ?? (await deps.embed(found.card));
   } catch (error) {
     console.warn("Couldn't embed the card to compare pictures", error);
     return found;
@@ -405,6 +455,7 @@ async function recognizeTurned(
   deps: OrientedRecognitionDeps,
 ): Promise<OrientedRecognition> {
   const candidates = orientationCandidates(capture.quad);
+  if (deps.imageIndex === false) return recognizeByText(capture, deps, candidates);
 
   // Upright: the whole burst, OCR alongside, one server call.
   const [embedding, uprightOcr] = await Promise.all([deps.embedBurst(capture.cards), deps.ocr(capture.best, 0)]);
