@@ -1,4 +1,5 @@
 import { MAX_QUERY_LENGTH } from "~/utils/search/searchOptions";
+import { searchInputProps } from "~/components/searchInputProps";
 
 /**
  * A card search box that sends you to /search?q=... It's a plain GET form,
@@ -18,6 +19,7 @@ export default function QuickSearch({
       </label>
       <input
         id="quick-search"
+        {...searchInputProps}
         type="search"
         name="q"
         required

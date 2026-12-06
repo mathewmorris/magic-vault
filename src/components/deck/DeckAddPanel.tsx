@@ -9,6 +9,7 @@ import { api } from "~/utils/api";
 import { smallImageUrl } from "~/utils/cardImage";
 import { type DeckBoard } from "~/utils/deck/checkDeck";
 import { boardLabel } from "~/utils/deck/deckCardView";
+import { searchInputProps } from "~/components/searchInputProps";
 
 type DeckAddPanelProps = {
   /** The deck's format, for board names. */
@@ -95,6 +96,7 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
         type="search"
         autoFocus
         aria-label="Card name"
+        {...searchInputProps}
         placeholder="Type a card name"
         className={textInput}
         value={input}
