@@ -183,12 +183,15 @@ function AddMissingButton({
   handlers,
   className,
   children,
+  compact = false,
 }: {
   row: Row;
   need: number;
   handlers: Handlers;
   className: string;
   children: ReactNode;
+  /** Just the children, no "· add": for the Stacked view, where the pill sits on the card's name. */
+  compact?: boolean;
 }) {
   const { view } = row;
   const finish = row.printed.length === 0 || row.printed.includes(row.finish) ? row.finish : defaultFinish(row.printed);
@@ -204,7 +207,9 @@ function AddMissingButton({
       onClick={() => handlers.onAddMissing?.({ cardId: view.id, name: view.name, finish, quantity: need })}
     >
       {adding ? (
-        "adding..."
+        compact ? "..." : "adding..."
+      ) : compact ? (
+        children
       ) : (
         <>
           {children}
@@ -753,9 +758,10 @@ function StackedCard({
             row={row}
             need={need}
             handlers={handlers}
-            className={`rounded-full bg-red-600 px-1.5 text-xs font-bold text-white shadow ${addable}`}
+            className={`rounded-full bg-red-600 px-1.5 text-xs font-bold tabular-nums text-white shadow ${addable}`}
+            compact
           >
-            need {need}
+            +{need}
           </AddMissingButton>
         </span>
       )}
