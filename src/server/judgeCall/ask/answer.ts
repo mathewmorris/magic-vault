@@ -107,7 +107,7 @@ function list(names: string[]): string {
 }
 
 /** The one line the judge opens with. */
-export function introFor(intents: AskIntent[], names: string[], bug: boolean): string {
+export function introFor(intents: AskIntent[], names: string[], bug: boolean, hasRulings = true): string {
   if (names.length === 0) {
     return bug
       ? "That sounds like something in the app is acting up. Want to turn it into a report so it gets fixed?"
@@ -120,9 +120,17 @@ export function introFor(intents: AskIntent[], names: string[], bug: boolean): s
       : `Here's what Commander Spellbook has on combos with ${first}.`;
   }
   if (intents.includes("synergy")) return `EDHREC's picks for what goes with ${first}.`;
-  if (names.length > 1) return `${list(names)}, side by side, with the rulings closest to your question.`;
+  if (names.length > 1) {
+    return hasRulings
+      ? `${list(names)}, side by side, with the rulings closest to your question.`
+      : `${list(names)}, side by side.`;
+  }
   if (intents.includes("legality")) return `Here's where ${first} is legal.`;
-  if (intents.includes("rules")) return `Here's ${first}'s text and the rulings closest to your question.`;
+  if (intents.includes("rules")) {
+    return hasRulings
+      ? `Here's ${first}'s text and the rulings closest to your question.`
+      : `Here's ${first}'s text. I couldn't find official rulings on it.`;
+  }
   return `Here's ${first}.`;
 }
 
@@ -173,7 +181,7 @@ export async function answerQuestion(question: string, deps: AskDeps): Promise<A
   }
 
   return {
-    intro: introFor(intents, names, bug),
+    intro: introFor(intents, names, bug, rulings !== null),
     cards,
     rulings,
     legalityFocus: intents.includes("legality") || asked.length > 0 ? (asked.length ? asked : LISTED_FORMATS) : null,

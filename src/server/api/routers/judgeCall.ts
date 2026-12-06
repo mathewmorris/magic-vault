@@ -13,7 +13,7 @@ import { ASK_LIMITS, takeAskSlot } from "~/server/judgeCall/ask/askLimits";
 import { synergyFor } from "~/server/judgeCall/ask/edhrec";
 import { findCards } from "~/server/judgeCall/ask/findCards";
 import { combosWith } from "~/server/judgeCall/ask/spellbook";
-import { rulingOracleIds, rulingsFromDb } from "~/server/rulings/cardRulings";
+import { askRulings } from "~/server/judgeCall/ask/rulings";
 import { isFeatureEnabled } from "~/utils/featureFlags";
 
 const HOUR = 60 * 60 * 1000;
@@ -49,7 +49,7 @@ export const judgeCallRouter = createTRPCRouter({
       if (limited) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: limited });
       return answerQuestion(input.question, {
         findCards: (question) => findCards(ctx.prisma, question),
-        rulingsFor: (card) => rulingsFromDb(ctx.prisma, rulingOracleIds(card)),
+        rulingsFor: (card) => askRulings(ctx.prisma, card),
         combosWith: (names) => combosWith(names),
         synergyFor: (name, opts) => synergyFor(name, opts),
       });
