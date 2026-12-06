@@ -13,6 +13,7 @@ import { type DeckBoard } from "~/utils/deck/checkDeck";
 import {
   boardLabel,
   boardsFor,
+  moveTargetsFor,
   DECK_SORT_LABELS,
   DECK_SORTS,
   deckCardView,
@@ -1014,7 +1015,7 @@ function CardRows({
           label={`${row.view.name} (${boardLabel(row.board, format)})`}
           owned={ownership.get(row.view.id)}
           editable={editable}
-          moveTargets={boards.filter((board) => board !== row.board)}
+          moveTargets={moveTargetsFor(boards, row.board, format)}
           format={format}
           handlers={handlers}
           cardImages={cardImages}

@@ -189,7 +189,32 @@ export function boardLabel(board: DeckBoard, format: string): string {
  */
 export function boardsFor(format: string, inUse: DeckBoard[] = []): DeckBoard[] {
   const commander = hasCommanderBoard(format) || inUse.includes("commander");
-  return commander ? ["commander", "main", "side"] : ["main", "side"];
+  // Commander, Brawl and Oathbreaker have no sideboard, so it only shows
+  // when cards already sit there (an old maybe pile, or an import).
+  const side = hasSideboard(format) || inUse.includes("side");
+  return [...(commander ? (["commander"] as const) : []), "main" as const, ...(side ? (["side"] as const) : [])];
+}
+
+/**
+ * Whether the format plays with a sideboard. The commander formats don't, so
+ * their decks never offer it as a place to add or move cards.
+ */
+export function hasSideboard(format: string): boolean {
+  return !hasCommanderBoard(format);
+}
+
+/**
+ * Where cards can go from `from`: the other boards on show, minus the
+ * sideboard in formats that don't have one. Cards already on it can still
+ * move back out.
+ */
+export function moveTargetsFor(boards: DeckBoard[], from: DeckBoard, format: string): DeckBoard[] {
+  return boards.filter((board) => board !== from && (board !== "side" || hasSideboard(format)));
+}
+
+/** The boards the add panel offers: the ones on show, minus a sideboard the format doesn't have. */
+export function addTargetsFor(boards: DeckBoard[], format: string): DeckBoard[] {
+  return boards.filter((board) => board !== "side" || hasSideboard(format));
 }
 
 export type DeckSummary = {

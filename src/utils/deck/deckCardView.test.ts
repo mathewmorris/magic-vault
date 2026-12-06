@@ -1,6 +1,9 @@
 import {
+  addTargetsFor,
   boardLabel,
   boardsFor,
+  hasSideboard,
+  moveTargetsFor,
   deckArtCrop,
   deckCardImages,
   deckCardPrice,
@@ -181,9 +184,27 @@ describe("boards", () => {
   });
 
   test("only formats with a commander get the commander board", () => {
-    expect(boardsFor("commander")).toEqual(["commander", "main", "side"]);
+    expect(boardsFor("commander")).toEqual(["commander", "main"]);
     expect(boardsFor("modern")).toEqual(["main", "side"]);
     expect(boardsFor("modern", ["commander"])).toEqual(["commander", "main", "side"]);
+  });
+
+  test("commander formats have no sideboard unless cards already sit there", () => {
+    expect(hasSideboard("commander")).toBe(false);
+    expect(hasSideboard("oathbreaker")).toBe(false);
+    expect(hasSideboard("modern")).toBe(true);
+    expect(boardsFor("brawl")).toEqual(["commander", "main"]);
+    expect(boardsFor("commander", ["side"])).toEqual(["commander", "main", "side"]);
+  });
+
+  test("the sideboard is never a place to move or add to in a format without one", () => {
+    const boards = boardsFor("commander", ["side"]);
+    expect(moveTargetsFor(boards, "main", "commander")).toEqual(["commander"]);
+    // Cards already on the side can still move back.
+    expect(moveTargetsFor(boards, "side", "commander")).toEqual(["commander", "main"]);
+    expect(addTargetsFor(boards, "commander")).toEqual(["commander", "main"]);
+    expect(moveTargetsFor(boardsFor("modern"), "main", "modern")).toEqual(["side"]);
+    expect(addTargetsFor(boardsFor("modern"), "modern")).toEqual(["main", "side"]);
   });
 });
 
