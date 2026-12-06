@@ -291,7 +291,7 @@ function ProxyPicker({ row, label, handlers }: Pick<RowProps, "row" | "label" | 
         type="button"
         className={`${iconButton} h-6 w-6 text-xs`}
         aria-label={`One fewer proxy ${label}`}
-        disabled={handlers.disabled || proxies <= 0}
+        disabled={handlers.disabled === true || proxies <= 0}
         onClick={() => set(view.id, board, proxies - 1)}
       >
         -
@@ -303,7 +303,7 @@ function ProxyPicker({ row, label, handlers }: Pick<RowProps, "row" | "label" | 
         type="button"
         className={`${iconButton} h-6 w-6 text-xs`}
         aria-label={`One more proxy ${label}`}
-        disabled={handlers.disabled || proxies >= count}
+        disabled={handlers.disabled === true || proxies >= count}
         onClick={() => set(view.id, board, proxies + 1)}
       >
         +
