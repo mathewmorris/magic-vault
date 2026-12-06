@@ -19,6 +19,7 @@ describe("deck page procedures", () => {
         createdAt: dateNow,
         updatedAt: dateNow,
         deletedAt: null,
+        built: false,
         ...overrides,
     });
 
@@ -30,6 +31,7 @@ describe("deck page procedures", () => {
         finish: "nonfoil",
         createdAt: dateNow,
         updatedAt: dateNow,
+        proxies: 0,
         ...overrides,
     });
 
@@ -66,8 +68,8 @@ describe("deck page procedures", () => {
             expect(prismaMock.cardsOnDecks.update).not.toHaveBeenCalled();
             expect(prismaMock.cardsOnDecks.upsert).toHaveBeenCalledWith({
                 where: key("side"),
-                create: { deckId, cardId: "bolt", board: "side", count: 4, finish: "nonfoil" },
-                update: { count: { increment: 4 } },
+                create: { deckId, cardId: "bolt", board: "side", count: 4, finish: "nonfoil", proxies: 0 },
+                update: { count: { increment: 4 }, proxies: { increment: 0 } },
             });
         });
 
@@ -106,7 +108,7 @@ describe("deck page procedures", () => {
                 data: { count: { decrement: 1 } },
             });
             expect(prismaMock.cardsOnDecks.upsert).toHaveBeenCalledWith(
-                expect.objectContaining({ update: { count: { increment: 1 } } })
+                expect.objectContaining({ update: { count: { increment: 1 }, proxies: { increment: 0 } } })
             );
         });
 
@@ -118,7 +120,24 @@ describe("deck page procedures", () => {
 
             expect(prismaMock.cardsOnDecks.delete).toHaveBeenCalledWith({ where: key("main") });
             expect(prismaMock.cardsOnDecks.upsert).toHaveBeenCalledWith(
-                expect.objectContaining({ create: { deckId, cardId: "bolt", board: "commander", count: 2, finish: "nonfoil" } })
+                expect.objectContaining({ create: { deckId, cardId: "bolt", board: "commander", count: 2, finish: "nonfoil", proxies: 0 } })
+            );
+        });
+
+        test("proxies go with the card when all of it moves, and stay put on a split", async () => {
+            prismaMock.cardsOnDecks.findUnique.mockResolvedValue(buildEntry({ count: 2, proxies: 1 }));
+            prismaMock.cardsOnDecks.upsert.mockResolvedValue(buildEntry({ board: "side", count: 2, proxies: 1 }));
+
+            await authedCaller().deck.moveCard({ deckId, cardId: "bolt", from: "main", to: "side" });
+            expect(prismaMock.cardsOnDecks.upsert).toHaveBeenCalledWith(
+                expect.objectContaining({ update: { count: { increment: 2 }, proxies: { increment: 1 } } })
+            );
+
+            jest.clearAllMocks();
+            prismaMock.cardsOnDecks.findUnique.mockResolvedValue(buildEntry({ count: 2, proxies: 1 }));
+            await authedCaller().deck.moveCard({ deckId, cardId: "bolt", from: "main", to: "side", count: 1 });
+            expect(prismaMock.cardsOnDecks.upsert).toHaveBeenCalledWith(
+                expect.objectContaining({ update: { count: { increment: 1 }, proxies: { increment: 0 } } })
             );
         });
 

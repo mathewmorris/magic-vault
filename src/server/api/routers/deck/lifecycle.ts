@@ -50,6 +50,9 @@ export const deckPageProcedures = {
         }
 
         const moving = Math.min(input.count ?? source.count, source.count);
+        // Proxies go with the card when all of it moves; a split leaves them
+        // where they were (read as at most the copies left).
+        const movingProxies = moving >= source.count ? source.proxies : 0;
 
         if (moving >= source.count) {
           await tx.cardsOnDecks.delete({ where: key(input.from) });
@@ -69,9 +72,11 @@ export const deckPageProcedures = {
             count: moving,
             // The foil mark goes with the card.
             finish: source.finish,
+            proxies: movingProxies,
           },
           update: {
             count: { increment: moving },
+            proxies: { increment: movingProxies },
           },
         });
       });

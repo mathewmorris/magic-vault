@@ -1,0 +1,143 @@
+import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { watchPage } from "./pageWatch";
+
+// Owned copies while building (Mat and Reid, Dec 6): builds a collection with
+// two Lightning Bolts, a built deck holding both, and a second deck wanting
+// four. Marks one as a proxy, then checks the second deck says the proxy and
+// the copies in the built deck, the asterisk names the built deck, and both
+// add-cards panels show how many you own and where. Cleans up after.
+//
+// Set E2E_BASE_URL to run it against a preview. E2E_SHOTS=<dir> saves
+// screenshots there.
+
+const SHOTS = process.env.E2E_SHOTS;
+const USER = process.env.E2E_USER ?? "Vic";
+
+test.skip(process.env.E2E_PREVIEW_LOGIN !== "on", "needs the preview test-user login");
+test.skip(process.env.NEXT_PUBLIC_FEATURE_DECK_COPIES === "off", "deck copies flag is off");
+test.use({ viewport: { width: 1440, height: 900 } });
+
+async function signIn(page: Page, name: string) {
+  await page.goto("/preview-login");
+  await page.getByRole("button", { name: new RegExp(name) }).click();
+  await page.waitForURL((url) => url.pathname === "/");
+  await page.waitForLoadState("networkidle");
+}
+
+/** Vercel previews' bare OPTIONS probe to "/" answers 400; skip it like the other specs. */
+function skipOptionsProbes(page: Page, problems: string[]) {
+  const urls = new Set<string>();
+  page.on("response", (response) => {
+    if (response.request().method() === "OPTIONS" && response.status() >= 400) urls.add(response.url());
+  });
+  return () =>
+    problems.filter((problem) => ![...urls].some((url) => problem.endsWith(` ${url}`) || problem.endsWith(`(${url})`)));
+}
+
+type TrpcResult<T> = { result: { data: { json: T } } };
+
+async function mutate<T>(request: APIRequestContext, path: string, input: unknown): Promise<T> {
+  const response = await request.post(`/api/trpc/${path}`, {
+    data: { json: input },
+    headers: { "content-type": "application/json" },
+  });
+  expect(response.ok(), `${path} answered ${response.status()}`).toBe(true);
+  return ((await response.json()) as TrpcResult<T>).result.data.json;
+}
+
+async function query<T>(request: APIRequestContext, path: string, input: unknown): Promise<T> {
+  const encoded = encodeURIComponent(JSON.stringify({ json: input }));
+  const response = await request.get(`/api/trpc/${path}?input=${encoded}`);
+  expect(response.ok(), `${path} answered ${response.status()}`).toBe(true);
+  return ((await response.json()) as TrpcResult<T>).result.data.json;
+}
+
+async function cardId(request: APIRequestContext, name: string): Promise<string> {
+  const { items } = await query<{ items: { id: string; name: string }[] }>(request, "card.search", { name, limit: 20 });
+  const card = items.find((item) => item.name === name);
+  expect(card, `${name} is in the database`).toBeTruthy();
+  return card!.id;
+}
+
+type Ownership = { totals: { needed: number; owned: number; missing: number; proxies: number; inOtherDecks: number } };
+
+test("a deck shows proxies and copies sitting in a built deck", async ({ page }) => {
+  const problems = watchPage(page);
+  const realProblems = skipOptionsProbes(page, problems);
+  await signIn(page, USER);
+  const request = page.request;
+
+  const bolt = await cardId(request, "Lightning Bolt");
+  const already = await query<Record<string, { anyPrinting: number }>>(request, "card.owned", { cardIds: [bolt] });
+  test.skip((already[bolt]?.anyPrinting ?? 0) > 0, `${USER} already owns Lightning Bolts`);
+
+  const stamp = Date.now().toString(36);
+  const builtName = `E2E Built ${stamp}`;
+  const collectionName = `E2E Copies ${stamp}`;
+  const collection = await mutate<{ id: string }>(request, "collection.create", { name: collectionName, cards: [bolt, bolt] });
+  const built = await mutate<{ id: string }>(request, "deck.create", { name: builtName, format: "modern" });
+  const deck = await mutate<{ id: string }>(request, "deck.create", { name: `E2E Wants bolts ${stamp}`, format: "modern" });
+
+  try {
+    for (let i = 0; i < 2; i += 1) await mutate(request, "deck.addCard", { deckId: built.id, cardId: bolt, board: "main" });
+    for (let i = 0; i < 4; i += 1) await mutate(request, "deck.addCard", { deckId: deck.id, cardId: bolt, board: "main" });
+
+    // The Built box on the first deck's page.
+    await page.goto(`/deck/${built.id}`);
+    const builtBox = page.getByRole("checkbox", { name: "Built" });
+    await builtBox.check();
+    await expect(builtBox).toBeChecked();
+    await page.waitForLoadState("networkidle");
+
+    // One proxy on the second deck, from the row's menu in List view.
+    await page.goto(`/deck/${deck.id}`);
+    await page.getByRole("group", { name: "View" }).getByRole("button", { name: "List", exact: true }).click();
+    const label = "Lightning Bolt (Main deck)";
+    await page.getByRole("button", { name: `Edit ${label}` }).click();
+    await page.getByRole("button", { name: `One more proxy ${label}` }).click();
+    await expect(page.getByLabel(`${label} proxy count`)).toHaveText("1");
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/deck-copies-proxy-menu.png` });
+    await page.keyboard.press("Escape");
+
+    await expect
+      .poll(async () => (await query<Ownership>(request, "deck.ownership", { deckId: deck.id })).totals.proxies)
+      .toBe(1);
+    const { totals } = await query<Ownership>(request, "deck.ownership", { deckId: deck.id });
+    expect(totals).toMatchObject({ needed: 4, proxies: 1, missing: 1, owned: 3, inOtherDecks: 2 });
+
+    await page.reload();
+    await expect(page.getByText("but 1 is a proxy and 2 are in another deck")).toBeVisible();
+    await expect(page.getByText("proxy", { exact: true }).first()).toBeVisible();
+
+    // The asterisk names the built deck and links to it.
+    const mark = page.getByRole("button", { name: `Lightning Bolt is in ${builtName}` }).first();
+    await mark.click();
+    const where = page.getByRole("dialog", { name: "Where your Lightning Bolt copies are" });
+    await expect(where).toContainText("You own 2. 2 are in another deck.");
+    await expect(where.getByRole("link", { name: new RegExp(builtName) })).toHaveAttribute("href", `/deck/${built.id}`);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/deck-copies-asterisk.png` });
+    await page.keyboard.press("Escape");
+
+    // The deck's add-cards panel says how many you own and where.
+    await page.getByRole("button", { name: "Add cards", exact: true }).first().click();
+    const addPanel = page.getByRole("complementary", { name: "Add cards" });
+    await addPanel.getByLabel("Card name").fill("Lightning Bolt");
+    await expect(addPanel.getByText(`Own 2 · in ${builtName} (built)`).first()).toBeVisible();
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/deck-copies-add-panel.png` });
+
+    // And so does the collection's.
+    await page.goto(`/collection/${collection.id}`);
+    await page.getByRole("button", { name: "Add cards", exact: true }).first().click();
+    const collectionPanel = page.getByRole("complementary", { name: "Add cards" });
+    await collectionPanel.getByLabel("Card name").fill("Lightning Bolt");
+    await expect(collectionPanel.getByText(new RegExp(`^Own 2 · in .*${builtName} \\(built\\)`)).first()).toBeVisible();
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/deck-copies-collection-panel.png` });
+
+    await page.waitForLoadState("networkidle");
+    expect(realProblems()).toEqual([]);
+  } finally {
+    await mutate(request, "deck.softDelete", { deckId: deck.id });
+    await mutate(request, "deck.softDelete", { deckId: built.id });
+    await mutate(request, "collection.softDelete", { collectionId: collection.id });
+  }
+});

@@ -56,7 +56,7 @@ describe("card.owned (integration)", () => {
         { collectionId: binder.id, name: "Trade binder", count: 3, thisPrinting: 3 },
         { collectionId: elves.id, name: "Elves", count: 1, thisPrinting: 0 },
       ],
-      inDecks: [{ deckId: burn.id, name: "Burn", count: 4, thisPrinting: 1 }],
+      inDecks: [{ deckId: burn.id, name: "Burn", built: false, count: 4, thisPrinting: 1 }],
     });
     expect(result.ring).toMatchObject({ thisPrinting: 5, anyPrinting: 5, inDecks: [] });
   });

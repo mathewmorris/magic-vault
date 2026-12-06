@@ -7,6 +7,8 @@ import Spinner from "~/components/Spinner";
 import { mutedText } from "~/components/home/styles";
 import { api } from "~/utils/api";
 import { smallImageUrl } from "~/utils/cardImage";
+import { isFeatureEnabled } from "~/utils/featureFlags";
+import { ownedElsewhereLabel } from "~/utils/ownedLabel";
 import { iconButton, RARITY_TEXT, textInput } from "./ui";
 import { searchInputProps } from "~/components/searchInputProps";
 
@@ -41,6 +43,12 @@ export default function AddCardsPanel({ collectionId, owned, onAdd, onClose }: A
     { enabled: name.length >= 2, keepPreviousData: true, staleTime: 60_000 },
   );
   const results = name.length >= 2 ? (search.data?.items ?? []) : [];
+  // How many you own across everything, and which decks hold them (Mat's ask, Dec 6).
+  const copies = isFeatureEnabled("deckCopies");
+  const everywhere = api.card.owned.useQuery(
+    { cardIds: results.map((card) => card.id) },
+    { enabled: copies && results.length > 0, keepPreviousData: true, staleTime: 30_000 },
+  );
 
   return (
     <aside
@@ -110,6 +118,9 @@ export default function AddCardsPanel({ collectionId, owned, onAdd, onClose }: A
                       <span className={`font-normal normal-case ${mutedText}`}> {card.set_name}</span>
                     </span>
                     <span className={`text-xs ${mutedText}`}>{have > 0 ? `You have ${have}` : "Not in this collection"}</span>
+                    {copies && everywhere.data?.[card.id] && (
+                      <span className={`truncate text-xs ${mutedText}`}>{ownedElsewhereLabel(everywhere.data[card.id])}</span>
+                    )}
                   </div>
                   <button
                     type="button"

@@ -45,7 +45,7 @@ describe("summarizeOwnership", () => {
           { collectionId: "c1", name: "Trade binder", count: 2, thisPrinting: 2 },
           { collectionId: "c2", name: "Elves", count: 1, thisPrinting: 0 },
         ],
-        inDecks: [{ deckId: "d1", name: "Burn", count: 4, thisPrinting: 3 }],
+        inDecks: [{ deckId: "d1", name: "Burn", built: false, count: 4, thisPrinting: 3 }],
       },
     });
   });

@@ -45,6 +45,7 @@ describe("deck import and export procedures", () => {
     finish: "nonfoil",
     createdAt: dateNow,
     updatedAt: dateNow,
+    proxies: 0,
     ...overrides,
   });
 

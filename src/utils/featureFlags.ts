@@ -87,6 +87,14 @@ const FLAG_ENV = {
    * previews and off in production until it's turned on there.
    */
   deckCombos: "NEXT_PUBLIC_FEATURE_DECK_COMBOS",
+  /**
+   * Copies you own and where they are (Mat and Reid, Dec 6): a Built
+   * checkbox on decks, proxies on deck cards, a mark on a card whose copy is
+   * sitting in another built deck (tap it to see which), and owned counts in
+   * the add-cards panels. Follows aiScanDebug while unset, so it's on in
+   * previews and off in production until it's turned on there.
+   */
+  deckCopies: "NEXT_PUBLIC_FEATURE_DECK_COPIES",
 } as const;
 
 export type FeatureFlag = keyof typeof FLAG_ENV;
@@ -113,6 +121,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     judgeAsk: process.env.NEXT_PUBLIC_FEATURE_JUDGE_ASK,
     deckToCollection: process.env.NEXT_PUBLIC_FEATURE_DECK_TO_COLLECTION,
     deckCombos: process.env.NEXT_PUBLIC_FEATURE_DECK_COMBOS,
+    deckCopies: process.env.NEXT_PUBLIC_FEATURE_DECK_COPIES,
   };
 }
 
@@ -127,6 +136,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   judgeAsk: "aiScanDebug",
   deckToCollection: "aiScanDebug",
   deckCombos: "aiScanDebug",
+  deckCopies: "aiScanDebug",
 };
 
 /** Flags that are on while their own variable is unset (or blank). */

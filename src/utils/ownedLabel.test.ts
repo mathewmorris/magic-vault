@@ -1,4 +1,4 @@
-import { inDecksLabel, ownedLabel } from "./ownedLabel";
+import { inDecksLabel, ownedElsewhereLabel, ownedLabel } from "./ownedLabel";
 
 const owned = (thisPrinting: number, anyPrinting: number, decks = 0) => ({
   thisPrinting,
@@ -30,5 +30,28 @@ describe("inDecksLabel", () => {
     expect(inDecksLabel(owned(0, 0))).toBeNull();
     expect(inDecksLabel(owned(0, 0, 1))).toBe("In 1 deck");
     expect(inDecksLabel(owned(0, 0, 3))).toBe("In 3 decks");
+  });
+});
+
+describe("ownedElsewhereLabel", () => {
+  const deck = (deckId: string, name: string, built = false) => ({ deckId, name, built, count: 1 });
+
+  test("own none when nothing is loaded or owned", () => {
+    expect(ownedElsewhereLabel(undefined)).toBe("Own none");
+    expect(ownedElsewhereLabel(owned(0, 0))).toBe("Own none");
+  });
+
+  test("the count alone when no deck holds it", () => {
+    expect(ownedElsewhereLabel(owned(1, 3))).toBe("Own 3");
+  });
+
+  test("built decks first, the deck you're in left out", () => {
+    const counts = { ...owned(2, 2), inDecks: [deck("a", "Burn"), deck("b", "Elves", true), deck("me", "This one")] };
+    expect(ownedElsewhereLabel(counts, "me")).toBe("Own 2 · in Elves (built), Burn");
+  });
+
+  test("names two decks and counts the rest", () => {
+    const counts = { ...owned(1, 1), inDecks: [deck("a", "A"), deck("b", "B"), deck("c", "C"), deck("d", "D")] };
+    expect(ownedElsewhereLabel(counts)).toBe("Own 1 · in A, B +2");
   });
 });

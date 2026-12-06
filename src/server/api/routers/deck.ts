@@ -7,7 +7,7 @@ import { assertBoardAllowed, verifyDeckOwnership } from "~/server/api/util";
 import { deckImportExportProcedures } from "./deck/importExport";
 import { DECK_BOARDS, DECK_FORMATS, parseBoard } from "~/utils/deck/checkDeck";
 import { cardFinishes, FINISHES, isFinish } from "~/utils/price";
-import { computeOwnership } from "~/utils/deck/ownership";
+import { computeOwnership, entryProxies } from "~/utils/deck/ownership";
 import { deckPageProcedures } from "./deck/lifecycle";
 import { deckListProcedures } from "./deck/summaries";
 
@@ -97,10 +97,18 @@ export const deckRouter = createTRPCRouter({
 
       return {
         ...deck,
-        cards: entries.flatMap(({ cardId, count, board, finish }) => {
-          const card = cardsById.get(cardId);
+        cards: entries.flatMap((entry) => {
+          const card = cardsById.get(entry.cardId);
           return card
-            ? [{ card, count, board: parseBoard(board), finish: isFinish(finish) ? finish : ("nonfoil" as const) }]
+            ? [
+                {
+                  card,
+                  count: entry.count,
+                  board: parseBoard(entry.board),
+                  finish: isFinish(entry.finish) ? entry.finish : ("nonfoil" as const),
+                  proxies: entryProxies(entry),
+                },
+              ]
             : [];
         }),
       };
@@ -307,6 +315,48 @@ export const deckRouter = createTRPCRouter({
       return { finish: input.finish };
     }),
 
+  // Marks a deck built (put together with real cards) or not. A built
+  // deck's copies show as taken on the user's other decks.
+  setBuilt: protectedProcedure
+    .input(z.object({ id: z.string(), built: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      const deck = await verifyDeckOwnership(ctx.prisma, ctx.session.user.id, input.id);
+
+      return ctx.prisma.deck.update({
+        where: { id: deck.id },
+        data: { built: input.built },
+      });
+    }),
+
+  // How many of an entry's copies are proxies, from 0 up to its count.
+  setProxies: protectedProcedure
+    .input(
+      z.object({
+        deckId: z.string(),
+        cardId: z.string().min(1),
+        board: deckBoard.default("main"),
+        proxies: z.number().int().min(0).max(MAX_COPIES),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const deck = await verifyDeckOwnership(ctx.prisma, ctx.session.user.id, input.deckId);
+      const key = { deckId: deck.id, cardId: input.cardId, board: input.board };
+
+      const entry = await ctx.prisma.cardsOnDecks.findUnique({
+        where: { deckId_cardId_board: key },
+      });
+      if (!entry) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "That card isn't on that board" });
+      }
+
+      const proxies = Math.min(input.proxies, entry.count);
+      await ctx.prisma.cardsOnDecks.update({
+        where: { deckId_cardId_board: key },
+        data: { proxies },
+      });
+      return { proxies };
+    }),
+
   // How many copies of each deck card the user owns, in any printing, across
   // all of their collections that aren't deleted.
   ownership: protectedProcedure
@@ -345,6 +395,22 @@ export const deckRouter = createTRPCRouter({
         return computeOwnership(deckEntries, deckCards, [], []);
       }
 
+      // The same cards in the user's other decks, so the page can say which
+      // deck a copy is sitting in.
+      const otherDeckRows = await ctx.prisma.cardsOnDecks.findMany({
+        where: {
+          deckId: { not: deck.id },
+          deck: { userId: ctx.session.user.id, deletedAt: null },
+        },
+        select: {
+          deckId: true,
+          cardId: true,
+          count: true,
+          proxies: true,
+          deck: { select: { name: true, built: true } },
+        },
+      });
+
       // Only the owned printings that can match a deck card: same oracle_id,
       // or the very same card when it has no oracle_id.
       const oracleIds = Array.from(
@@ -354,7 +420,14 @@ export const deckRouter = createTRPCRouter({
 
       const collectionCards = await ctx.prisma.card.findMany({
         where: {
-          id: { in: Array.from(new Set(collectionEntries.map((entry) => entry.cardId))) },
+          id: {
+            in: Array.from(
+              new Set([
+                ...collectionEntries.map((entry) => entry.cardId),
+                ...otherDeckRows.map((row) => row.cardId),
+              ])
+            ),
+          },
           OR: [
             { oracle_id: { in: oracleIds } },
             { id: { in: idsWithoutOracle } },
@@ -362,6 +435,19 @@ export const deckRouter = createTRPCRouter({
         },
       });
 
-      return computeOwnership(deckEntries, deckCards, collectionEntries, collectionCards);
+      return computeOwnership(
+        deckEntries,
+        deckCards,
+        collectionEntries,
+        collectionCards,
+        otherDeckRows.map((row) => ({
+          deckId: row.deckId,
+          name: row.deck.name,
+          built: row.deck.built,
+          cardId: row.cardId,
+          count: row.count,
+          proxies: row.proxies,
+        })),
+      );
     }),
 });

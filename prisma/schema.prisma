@@ -214,6 +214,9 @@ model Deck {
     user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
     userId        String
     deletedAt     DateTime?
+    /// Put together with real cards (Reid's "built" decks). A built deck's
+    /// copies are sitting in it, so other decks show them as taken.
+    built         Boolean   @default(false)
     cardEntries   CardsOnDecks[]
 
     @@index([userId])
@@ -232,6 +235,9 @@ model CardsOnDecks {
     /// "nonfoil", "foil" or "etched", like CardsOnCollections.finish. Not part
     /// of the key: one entry per card and board, marked with the finish you run.
     finish        String    @default("nonfoil")
+    /// How many of count are proxies: stand-ins that don't use an owned copy.
+    /// Read as at most count.
+    proxies       Int       @default(0)
     createdAt     DateTime  @default(now())
     updatedAt     DateTime  @updatedAt
 

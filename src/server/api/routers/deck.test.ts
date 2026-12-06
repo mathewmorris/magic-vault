@@ -20,6 +20,7 @@ describe("deck procedures", () => {
         createdAt: dateNow,
         updatedAt: dateNow,
         deletedAt: null,
+        built: false,
         ...overrides,
     });
 
@@ -31,6 +32,7 @@ describe("deck procedures", () => {
         finish: "nonfoil",
         createdAt: dateNow,
         updatedAt: dateNow,
+        proxies: 0,
         ...overrides,
     });
 
@@ -110,12 +112,12 @@ describe("deck procedures", () => {
     });
 
     describe("getById", () => {
-        test("returns the deck with each entry's card, count, board and finish", async () => {
+        test("returns the deck with each entry's card, count, board, finish and proxies", async () => {
             const ring = buildCard({ id: "ring", name: "Sol Ring" });
             const atraxa = buildCard({ id: "atraxa", name: "Atraxa, Praetors' Voice" });
             prismaMock.cardsOnDecks.findMany.mockResolvedValue([
                 buildEntry({ cardId: "atraxa", board: "commander", finish: "foil" }),
-                buildEntry({ cardId: "ring", count: 1, finish: "shiny" }),
+                buildEntry({ cardId: "ring", count: 1, finish: "shiny", proxies: 3 }),
                 buildEntry({ cardId: "gone" }),
             ]);
             prismaMock.card.findMany.mockResolvedValue([ring, atraxa]);
@@ -123,8 +125,8 @@ describe("deck procedures", () => {
             await expect(authedCaller().deck.getById({ id: deckId })).resolves.toStrictEqual({
                 ...deck,
                 cards: [
-                    { card: atraxa, count: 1, board: "commander", finish: "foil" },
-                    { card: ring, count: 1, board: "main", finish: "nonfoil" },
+                    { card: atraxa, count: 1, board: "commander", finish: "foil", proxies: 0 },
+                    { card: ring, count: 1, board: "main", finish: "nonfoil", proxies: 1 },
                 ],
             });
 
@@ -473,12 +475,51 @@ describe("deck procedures", () => {
         });
     });
 
+    describe("setBuilt", () => {
+        test("marks the deck built", async () => {
+            prismaMock.deck.update.mockResolvedValue({ ...deck, built: true });
+
+            await expect(authedCaller().deck.setBuilt({ id: deckId, built: true })).resolves.toStrictEqual({ ...deck, built: true });
+            expect(prismaMock.deck.update).toHaveBeenCalledWith({ where: { id: deckId }, data: { built: true } });
+        });
+
+        test("throws FORBIDDEN for someone else's deck", async () => {
+            await expect(authedCaller("notowner").deck.setBuilt({ id: deckId, built: true })).rejects.toStrictEqual(forbidden);
+            expect(prismaMock.deck.update).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("setProxies", () => {
+        const key = { deckId_cardId_board: { deckId, cardId: "bolt", board: "main" } };
+
+        test("sets how many copies are proxies, never more than the count", async () => {
+            prismaMock.cardsOnDecks.findUnique.mockResolvedValue(buildEntry({ cardId: "bolt", count: 2 }));
+
+            await expect(
+                authedCaller().deck.setProxies({ deckId, cardId: "bolt", proxies: 5 })
+            ).resolves.toStrictEqual({ proxies: 2 });
+            expect(prismaMock.cardsOnDecks.update).toHaveBeenCalledWith({ where: key, data: { proxies: 2 } });
+        });
+
+        test("a card that isn't on the board is NOT_FOUND", async () => {
+            prismaMock.cardsOnDecks.findUnique.mockResolvedValue(null);
+
+            await expect(authedCaller().deck.setProxies({ deckId, cardId: "bolt", proxies: 1 })).rejects.toMatchObject({
+                code: "NOT_FOUND",
+            });
+            expect(prismaMock.cardsOnDecks.update).not.toHaveBeenCalled();
+        });
+    });
+
     describe("ownership", () => {
         test("counts owned copies of any printing across the user's live collections", async () => {
-            prismaMock.cardsOnDecks.findMany.mockResolvedValue([
-                buildEntry({ cardId: "bolt-m10", count: 4 }),
-                buildEntry({ cardId: "old", count: 1 }),
-            ]);
+            prismaMock.cardsOnDecks.findMany
+                .mockResolvedValueOnce([
+                    buildEntry({ cardId: "bolt-m10", count: 4 }),
+                    buildEntry({ cardId: "old", count: 1 }),
+                ])
+                // The user's other decks.
+                .mockResolvedValueOnce([]);
             prismaMock.card.findMany
                 .mockResolvedValueOnce([
                     buildCard({ id: "bolt-m10", name: "Lightning Bolt", oracle_id: "bolt" }),
@@ -497,10 +538,10 @@ describe("deck procedures", () => {
 
             await expect(authedCaller().deck.ownership({ deckId })).resolves.toStrictEqual({
                 cards: [
-                    { key: "oracle:bolt", name: "Lightning Bolt", cardIds: ["bolt-m10"], needed: 4, owned: 3, missing: 1 },
-                    { key: "card:old", name: "Old Card", cardIds: ["old"], needed: 1, owned: 1, missing: 0 },
+                    { key: "oracle:bolt", name: "Lightning Bolt", cardIds: ["bolt-m10"], needed: 4, owned: 3, missing: 1, proxies: 0, otherDecks: [], inBuiltDecks: 0 },
+                    { key: "card:old", name: "Old Card", cardIds: ["old"], needed: 1, owned: 1, missing: 0, proxies: 0, otherDecks: [], inBuiltDecks: 0 },
                 ],
-                totals: { needed: 5, owned: 4, missing: 1 },
+                totals: { needed: 5, owned: 4, missing: 1, proxies: 0, inOtherDecks: 0 },
             });
 
             expect(prismaMock.cardsOnCollections.findMany).toHaveBeenCalledWith({
@@ -514,14 +555,58 @@ describe("deck procedures", () => {
             });
         });
 
+        test("names the user's other decks holding a copy, built ones first", async () => {
+            const otherRow = (deckId: string, name: string, built: boolean, cardId: string, count: number, proxies = 0) =>
+                ({ deckId, cardId, count, proxies, deck: { name, built } }) as unknown as CardsOnDecks;
+            prismaMock.cardsOnDecks.findMany
+                .mockResolvedValueOnce([buildEntry({ cardId: "ring-c21", count: 1 })])
+                .mockResolvedValueOnce([
+                    otherRow("brew", "Brew", false, "ring-c21", 1),
+                    otherRow("elves", "Elves", true, "ring-lea", 1),
+                ]);
+            prismaMock.card.findMany
+                .mockResolvedValueOnce([buildCard({ id: "ring-c21", name: "Sol Ring", oracle_id: "sol" })])
+                .mockResolvedValueOnce([
+                    buildCard({ id: "ring-c21", name: "Sol Ring", oracle_id: "sol" }),
+                    buildCard({ id: "ring-lea", name: "Sol Ring", oracle_id: "sol" }),
+                ]);
+            prismaMock.cardsOnCollections.findMany.mockResolvedValue([
+                buildCollectionEntry({ collectionId: "c1", cardId: "ring-c21", count: 1 }),
+            ]);
+
+            const result = await authedCaller().deck.ownership({ deckId });
+
+            expect(result.cards[0]?.otherDecks).toStrictEqual([
+                { deckId: "elves", name: "Elves", built: true, count: 1 },
+                { deckId: "brew", name: "Brew", built: false, count: 1 },
+            ]);
+            expect(result.totals).toStrictEqual({ needed: 1, owned: 1, missing: 0, proxies: 0, inOtherDecks: 1 });
+            expect(prismaMock.cardsOnDecks.findMany).toHaveBeenNthCalledWith(2, {
+                where: { deckId: { not: deckId }, deck: { userId, deletedAt: null } },
+                select: {
+                    deckId: true,
+                    cardId: true,
+                    count: true,
+                    proxies: true,
+                    deck: { select: { name: true, built: true } },
+                },
+            });
+            expect(prismaMock.card.findMany).toHaveBeenNthCalledWith(2, {
+                where: {
+                    id: { in: ["ring-c21", "ring-lea"] },
+                    OR: [{ oracle_id: { in: ["sol"] } }, { id: { in: [] } }],
+                },
+            });
+        });
+
         test("everything is missing when the user has no collection cards", async () => {
             prismaMock.cardsOnDecks.findMany.mockResolvedValue([buildEntry({ cardId: "ring", count: 1 })]);
             prismaMock.card.findMany.mockResolvedValue([buildCard({ id: "ring", name: "Sol Ring", oracle_id: "sol" })]);
             prismaMock.cardsOnCollections.findMany.mockResolvedValue([]);
 
             await expect(authedCaller().deck.ownership({ deckId })).resolves.toStrictEqual({
-                cards: [{ key: "oracle:sol", name: "Sol Ring", cardIds: ["ring"], needed: 1, owned: 0, missing: 1 }],
-                totals: { needed: 1, owned: 0, missing: 1 },
+                cards: [{ key: "oracle:sol", name: "Sol Ring", cardIds: ["ring"], needed: 1, owned: 0, missing: 1, proxies: 0, otherDecks: [], inBuiltDecks: 0 }],
+                totals: { needed: 1, owned: 0, missing: 1, proxies: 0, inOtherDecks: 0 },
             });
             expect(prismaMock.card.findMany).toHaveBeenCalledTimes(1);
         });
@@ -531,7 +616,7 @@ describe("deck procedures", () => {
 
             await expect(authedCaller().deck.ownership({ deckId })).resolves.toStrictEqual({
                 cards: [],
-                totals: { needed: 0, owned: 0, missing: 0 },
+                totals: { needed: 0, owned: 0, missing: 0, proxies: 0, inOtherDecks: 0 },
             });
             expect(prismaMock.card.findMany).not.toHaveBeenCalled();
             expect(prismaMock.cardsOnCollections.findMany).not.toHaveBeenCalled();

@@ -9,6 +9,8 @@ import { api } from "~/utils/api";
 import { smallImageUrl } from "~/utils/cardImage";
 import { type DeckBoard } from "~/utils/deck/checkDeck";
 import { boardLabel } from "~/utils/deck/deckCardView";
+import { isFeatureEnabled } from "~/utils/featureFlags";
+import { ownedElsewhereLabel } from "~/utils/ownedLabel";
 import { searchInputProps } from "~/components/searchInputProps";
 
 type DeckAddPanelProps = {
@@ -18,6 +20,8 @@ type DeckAddPanelProps = {
   boards: DeckBoard[];
   /** Copies of each card in the deck on any board, by card id. */
   inDeck: Map<string, number>;
+  /** This deck, left out of the "in other decks" line. */
+  deckId?: string;
   onAdd: (cardId: string, board: DeckBoard) => void;
   /** Takes back one copy added from this panel. */
   onUndo: (cardId: string, board: DeckBoard) => void;
@@ -34,7 +38,7 @@ const RECENT = 5;
  * Card search that stays beside the deck (a bottom sheet on a phone), so you
  * can add card after card to whichever board you picked.
  */
-export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, onClose }: DeckAddPanelProps) {
+export default function DeckAddPanel({ format, boards, inDeck, deckId, onAdd, onUndo, onClose }: DeckAddPanelProps) {
   const [input, setInput] = useState("");
   const [name, setName] = useState("");
   const [board, setBoard] = useState<DeckBoard>("main");
@@ -52,6 +56,12 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
     { enabled: name.length >= 2, keepPreviousData: true, staleTime: 60_000 },
   );
   const results = name.length >= 2 ? (search.data?.items ?? []) : [];
+  // How many you own of each result, and where (Mat's ask, Dec 6).
+  const copies = isFeatureEnabled("deckCopies");
+  const owned = api.card.owned.useQuery(
+    { cardIds: results.map((card) => card.id) },
+    { enabled: copies && results.length > 0, keepPreviousData: true, staleTime: 30_000 },
+  );
   const picked = boards.includes(board) ? board : "main";
 
   function add(cardId: string, cardName: string) {
@@ -164,6 +174,11 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
                     <span className={`text-xs ${have > 0 ? "font-semibold text-pink-700 dark:text-pink-300" : mutedText}`}>
                       {have > 0 ? `In deck ${have}` : "Not in this deck"}
                     </span>
+                    {copies && owned.data?.[card.id] && (
+                      <span className={`truncate text-xs ${mutedText}`}>
+                        {ownedElsewhereLabel(owned.data[card.id], deckId)}
+                      </span>
+                    )}
                   </div>
                   <button
                     type="button"
