@@ -1,0 +1,128 @@
+import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { watchPage } from "./pageWatch";
+
+// "Add to collection" on the deck page (issue 157): builds a deck and a new
+// collection through the tRPC API from cards that
+// e2e/collections/seed-cards.mjs puts in the CI database, adds only the
+// missing cards to the collection from the deck page, checks the deck now
+// shows them all owned, then cleans up.
+//
+// Set E2E_BASE_URL to run it against a preview. E2E_SHOTS=<dir> saves
+// screenshots there.
+
+const SHOTS = process.env.E2E_SHOTS;
+const USER = process.env.E2E_USER ?? "Vic";
+
+test.skip(process.env.E2E_PREVIEW_LOGIN !== "on", "needs the preview test-user login");
+test.use({ viewport: { width: 1440, height: 900 } });
+
+async function signIn(page: Page, name: string) {
+  await page.goto("/preview-login");
+  await page.getByRole("button", { name: new RegExp(name) }).click();
+  await page.waitForURL((url) => url.pathname === "/");
+  await page.waitForLoadState("networkidle");
+}
+
+type TrpcResult<T> = { result: { data: { json: T } } };
+
+async function mutate<T>(request: APIRequestContext, path: string, input: unknown): Promise<T> {
+  const response = await request.post(`/api/trpc/${path}`, {
+    data: { json: input },
+    headers: { "content-type": "application/json" },
+  });
+  expect(response.ok(), `${path} answered ${response.status()}`).toBe(true);
+  return ((await response.json()) as TrpcResult<T>).result.data.json;
+}
+
+async function query<T>(request: APIRequestContext, path: string, input: unknown): Promise<T> {
+  const encoded = encodeURIComponent(JSON.stringify({ json: input }));
+  const response = await request.get(`/api/trpc/${path}?input=${encoded}`);
+  expect(response.ok(), `${path} answered ${response.status()}`).toBe(true);
+  return ((await response.json()) as TrpcResult<T>).result.data.json;
+}
+
+async function cardId(request: APIRequestContext, name: string): Promise<string> {
+  const { items } = await query<{ items: { id: string; name: string }[] }>(request, "card.search", {
+    name,
+    limit: 20,
+  });
+  const card = items.find((item) => item.name === name);
+  expect(card, `${name} is in the database`).toBeTruthy();
+  return card!.id;
+}
+
+type Ownership = { totals: { needed: number; owned: number; missing: number } };
+
+test("a deck's missing cards go into a collection from the deck page", async ({ page }) => {
+  const problems = watchPage(page);
+  await signIn(page, USER);
+  const request = page.request;
+
+  const stamp = Date.now().toString(36);
+  const deck = await mutate<{ id: string }>(request, "deck.create", {
+    name: `E2E To collection ${stamp}`,
+    format: "modern",
+  });
+  const bolt = await cardId(request, "Lightning Bolt");
+  const counterspell = await cardId(request, "Counterspell");
+  const collectionName = `E2E Deck cards ${stamp}`;
+  const collection = await mutate<{ id: string }>(request, "collection.create", {
+    name: collectionName,
+    cards: [],
+  });
+
+  try {
+    for (const [id, copies] of [
+      [bolt, 4],
+      [counterspell, 2],
+    ] as const) {
+      for (let i = 0; i < copies; i += 1) {
+        await mutate(request, "deck.addCard", { deckId: deck.id, cardId: id, board: "main" });
+      }
+    }
+
+    const before = await query<Ownership>(request, "deck.ownership", { deckId: deck.id });
+    test.skip(before.totals.missing === 0, `${USER} already owns every card in the test deck`);
+
+    await page.goto(`/deck/${deck.id}`);
+    await page.getByRole("button", { name: "Add to collection" }).click();
+    const panel = page.getByRole("region", { name: "Add to a collection" });
+    await expect(panel).toBeVisible();
+
+    await panel.getByLabel("Collection", { exact: true }).selectOption({ label: collectionName });
+    const missing = panel.getByRole("radio", { name: /Only what I'm missing/ });
+    await expect(missing).toBeEnabled();
+    await expect(missing).toBeChecked();
+    await expect(panel.getByText(`Only what I'm missing (${before.totals.missing})`, { exact: true })).toBeVisible();
+
+    const list = panel.getByRole("list", { name: "Cards to add" });
+    await expect(list.getByRole("checkbox")).not.toHaveCount(0);
+    if (SHOTS) await panel.screenshot({ path: `${SHOTS}/deck-to-collection-panel.png` });
+
+    // "Every card" lists the whole deck.
+    await panel.getByRole("radio", { name: /Every card in the deck \(6\)/ }).check();
+    await expect(list).toContainText("4x");
+    await missing.check();
+
+    const add = panel.getByRole("button", { name: new RegExp(`^Add \\d+ cards? to ${collectionName}$`) });
+    await add.click();
+    await expect(page.getByText(new RegExp(`Added ${before.totals.missing} cards? to ${collectionName}`)).first()).toBeVisible();
+    await expect(panel).toBeHidden();
+
+    const after = await query<Ownership>(request, "deck.ownership", { deckId: deck.id });
+    expect(after.totals.missing).toBe(0);
+    await expect(page.getByText(`Own ${after.totals.needed} of ${after.totals.needed}`, { exact: true })).toBeVisible();
+
+    // Opening it again, nothing is missing, so it starts on every card.
+    await page.getByRole("button", { name: "Add to collection" }).click();
+    await expect(panel.getByRole("radio", { name: /Only what I'm missing/ })).toBeDisabled();
+    await expect(panel.getByText("You already own every card in this deck.", { exact: true })).toBeVisible();
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/deck-to-collection-owned.png` });
+
+    await page.waitForLoadState("networkidle");
+    expect(problems).toEqual([]);
+  } finally {
+    await mutate(request, "deck.softDelete", { deckId: deck.id });
+    await mutate(request, "collection.softDelete", { collectionId: collection.id });
+  }
+});
