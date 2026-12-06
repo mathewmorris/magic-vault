@@ -40,7 +40,7 @@ function makeCache<T>(ttlMs: number) {
     set(key: string, value: T) {
       entries.set(key, { at: Date.now(), value });
       while (entries.size > MAX_ENTRIES) {
-        const oldest = entries.keys().next().value;
+        const oldest = entries.keys().next().value as string | undefined;
         if (oldest === undefined) break;
         entries.delete(oldest);
       }
