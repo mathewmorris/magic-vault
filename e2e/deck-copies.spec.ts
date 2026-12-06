@@ -85,8 +85,10 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
     // The Built box on the first deck's page.
     await page.goto(`/deck/${built.id}`);
     const builtBox = page.getByRole("checkbox", { name: "Built" });
-    await builtBox.check();
+    // The box follows the saved deck, so click and wait rather than check().
+    await builtBox.click();
     await expect(builtBox).toBeChecked();
+    await expect(builtBox).toBeEnabled();
     await page.waitForLoadState("networkidle");
 
     // One proxy on the second deck, from the row's menu in List view.
