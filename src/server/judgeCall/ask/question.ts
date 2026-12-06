@@ -160,3 +160,11 @@ export function rankRulings(
     })
     .sort((a, b) => b.score - a.score || b.date.localeCompare(a.date));
 }
+
+/**
+ * The question a tap on a combo piece asks in the Ask tab, so the judge shows
+ * that card and the combos it's in. Bracketed, so the name is always found.
+ */
+export function comboQuestionFor(name: string): string {
+  return `What combos with [[${name}]]?`;
+}

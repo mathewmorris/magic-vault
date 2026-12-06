@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import ManaSymbols, { SymbolText } from "~/components/ManaSymbols";
+import { comboQuestionFor } from "~/server/judgeCall/ask/question";
 import { api, type RouterOutputs } from "~/utils/api";
 import { splitOracleText, splitSymbols } from "~/utils/manaSymbols";
 
@@ -118,7 +119,27 @@ function CardTile({ card, focus }: { card: Answer["cards"][number]; focus: Answe
   );
 }
 
-function Combos({ combos }: { combos: NonNullable<Answer["combos"]> }) {
+function ComboPieces({ cards, onAsk }: { cards: string[]; onAsk: (question: string) => void }) {
+  return (
+    <p className="font-semibold">
+      {cards.map((name, i) => (
+        <span key={`${name}-${i}`}>
+          {i > 0 && " + "}
+          <button
+            type="button"
+            onClick={() => onAsk(comboQuestionFor(name))}
+            className="text-left text-purple-700 underline decoration-dotted underline-offset-2 hover:decoration-solid dark:text-purple-300"
+            aria-label={`Ask about ${name}'s combos`}
+          >
+            {name}
+          </button>
+        </span>
+      ))}
+    </p>
+  );
+}
+
+function Combos({ combos, onAsk }: { combos: NonNullable<Answer["combos"]>; onAsk: (question: string) => void }) {
   const names = combos.cards.join(" + ");
   if (combos.status === "unavailable") {
     return (
@@ -146,7 +167,7 @@ function Combos({ combos }: { combos: NonNullable<Answer["combos"]> }) {
       <ul className="flex flex-col gap-2" aria-label="Combos">
         {combos.combos.map((combo) => (
           <li key={combo.id} className="rounded-lg border border-gray-200 p-2 dark:border-gray-700">
-            <p className="font-semibold">{combo.cards.join(" + ")}</p>
+            <ComboPieces cards={combo.cards} onAsk={onAsk} />
             {combo.produces.length > 0 && (
               <p className="text-xs">Result: {combo.produces.slice(0, 4).join(", ")}</p>
             )}
@@ -157,7 +178,9 @@ function Combos({ combos }: { combos: NonNullable<Answer["combos"]> }) {
             )}
             {(combo.steps ?? combo.prerequisites) && (
               <details className="text-xs">
-                <summary className="cursor-pointer font-semibold">How it goes</summary>
+                <summary className="inline-block cursor-pointer rounded-full bg-white px-3 py-1 font-semibold text-purple-700 shadow-sm dark:bg-gray-900 dark:text-purple-300">
+                  How it goes
+                </summary>
                 {combo.prerequisites && <p className="mt-1 whitespace-pre-wrap">{combo.prerequisites}</p>}
                 {combo.steps && (
                   <p className="mt-1 whitespace-pre-wrap">
@@ -166,7 +189,7 @@ function Combos({ combos }: { combos: NonNullable<Answer["combos"]> }) {
                 )}
               </details>
             )}
-            <a href={combo.url} target="_blank" rel="noreferrer" className={`text-xs ${linkClass}`}>
+            <a href={combo.url} target="_blank" rel="noreferrer" className={`mt-1 block text-xs ${linkClass}`}>
               See it on Commander Spellbook
             </a>
           </li>
@@ -229,10 +252,12 @@ function AnswerView({
   answer,
   question,
   onReport,
+  onAsk,
 }: {
   answer: Answer;
   question: string;
   onReport: (text: string) => void;
+  onAsk: (question: string) => void;
 }) {
   const multi = answer.cards.length > 1;
   return (
@@ -263,7 +288,7 @@ function AnswerView({
       )}
       {answer.combos && (
         <Section title="Combos">
-          <Combos combos={answer.combos} />
+          <Combos combos={answer.combos} onAsk={onAsk} />
         </Section>
       )}
       {answer.synergy && (
@@ -308,11 +333,14 @@ export default function AskJudge({
   }, [log]);
 
   function submit() {
-    const question = draft.trim();
-    if (!question || ask.isLoading) return;
+    if (askQuestion(draft)) setDraft("");
+  }
+
+  function askQuestion(text: string): boolean {
+    const question = text.trim();
+    if (!question || ask.isLoading) return false;
     const id = Date.now();
     setLog((prev) => [...prev, { id, question, answer: null, error: null }]);
-    setDraft("");
     ask.mutate(
       { question },
       {
@@ -333,6 +361,7 @@ export default function AskJudge({
           ),
       },
     );
+    return true;
   }
 
   return (
@@ -348,7 +377,12 @@ export default function AskJudge({
           <div key={exchange.id} className="flex flex-col gap-2">
             <YouBubble>{exchange.question}</YouBubble>
             {exchange.answer ? (
-              <AnswerView answer={exchange.answer} question={exchange.question} onReport={onReport} />
+              <AnswerView
+                answer={exchange.answer}
+                question={exchange.question}
+                onReport={onReport}
+                onAsk={askQuestion}
+              />
             ) : exchange.error ? (
               <JudgeBubble>
                 <p role="alert">{exchange.error}</p>
