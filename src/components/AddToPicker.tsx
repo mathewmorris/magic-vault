@@ -8,6 +8,7 @@ import { chip, iconButton } from "~/components/collection/ui";
 import { mutedText } from "~/components/home/styles";
 import { useToast } from "~/components/toast";
 import { api } from "~/utils/api";
+import { hasSideboard } from "~/utils/deck/deckCardView";
 
 export type AddToTarget = "both" | "collections" | "decks";
 export type AddToBoard = "main" | "side";
@@ -80,6 +81,8 @@ export default function AddToPicker({
     staleTime: 30_000,
   });
   const decks = api.deck.getAll.useQuery(undefined, { enabled: open && showDecks, staleTime: 30_000 });
+  // Commander decks have no sideboard, so they drop out of the list while it's picked.
+  const sideDecks = (decks.data ?? []).filter((deck) => board !== "side" || hasSideboard(deck.format));
 
   const close = useCallback((returnFocus = true) => {
     setOpen(false);
@@ -228,6 +231,8 @@ export default function AddToPicker({
             <p role="alert" className="text-sm text-red-600 dark:text-red-400">
               Couldn&apos;t load your decks.
             </p>
+          ) : (decks.data ?? []).length > 0 && sideDecks.length === 0 ? (
+            <p className={`text-sm ${mutedText}`}>None of your decks play with a sideboard.</p>
           ) : (decks.data ?? []).length === 0 ? (
             <p className={`text-sm ${mutedText}`}>
               No decks yet.{" "}
@@ -237,7 +242,7 @@ export default function AddToPicker({
             </p>
           ) : (
             <ul className="flex flex-col">
-              {(decks.data ?? []).map((deck) => (
+              {sideDecks.map((deck) => (
                 <li key={deck.id}>
                   <button
                     type="button"
