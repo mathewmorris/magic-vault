@@ -83,6 +83,21 @@ describe("scan procedures", () => {
     });
   });
 
+  describe("reportMiss", () => {
+    test("writes the miss to the server logs on one line", async () => {
+      // Arrange
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+
+      // Act
+      const result = await caller().scan.reportMiss({ summary: "unsure; snap;\n text only", device: "iPhone" });
+
+      // Assert
+      expect(result).toEqual({ logged: true });
+      expect(warn).toHaveBeenCalledWith('[scan-miss] {"summary":"unsure; snap; text only","device":"iPhone"}');
+      warn.mockRestore();
+    });
+  });
+
   describe("status", () => {
     test("reports the model and how many faces are indexed for it", async () => {
       prismaMock.cardEmbedding.count.mockResolvedValue(1234);

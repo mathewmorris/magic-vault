@@ -44,12 +44,14 @@ const mockDeckRemove = jest.fn((_input: unknown) => Promise.resolve({ removed: t
 const mockDeckMove = jest.fn((_input: unknown) => Promise.resolve({}));
 const mockDecks: { id: string; name: string; cardCount: number }[] = [];
 
+const mockReportMiss = jest.fn();
 jest.mock("~/utils/api", () => ({
   api: {
     useUtils: () => ({ scan: { match: { fetch: mockFetch } } }),
     scan: {
       status: { useQuery: () => mockState.status },
       runCards: { useQuery: () => ({ data: mockRunCards }) },
+      reportMiss: { useMutation: () => ({ mutate: mockReportMiss }) },
     },
     deck: {
       getAll: { useQuery: () => ({ data: mockDecks }) },

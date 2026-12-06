@@ -272,7 +272,14 @@ export function useCardRecognizer() {
    * (see ../orientation.ts).
    */
   const recognize = useCallback(
-    async (frames: RgbaImage[], options: { allowGuideFallback: boolean }): Promise<RecognitionOutcome> => {
+    async (
+      frames: RgbaImage[],
+      options: {
+        allowGuideFallback: boolean;
+        /** False when the server has no card pictures indexed (see ../orientation.ts). */
+        imageIndex?: boolean;
+      },
+    ): Promise<RecognitionOutcome> => {
       const engine = engineRef.current;
       if (!engine) throw new Error("The card scanner isn't loaded yet");
 
@@ -343,6 +350,7 @@ export function useCardRecognizer() {
           cardPicture: timed(timings, "pictures", (card: ScanCard, face: number) =>
             cardPictureEmbedding(card, face, (image) => engine.embedder.embed(image)),
           ),
+          imageIndex: options.imageIndex ?? true,
         },
       );
       return {
