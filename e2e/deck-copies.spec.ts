@@ -11,11 +11,19 @@ import { watchPage } from "./pageWatch";
 // screenshots there.
 
 const SHOTS = process.env.E2E_SHOTS;
+// E2E_LOOK_SHOTS=1 prints screenshots to the log as E2E_IMAGE lines (the preview walk).
+const PRINT_SHOTS = process.env.E2E_LOOK_SHOTS === "1";
 const USER = process.env.E2E_USER ?? "Nova";
 
 test.skip(process.env.E2E_PREVIEW_LOGIN !== "on", "needs the preview test-user login");
 test.skip(process.env.NEXT_PUBLIC_FEATURE_DECK_COPIES === "off", "deck copies flag is off");
 test.use({ viewport: { width: 1440, height: 900 } });
+
+async function shot(page: Page, name: string) {
+  if (!SHOTS && !PRINT_SHOTS) return;
+  const image = await page.screenshot({ type: "jpeg", quality: 82, ...(SHOTS ? { path: `${SHOTS}/${name}.jpg` } : {}) });
+  if (PRINT_SHOTS) console.log(`E2E_IMAGE ${name} data:image/jpeg;base64,${image.toString("base64")}`);
+}
 
 async function signIn(page: Page, name: string) {
   await page.goto("/preview-login");
@@ -98,7 +106,7 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
     await page.getByRole("button", { name: `Edit ${label}` }).click();
     await page.getByRole("button", { name: `One more proxy ${label}` }).click();
     await expect(page.getByLabel(`${label} proxy count`)).toHaveText("1");
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/deck-copies-proxy-menu.png` });
+    await shot(page, "deck-copies-proxy-menu");
     await page.keyboard.press("Escape");
 
     await expect
@@ -110,6 +118,7 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
     await page.reload();
     await expect(page.getByText("but 1 is a proxy and 2 are in another deck")).toBeVisible();
     await expect(page.getByText("proxy", { exact: true }).first()).toBeVisible();
+    await shot(page, "deck-copies-header");
 
     // The asterisk names the built deck and links to it.
     const mark = page.getByRole("button", { name: `Shivan Dragon is in ${builtName}` }).first();
@@ -117,7 +126,7 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
     const where = page.getByRole("dialog", { name: "Where your Shivan Dragon copies are" });
     await expect(where).toContainText("You own 2. 2 are in another deck.");
     await expect(where.getByRole("link", { name: new RegExp(builtName) })).toHaveAttribute("href", `/deck/${built.id}`);
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/deck-copies-asterisk.png` });
+    await shot(page, "deck-copies-asterisk");
     await page.keyboard.press("Escape");
 
     // The deck's add-cards panel says how many you own and where.
@@ -125,7 +134,7 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
     const addPanel = page.getByRole("complementary", { name: "Add cards" });
     await addPanel.getByLabel("Card name").fill("Shivan Dragon");
     await expect(addPanel.getByText(`Own 2 · in ${builtName} (built)`).first()).toBeVisible();
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/deck-copies-add-panel.png` });
+    await shot(page, "deck-copies-add-panel");
 
     // And so does the collection's.
     await page.goto(`/collection/${collection.id}`);
@@ -133,7 +142,7 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
     const collectionPanel = page.getByRole("complementary", { name: "Add cards" });
     await collectionPanel.getByLabel("Card name").fill("Shivan Dragon");
     await expect(collectionPanel.getByText(new RegExp(`^Own 2 · in .*${builtName} \\(built\\)`)).first()).toBeVisible();
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/deck-copies-collection-panel.png` });
+    await shot(page, "deck-copies-collection-panel");
 
     await page.waitForLoadState("networkidle");
     expect(realProblems()).toEqual([]);
