@@ -96,6 +96,7 @@ import { knobs } from "~/utils/recognition/scoringConfig";
 import { focusAt, refocus } from "~/utils/scan/cameraFocus";
 import { AutoCaptureTracker, scaleQuad, type RearmReason } from "~/utils/recognition/liveTracking";
 import { CARD_HEIGHT, CARD_WIDTH, EMBED_MODEL } from "~/utils/recognition/model";
+import { missSummary, type MissInput } from "~/utils/recognition/missReport";
 import {
   MAX_SCAN_ATTEMPTS,
   bestOf,
@@ -877,6 +878,22 @@ export default function AiScanner({
   const indexReady =
     status.data !== undefined && status.data.enabled && status.data.modelId === EMBED_MODEL.id;
   const textOnly = indexReady && status.data.indexed === 0;
+  // Read in the scan callbacks: with nothing indexed, the recognizer skips
+  // embeddings that could only come back empty (see orientation.ts).
+  const imageIndexRef = useRef(true);
+  imageIndexRef.current = !textOnly;
+
+  // Why a scan didn't land, to the server logs (see missReport.ts).
+  const { mutate: sendMiss } = api.scan.reportMiss.useMutation();
+  const reportMiss = useCallback(
+    (input: Omit<MissInput, "textOnly">) => {
+      sendMiss(
+        { summary: missSummary({ ...input, textOnly: !imageIndexRef.current }), device: navigator.userAgent },
+        { onError: () => undefined },
+      );
+    },
+    [sendMiss],
+  );
 
   useEffect(() => {
     if (status.isError) {
@@ -975,6 +992,15 @@ export default function AiScanner({
       }
 
       const shown = bestRef.current;
+      reportMiss({
+        outcome: shown.found && (shown.result?.candidates.length ?? 0) > 0 ? "unsure" : "missed",
+        mode,
+        attempts: attemptsRef.current,
+        foundCard: shown.found,
+        timings: shown.timings,
+        ocr: shown.ocr,
+        result: shown.result,
+      });
       attemptsRef.current = 0;
       bestRef.current = null;
       setAttempt(0);
@@ -1037,7 +1063,7 @@ export default function AiScanner({
       setSelectedCardId(shown.result?.candidates[0]?.card.id ?? null);
       scanRef.current.clearAdded();
     },
-    [updateLock, lockOnto],
+    [updateLock, lockOnto, reportMiss],
   );
 
   /** Point the lens at the card again (not when focus is held: it's calibrated for this spot). */
@@ -1064,7 +1090,7 @@ export default function AiScanner({
       for (let tries = 0; tries < SNAP_TRIES; tries++) {
         dispatchSnap({ type: "start", id: item.id, ...(tries === 0 ? { at: Date.now() } : {}) });
         try {
-          const next = await recognize(frames, { allowGuideFallback: true });
+          const next = await recognize(frames, { allowGuideFallback: true, imageIndex: imageIndexRef.current });
           outcome = outcome ? bestOf(outcome, next) : next;
           // The same frames give the same answer, unless the text reader
           // hiccuped on a card it found: only then is a second go worth it.
@@ -1088,6 +1114,16 @@ export default function AiScanner({
       /** Before the item's last word: what it did, step by step, and the card right side up. */
       const inspected = (result: "added" | "unsure" | "missed") => {
         const capture = found.capture;
+        if (result !== "added") {
+          reportMiss({
+            outcome: result,
+            mode: "snap",
+            foundCard: capture !== null,
+            timings: found.timings,
+            ocr: found.ocr,
+            result: found.result,
+          });
+        }
         // The card as it was read, turned the way it reads, unless that's
         // sideways (a split card or a battle read as landscape keeps the
         // portrait picture).
@@ -1192,7 +1228,7 @@ export default function AiScanner({
         setRun((run) => (run ? { ...run, checkLater: [...run.checkLater, pileItem] } : run));
       }
     },
-    [recognize, dispatchSnap],
+    [recognize, dispatchSnap, reportMiss],
   );
 
   /** Work through the queue, one snap at a time. Safe to call any time: only one runs. */
@@ -1329,7 +1365,7 @@ export default function AiScanner({
           snap(frames, picture.thumb, seriesReasonRef.current, !quad || blurry);
           return;
         }
-        const outcome = await recognize(frames, { allowGuideFallback: mode === "manual" });
+        const outcome = await recognize(frames, { allowGuideFallback: mode === "manual", imageIndex: imageIndexRef.current });
         const kept = keepScan(outcome, ++scanIdRef.current, debug, sharpness);
         setLastScan(kept);
         rememberForLog(forLogRef.current, kept, debug);
