@@ -58,6 +58,7 @@ describe.each([
   ["deckFoil", "NEXT_PUBLIC_FEATURE_DECK_FOIL"],
   ["deckStacks", "NEXT_PUBLIC_FEATURE_DECK_STACKS"],
   ["judgeAsk", "NEXT_PUBLIC_FEATURE_JUDGE_ASK"],
+  ["deckToCollection", "NEXT_PUBLIC_FEATURE_DECK_TO_COLLECTION"],
 ] as const)("%s", (flag, envName) => {
   const original = {
     own: process.env[envName],

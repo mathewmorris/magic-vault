@@ -73,6 +73,13 @@ const FLAG_ENV = {
    * there.
    */
   judgeAsk: "NEXT_PUBLIC_FEATURE_JUDGE_ASK",
+  /**
+   * "Add to collection" on the deck page (issue 157, from Reid): puts the
+   * deck's cards, or only the ones you're missing, into a collection.
+   * Follows aiScanDebug while unset, so it's on in previews and off in
+   * production until it's turned on there.
+   */
+  deckToCollection: "NEXT_PUBLIC_FEATURE_DECK_TO_COLLECTION",
 } as const;
 
 export type FeatureFlag = keyof typeof FLAG_ENV;
@@ -97,6 +104,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     deckFoil: process.env.NEXT_PUBLIC_FEATURE_DECK_FOIL,
     deckStacks: process.env.NEXT_PUBLIC_FEATURE_DECK_STACKS,
     judgeAsk: process.env.NEXT_PUBLIC_FEATURE_JUDGE_ASK,
+    deckToCollection: process.env.NEXT_PUBLIC_FEATURE_DECK_TO_COLLECTION,
   };
 }
 
@@ -109,6 +117,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   deckFoil: "aiScanDebug",
   deckStacks: "aiScanDebug",
   judgeAsk: "aiScanDebug",
+  deckToCollection: "aiScanDebug",
 };
 
 /** Flags that are on while their own variable is unset (or blank). */
