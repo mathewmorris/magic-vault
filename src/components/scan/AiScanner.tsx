@@ -218,7 +218,8 @@ function signatureOf(frame: RgbaImage, quad: Quad): Float32Array | null {
 type Props = {
   scan: ScanCollection;
   /** Called with a short notice when AI scanning can't run here. */
-  onUnavailable: (notice: string) => void;
+  /** `reason` is what went wrong, when there's more to say than the notice. */
+  onUnavailable: (notice: string, reason?: string) => void;
   timing?: Partial<ScannerTiming>;
   /** Show the debug view. Defaults to the aiScanDebug flag, unless the page asks for the regular view. */
   debug?: boolean;
@@ -863,10 +864,10 @@ export default function AiScanner({
   // to match against.
   const unavailableRef = useRef(false);
   const giveUp = useCallback(
-    (notice: string) => {
+    (notice: string, reason?: string) => {
       if (unavailableRef.current) return;
       unavailableRef.current = true;
-      onUnavailable(notice);
+      onUnavailable(notice, reason);
     },
     [onUnavailable],
   );
@@ -879,11 +880,11 @@ export default function AiScanner({
 
   useEffect(() => {
     if (status.isError) {
-      giveUp("Couldn't reach the card scanner, so this reads card names instead.");
+      giveUp("Couldn't reach the card scanner, so this reads card names instead.", status.error?.message);
     } else if (status.data && !indexReady) {
       giveUp("The card scanner isn't set up yet, so this reads card names instead.");
     }
-  }, [status.isError, status.data, indexReady, giveUp]);
+  }, [status.isError, status.error, status.data, indexReady, giveUp]);
 
   // Load the models only once we know there's something to match against.
   useEffect(() => {
@@ -892,9 +893,9 @@ export default function AiScanner({
 
   useEffect(() => {
     if (loadState.status === "failed") {
-      giveUp("The card scanner didn't load on this device, so this reads card names instead.");
+      giveUp("The card scanner didn't load on this device, so this reads card names instead.", loadState.error);
     }
-  }, [loadState.status, giveUp]);
+  }, [loadState, giveUp]);
 
   const modelsReady = loadState.status === "ready";
 
