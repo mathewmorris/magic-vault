@@ -1407,10 +1407,12 @@ export default function AiScanner({
       try {
         const canvas = grab(LIVE_MAX_SIDE);
         if (!canvas) return;
+        // The grab canvas is reused, so take its size before awaiting.
+        const grabbed = { width: canvas.width, height: canvas.height };
         const frame = canvasToRgba(canvas, LIVE_MAX_SIDE);
         const detection = await detect(frame);
         if (stopped) return;
-        const video = frameSizeRef.current ?? { width: canvas.width, height: canvas.height };
+        const video = frameSizeRef.current ?? grabbed;
         const toVideo = video.width / frame.width;
         // Only an outline it's sure of counts as a card (the lock bar).
         const sure = detection && detection.source !== "guide" && detection.score >= knobs.DETECT_MIN_SCORE;

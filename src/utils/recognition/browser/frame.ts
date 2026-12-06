@@ -32,6 +32,32 @@ export function fitSize(width: number, height: number, maxSide: number): { width
 }
 
 /**
+ * Free a canvas's pixels now instead of whenever the garbage collector gets
+ * to it. iOS Safari caps the memory all canvases on a page may hold and
+ * collects them lazily, so a scanner that makes a canvas per frame runs the
+ * tab out of memory and Safari kills and reloads it. Shrinking a canvas to
+ * 0x0 drops its backing store at once.
+ */
+export function releaseCanvas(canvas: { width: number; height: number } | null | undefined): void {
+  if (!canvas) return;
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
+/** One canvas for every downscale, reused instead of made per frame (see releaseCanvas). */
+let scratch: AnyCanvas | null = null;
+
+function scratchCanvas(width: number, height: number): AnyCanvas {
+  if (!scratch) {
+    scratch = makeCanvas(width, height);
+  } else if (scratch.width !== width || scratch.height !== height) {
+    scratch.width = width;
+    scratch.height = height;
+  }
+  return scratch;
+}
+
+/**
  * Read a canvas's pixels, downscaled so the long side is at most maxSide
  * (default 1280). Detection and warping don't need more than that, and
  * smaller frames keep the per-frame JS work fast.
@@ -41,7 +67,7 @@ export function canvasToRgba(canvas: AnyCanvas, maxSide = 1280): RgbaImage {
   const { width, height } = fitSize(canvas.width, canvas.height, maxSide);
   let source: AnyCanvas = canvas;
   if (width !== canvas.width || height !== canvas.height) {
-    source = makeCanvas(width, height);
+    source = scratchCanvas(width, height);
     const ctx = context2d(source);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
@@ -64,5 +90,10 @@ export function rgbaToCanvas(image: RgbaImage): HTMLCanvasElement {
 }
 
 export function rgbaToDataUrl(image: RgbaImage, type = "image/jpeg", quality = 0.9): string {
-  return rgbaToCanvas(image).toDataURL(type, quality);
+  const canvas = rgbaToCanvas(image);
+  try {
+    return canvas.toDataURL(type, quality);
+  } finally {
+    releaseCanvas(canvas);
+  }
 }

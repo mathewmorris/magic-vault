@@ -428,6 +428,9 @@ export default function AskJudge({
           }}
           maxLength={500}
           rows={2}
+          spellCheck={false}
+          autoCorrect="off"
+          autoCapitalize="off"
           placeholder="Does Thassa's Oracle combo with Demonic Consultation?"
           className="w-full resize-none rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-purple-400 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
         />

@@ -7,6 +7,7 @@
  */
 
 import { fillHoles, normalizeSymbol, type SymbolMask } from "../setSymbol";
+import { releaseCanvas } from "./frame";
 
 /** Draw the symbol this big before scaling it down, so thin parts survive. */
 const DRAW_SIZE = 128;
@@ -38,6 +39,7 @@ export async function rasterizeSymbol(svg: string): Promise<SymbolMask | null> {
     if (!ctx) return null;
     ctx.drawImage(img, 0, 0, width, height);
     const { data } = ctx.getImageData(0, 0, width, height);
+    releaseCanvas(canvas);
     const mask = new Uint8Array(width * height);
     for (let k = 0; k < mask.length; k++) mask[k] = data[k * 4 + 3]! > 127 ? 1 : 0;
     return normalizeSymbol(fillHoles(mask, width, height), width, height);
