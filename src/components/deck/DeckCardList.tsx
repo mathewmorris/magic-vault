@@ -228,7 +228,7 @@ function ElsewhereMark({ row, entry, count }: { row: Row; entry: OwnershipEntry;
     <span ref={ref} className="relative inline-flex">
       <button
         type="button"
-        className="rounded-full px-1 text-sm font-bold leading-none text-amber-600 hover:text-pink-600 dark:text-amber-400 dark:hover:text-pink-300"
+        className="rounded-full px-1 text-lg font-bold leading-none text-amber-600 hover:text-pink-600 dark:text-amber-400 dark:hover:text-pink-300"
         aria-label={`${name} is in ${where}`}
         aria-expanded={open}
         title={taken > 0 ? `${taken} of your copies ${taken === 1 ? "is" : "are"} in another deck` : `Also in ${where}`}
