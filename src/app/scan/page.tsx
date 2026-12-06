@@ -154,9 +154,27 @@ function Scanner() {
     isFeatureEnabled("aiScan") ? "ai" : "title",
   );
   const [notice, setNotice] = useState<string | null>(null);
-  const fallBack = useCallback((message: string) => {
-    setNotice(message);
-    setMode("title");
+  /** What went wrong, shown under the notice so it can be passed on. */
+  const [reason, setReason] = useState<string | null>(null);
+  /** Remounts the AI scanner for another try. */
+  const [aiTry, setAiTry] = useState(0);
+  const reportProblem = api.scan.reportProblem.useMutation();
+  const { mutate: report } = reportProblem;
+  const fallBack = useCallback(
+    (message: string, why?: string) => {
+      setNotice(message);
+      setReason(why ?? null);
+      setMode("title");
+      // The reason otherwise only shows in this browser's console.
+      report({ notice: message, reason: why, device: navigator.userAgent }, { onError: () => undefined });
+    },
+    [report],
+  );
+  const tryAiAgain = useCallback(() => {
+    setNotice(null);
+    setReason(null);
+    setAiTry((count) => count + 1);
+    setMode("ai");
   }, []);
 
   return (
@@ -173,13 +191,23 @@ function Scanner() {
       <ScanCollectionControls scan={scan} />
 
       {notice && (
-        <p role="status" className="text-sm text-yellow-300">
-          {notice}
-        </p>
+        <div role="status" className="flex flex-col items-start gap-2 text-sm">
+          <p className="text-yellow-300">{notice}</p>
+          {reason && (
+            <p className="break-words text-xs text-gray-400" data-testid="scan-unavailable-reason">
+              What went wrong: {reason}
+            </p>
+          )}
+          {mode === "title" && isFeatureEnabled("aiScan") && (
+            <button type="button" className="text-xs font-semibold underline" onClick={tryAiAgain}>
+              Try the card scanner again
+            </button>
+          )}
+        </div>
       )}
 
       {mode === "ai" ? (
-        <AiScanner scan={scan} onUnavailable={fallBack} />
+        <AiScanner key={aiTry} scan={scan} onUnavailable={fallBack} />
       ) : (
         <TitleOcrScanner scan={scan} />
       )}

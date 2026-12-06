@@ -12,9 +12,17 @@ jest.mock("~/utils/api", () => ({
 /** How many detector calls are running right now, and the most at once. */
 const mockRuns = { now: 0, most: 0, calls: 0, failNext: false };
 
+/** How many times the detector gets made, and how many of those fail. */
+const mockLoads = { detector: 0, detectorFailures: 0 };
+
 jest.mock("./detector", () => ({
-  createCardDetector: () =>
-    Promise.resolve({
+  createCardDetector: () => {
+    mockLoads.detector += 1;
+    if (mockLoads.detectorFailures > 0) {
+      mockLoads.detectorFailures -= 1;
+      return Promise.reject(new Error("WebAssembly ran out of memory"));
+    }
+    return Promise.resolve({
       kinds: ["opencv"],
       detect: async () => {
         mockRuns.calls += 1;
@@ -29,7 +37,8 @@ jest.mock("./detector", () => ({
         return null;
       },
       dispose: () => undefined,
-    }),
+    });
+  },
   guideDetection: () => null,
 }));
 
@@ -57,6 +66,8 @@ beforeEach(() => {
   mockRuns.most = 0;
   mockRuns.calls = 0;
   mockRuns.failNext = false;
+  mockLoads.detector = 0;
+  mockLoads.detectorFailures = 0;
 });
 
 describe("useCardRecognizer", () => {
@@ -104,5 +115,42 @@ describe("useCardRecognizer", () => {
     expect(failed).toBeInstanceOf(Error);
     expect(next).toBeNull();
     expect(mockRuns.calls).toBe(2);
+  });
+
+  test("a failed load tries again one part at a time before giving up", async () => {
+    // Arrange: the first try fails, as it can when a phone runs short of memory.
+    jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    mockLoads.detectorFailures = 1;
+    const { result } = renderHook(() => useCardRecognizer());
+
+    // Act
+    let loaded = false;
+    await act(async () => {
+      loaded = await result.current.load();
+    });
+
+    // Assert
+    expect(loaded).toBe(true);
+    expect(mockLoads.detector).toBe(2);
+    expect(result.current.state.status).toBe("ready");
+  });
+
+  test("when both tries fail, the error says which part and why", async () => {
+    // Arrange
+    jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
+    mockLoads.detectorFailures = 2;
+    const { result } = renderHook(() => useCardRecognizer());
+
+    // Act
+    await act(async () => {
+      await result.current.load();
+    });
+
+    // Assert
+    expect(result.current.state).toEqual({
+      status: "failed",
+      error: "card finder: WebAssembly ran out of memory",
+    });
   });
 });

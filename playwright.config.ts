@@ -17,5 +17,12 @@ export default defineConfig({
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
     },
+    {
+      // Safari's engine, as an iPhone. Only the scanner's load check runs
+      // here (CI installs WebKit for that job alone).
+      name: "webkit",
+      use: { ...devices["iPhone 15"] },
+      testMatch: /scan-safari\.spec\.ts$/,
+    },
   ],
 });

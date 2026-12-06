@@ -4,7 +4,7 @@ import { type PrismaClient } from "@prisma/client";
 
 import { createInnerTRPCContext } from "../trpc";
 import { appRouter } from "../root";
-import { scanCardSelect } from "./scan";
+import { PROBLEM_LIMITS, scanCardSelect } from "./scan";
 import { buildCard } from "../../testing/cardFixture";
 import { EMBED_MODEL } from "../../../utils/recognition/model";
 
@@ -54,6 +54,33 @@ describe("scan procedures", () => {
   afterAll(() => {
     if (original === undefined) delete process.env[FLAG];
     else process.env[FLAG] = original;
+  });
+
+  describe("reportProblem", () => {
+    test("writes one tidy line to the server logs and stores nothing", async () => {
+      // Arrange
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+
+      // Act
+      const result = await caller().scan.reportProblem({
+        notice: "The card scanner didn't load on this device",
+        reason: "card finder:\n  WebAssembly ran out of memory " + "x".repeat(2000),
+        device: "Mozilla/5.0 (iPhone)",
+      });
+
+      // Assert
+      expect(result).toEqual({ logged: true });
+      expect(warn).toHaveBeenCalledTimes(1);
+      const [text] = warn.mock.calls[0] as [string];
+      expect(text.startsWith("[scan-problem] ")).toBe(true);
+      expect(text).not.toContain("\n");
+      const line = JSON.parse(text.slice("[scan-problem] ".length)) as { reason: string; device: string };
+      expect(line.reason.startsWith("card finder: WebAssembly ran out of memory")).toBe(true);
+      expect(line.reason).toHaveLength(PROBLEM_LIMITS.reason);
+      expect(line.device).toBe("Mozilla/5.0 (iPhone)");
+      expect(prismaMock.$queryRawUnsafe).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
   });
 
   describe("status", () => {

@@ -77,7 +77,38 @@ function assertScanEnabled() {
 /** How many card ids one runCards call takes. */
 export const MAX_RUN_CARDS = 250;
 
+/** Lengths a scanner problem report is cut to (see reportProblem). */
+export const PROBLEM_LIMITS = { notice: 200, reason: 600, device: 300 } as const;
+
+/** One line for the server logs: no newlines, cut to `max`. */
+function logText(text: string | undefined, max: number): string | undefined {
+  return text?.replace(/\s+/g, " ").trim().slice(0, max);
+}
+
 export const scanRouter = createTRPCRouter({
+  /**
+   * The scanner couldn't run on someone's device: write why to the server
+   * logs (Vercel's runtime logs), since the reason otherwise only shows in
+   * that browser's console. Nothing is stored and nothing says who it was.
+   */
+  reportProblem: publicProcedure
+    .input(
+      z.object({
+        notice: z.string().max(1000),
+        reason: z.string().max(4000).optional(),
+        device: z.string().max(1000).optional(),
+      }),
+    )
+    .mutation(({ input }) => {
+      const line = {
+        notice: logText(input.notice, PROBLEM_LIMITS.notice),
+        reason: logText(input.reason, PROBLEM_LIMITS.reason),
+        device: logText(input.device, PROBLEM_LIMITS.device),
+      };
+      console.warn(`[scan-problem] ${JSON.stringify(line)}`);
+      return { logged: true };
+    }),
+
   /** Whether AI scan is on, which model the server expects, and how many card faces it has indexed. */
   status: publicProcedure.query(async ({ ctx }): Promise<ScanStatus> => {
     const enabled = isFeatureEnabled("aiScan");
