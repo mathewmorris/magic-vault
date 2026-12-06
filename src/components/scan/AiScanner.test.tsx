@@ -234,7 +234,7 @@ const mockRemove = jest.fn();
 const mockSetRunDeck = jest.fn();
 
 type HarnessProps = {
-  onUnavailable?: (notice: string) => void;
+  onUnavailable?: (notice: string, reason?: string) => void;
   debug?: boolean;
   auth?: "signed-in" | "signed-out" | "loading";
   collectionName?: string | null;
@@ -494,7 +494,10 @@ describe("AiScanner", () => {
     render(<Harness onUnavailable={onUnavailable} />);
 
     await waitFor(() => expect(onUnavailable).toHaveBeenCalledTimes(1));
-    expect(onUnavailable).toHaveBeenCalledWith(expect.stringMatching(/didn't load/));
+    expect(onUnavailable).toHaveBeenCalledWith(
+      expect.stringMatching(/didn't load/),
+      expect.stringMatching(/card finder: WebAssembly is not supported/),
+    );
   });
 
   test("a confident scan locks on, signals and adds the card by itself", async () => {

@@ -27,6 +27,9 @@ jest.mock("~/utils/api", () => ({
       create: { useMutation: () => mutation },
       addCard: { useMutation: () => mutation },
     },
+    scan: {
+      reportProblem: { useMutation: () => mutation },
+    },
   },
 }));
 
@@ -40,9 +43,9 @@ jest.mock("~/components/CameraFeed", () => ({
 // Stand-in for the AI scanner that can report itself unavailable.
 jest.mock("~/components/scan/AiScanner", () => ({
   __esModule: true,
-  default: function FakeAiScanner({ onUnavailable }: { onUnavailable: (notice: string) => void }) {
+  default: function FakeAiScanner({ onUnavailable }: { onUnavailable: (notice: string, reason?: string) => void }) {
     return (
-      <button type="button" onClick={() => onUnavailable("No image index yet.")}>
+      <button type="button" onClick={() => onUnavailable("No image index yet.", "card finder: out of memory")}>
         Fake AI scanner
       </button>
     );
@@ -87,8 +90,18 @@ describe("/scan", () => {
     expect(screen.getByText(/Once it.s sure, it buzzes/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Fake AI scanner" }));
 
-    expect(screen.getByRole("status").textContent).toBe("No image index yet.");
+    expect(screen.getByText("No image index yet.")).toBeTruthy();
+    expect(screen.getByTestId("scan-unavailable-reason").textContent).toBe("What went wrong: card finder: out of memory");
+    expect(mutation.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({ notice: "No image index yet.", reason: "card finder: out of memory" }),
+      expect.anything(),
+    );
     expect(screen.getByText(/with its name in the pink box/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Capture" })).toBeTruthy();
+
+    // Another go at the AI scanner clears the notice.
+    fireEvent.click(screen.getByRole("button", { name: "Try the card scanner again" }));
+    expect(screen.getByRole("button", { name: "Fake AI scanner" })).toBeTruthy();
+    expect(screen.queryByTestId("scan-unavailable-reason")).toBeNull();
   });
 });
