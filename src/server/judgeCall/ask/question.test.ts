@@ -1,4 +1,5 @@
 import {
+  comboQuestionFor,
   bracketedNames,
   formatsIn,
   intentsOf,
@@ -125,5 +126,24 @@ describe("rankRulings", () => {
     ];
     const ranked = rankRulings(rulings, { keywords: ["copy"], otherNames: () => ["Card B"] });
     expect(ranked.map((r) => r.date)).toEqual(["2019-01-01", "2021-01-01", "2022-01-01", "2020-01-01"]);
+  });
+});
+
+describe("comboQuestionFor", () => {
+  it("asks for combos with the tapped card, bracketed so the name is found", () => {
+    // Arrange
+    const name = "Demonic Consultation";
+
+    // Act
+    const question = comboQuestionFor(name);
+
+    // Assert
+    expect(bracketedNames(question)).toEqual(["Demonic Consultation"]);
+    expect(intentsOf(question)).toEqual(["combos"]);
+    expect(soundsLikeABug(question)).toBe(false);
+  });
+
+  it("keeps a split card's full name", () => {
+    expect(bracketedNames(comboQuestionFor("Fire // Ice"))).toEqual(["Fire // Ice"]);
   });
 });
