@@ -36,6 +36,8 @@ const config = {
       config.resolve.alias = {
         ...config.resolve.alias,
         "onnxruntime-web$": path.join(path.dirname(require.resolve("onnxruntime-web")), "ort.min.mjs"),
+        // The WASM-only build iPhones load (no WebGPU, half the .wasm).
+        "onnxruntime-web/wasm$": path.join(path.dirname(require.resolve("onnxruntime-web")), "ort.wasm.min.mjs"),
       };
     }
     return config;

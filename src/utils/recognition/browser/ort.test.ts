@@ -2,7 +2,16 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { readFileSync } from "fs";
 import path from "path";
 
-import { MODEL_CACHE_NAME, ORT_VERSION, ORT_WASM_PATHS, fetchModelBytes, resetWebGpuFailure, webGpuCanRunModels, withWasmFallback } from "./ort";
+import {
+  MODEL_CACHE_NAME,
+  ORT_VERSION,
+  ORT_WASM_PATHS,
+  fetchModelBytes,
+  isAppleMobile,
+  resetWebGpuFailure,
+  webGpuCanRunModels,
+  withWasmFallback,
+} from "./ort";
 import { fitSize } from "./frame";
 
 describe("ORT_VERSION", () => {
@@ -188,5 +197,24 @@ describe("webGpuCanRunModels", () => {
     await expect(webGpuCanRunModels({ requestAdapter: () => Promise.reject(new Error("blocked")) })).resolves.toBe(
       false,
     );
+  });
+});
+
+describe("isAppleMobile", () => {
+  const SAFARI = "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1";
+  it("spots iPhones and iPads, which get the lighter scanner", () => {
+    const iphone = `Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) ${SAFARI} Mobile/15E148 Safari/604.1`;
+    expect(isAppleMobile({ userAgent: iphone, maxTouchPoints: 5 })).toBe(true);
+    // iPadOS asks for desktop sites and says it's a Mac, but has a touch screen.
+    const mac = `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${SAFARI} Safari/605.1.15`;
+    expect(isAppleMobile({ userAgent: mac, maxTouchPoints: 5 })).toBe(true);
+  });
+
+  it("leaves Macs, Android and desktops alone", () => {
+    const mac = `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${SAFARI} Safari/605.1.15`;
+    expect(isAppleMobile({ userAgent: mac, maxTouchPoints: 0 })).toBe(false);
+    const android = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile";
+    expect(isAppleMobile({ userAgent: android, maxTouchPoints: 5 })).toBe(false);
+    expect(isAppleMobile(undefined)).toBe(false);
   });
 });

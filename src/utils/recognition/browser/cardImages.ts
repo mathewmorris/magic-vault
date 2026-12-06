@@ -11,6 +11,7 @@
 import type { ScanCard } from "~/server/api/routers/scan";
 import { CARD_HEIGHT, CARD_WIDTH } from "../model";
 import type { RgbaImage } from "../preprocess";
+import { releaseCanvas } from "./frame";
 
 const cache = new Map<string, Promise<number[] | null>>();
 
@@ -19,8 +20,8 @@ export async function loadCardPicture(url: string): Promise<RgbaImage | null> {
   const response = await fetch(url);
   if (!response.ok) return null;
   const bitmap = await createImageBitmap(await response.blob());
+  const canvas = document.createElement("canvas");
   try {
-    const canvas = document.createElement("canvas");
     canvas.width = CARD_WIDTH;
     canvas.height = CARD_HEIGHT;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -31,6 +32,7 @@ export async function loadCardPicture(url: string): Promise<RgbaImage | null> {
     return { data, width: CARD_WIDTH, height: CARD_HEIGHT };
   } finally {
     bitmap.close();
+    releaseCanvas(canvas);
   }
 }
 
