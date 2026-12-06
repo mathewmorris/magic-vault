@@ -24,6 +24,7 @@ import {
   SORT_LABELS,
   type SearchSort,
 } from "~/utils/search/searchOptions";
+import { searchInputProps } from "~/components/searchInputProps";
 
 type SearchCard = RouterOutputs["card"]["searchAdvanced"]["items"][number];
 type Ownership = RouterOutputs["card"]["owned"][string];
@@ -205,6 +206,7 @@ function SearchContent() {
         <input
           type="search"
           aria-label="Search cards"
+          {...searchInputProps}
           className={`${textInput} min-w-[16rem] flex-1 py-3 text-base`}
           placeholder='e.g. goblin c:r mv<=2 or o:"draw a card" f:commander'
           maxLength={MAX_QUERY_LENGTH}

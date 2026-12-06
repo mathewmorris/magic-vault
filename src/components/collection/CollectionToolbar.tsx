@@ -16,6 +16,7 @@ import {
   type Sort,
 } from "~/utils/collectionView";
 import { chip, COLOR_SWATCH, selectInput, textInput } from "./ui";
+import { searchInputProps } from "~/components/searchInputProps";
 
 export type View = "art" | "cards";
 
@@ -53,6 +54,7 @@ export default function CollectionToolbar({
         <input
           type="search"
           aria-label="Search this collection"
+          {...searchInputProps}
           placeholder="Search by name, type or set"
           className={`${textInput} min-w-[12rem] flex-1`}
           value={filters.query}

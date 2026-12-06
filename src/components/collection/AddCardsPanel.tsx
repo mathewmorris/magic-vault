@@ -8,6 +8,7 @@ import { mutedText } from "~/components/home/styles";
 import { api } from "~/utils/api";
 import { smallImageUrl } from "~/utils/cardImage";
 import { iconButton, RARITY_TEXT, textInput } from "./ui";
+import { searchInputProps } from "~/components/searchInputProps";
 
 type AddCardsPanelProps = {
   collectionId: string;
@@ -56,6 +57,7 @@ export default function AddCardsPanel({ collectionId, owned, onAdd, onClose }: A
         type="search"
         autoFocus
         aria-label="Card name"
+        {...searchInputProps}
         placeholder="Type a card name"
         className={textInput}
         value={input}

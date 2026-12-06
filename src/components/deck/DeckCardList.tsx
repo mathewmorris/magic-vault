@@ -30,6 +30,7 @@ import { isFeatureEnabled } from "~/utils/featureFlags";
 import { cardFinishes, defaultFinish, formatUsd, isFinish, type Finish } from "~/utils/price";
 import { useStoredState } from "~/utils/useStoredState";
 import CardPeek, { Faces, type PeekedCard } from "./CardPeek";
+import { searchInputProps } from "~/components/searchInputProps";
 
 export type DeckCardEntry = RouterOutputs["deck"]["getById"]["cards"][number];
 
@@ -1140,6 +1141,7 @@ export default function DeckCardList({ cards, format, ownership, editable = true
           <input
             type="search"
             aria-label="Search this deck"
+            {...searchInputProps}
             placeholder="Search by name, type or text"
             className={`${textInput} min-w-[12rem] flex-1`}
             value={query}

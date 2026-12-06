@@ -10,6 +10,7 @@ import {
   type SearchFilters as Filters,
 } from "~/utils/search/filterTerms";
 import { COLOR_ORDER, FORMATS, RARITY_ORDER, type Color } from "~/utils/search/parseQuery";
+import { searchInputProps } from "~/components/searchInputProps";
 
 const COLOR_LABELS: Record<Color, string> = {
   W: "White",
@@ -130,6 +131,7 @@ export default function SearchFilters({ onApply }: SearchFiltersProps) {
           type="text"
           className={textInput}
           placeholder="creature, goblin, legendary..."
+          {...searchInputProps}
           value={filters.type}
           onChange={(e) => update({ type: e.target.value })}
         />
@@ -141,6 +143,7 @@ export default function SearchFilters({ onApply }: SearchFiltersProps) {
           type="text"
           className={textInput}
           placeholder="e.g. lea, dmu"
+          {...searchInputProps}
           value={filters.set}
           onChange={(e) => update({ set: e.target.value })}
         />

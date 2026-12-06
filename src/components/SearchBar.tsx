@@ -7,6 +7,7 @@ import { api } from "~/utils/api";
 import { smallImageUrl } from "~/utils/cardImage";
 import Button from "./Button";
 import Spinner from "./Spinner";
+import { searchInputProps } from "~/components/searchInputProps";
 
 interface SearchBarProps {
   onSelectedChange?: (cardIds: string[]) => void;
@@ -57,6 +58,7 @@ export default function SearchBar({ onSelectedChange, onAddCard }: SearchBarProp
       <input
         type="text"
         className="text-black"
+        {...searchInputProps}
         value={input}
         onChange={(e) => setInput(e.target.value)}
         onKeyDown={(e) => {

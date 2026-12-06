@@ -28,6 +28,15 @@ describe("Landing", () => {
     expect(box.closest("form")?.getAttribute("action")).toBe("/search");
   });
 
+  test("keeps phone spell check and autocorrect off the search box", () => {
+    render(<Landing featuredCards={[]} cardCount={null} />);
+
+    const box = screen.getByRole("searchbox", { name: "Search cards" });
+    expect(box.getAttribute("spellcheck")).toBe("false");
+    expect(box.getAttribute("autocorrect")).toBe("off");
+    expect(box.getAttribute("autocapitalize")).toBe("off");
+  });
+
   test("sends signed-in features through sign-in, and search straight to search", () => {
     render(<Landing featuredCards={[]} cardCount={null} />);
 
