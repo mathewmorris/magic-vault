@@ -6,10 +6,12 @@ import { brokenImagesInView, watchPage } from "./pageWatch";
 // (Lightning Bolt, Opt, Shock). Each test makes its own deck through the API
 // and destroys it at the end, even when a step fails.
 //
-// E2E_SHOTS=<dir> saves screenshots there.
+// E2E_SHOTS=<dir> saves screenshots there, and E2E_LOOK_SHOTS=1 prints them
+// to the log as E2E_IMAGE lines.
 
 const TEST_USERS = ["Nova", "Casey", "Dana", "Vic"];
 const SHOTS = process.env.E2E_SHOTS;
+const PRINT_SHOTS = process.env.E2E_LOOK_SHOTS === "1";
 
 test.skip(process.env.E2E_PREVIEW_LOGIN !== "on", "needs the preview test-user login");
 
@@ -22,8 +24,10 @@ async function signIn(page: Page, name: string) {
 }
 
 async function shot(page: Page, name: string) {
-  if (!SHOTS) return;
-  await page.screenshot({ path: `${SHOTS}/${name}.png` });
+  if (!SHOTS && !PRINT_SHOTS) return;
+  const image = await page.screenshot(SHOTS ? { path: `${SHOTS}/${name}.png` } : {});
+  // Look check reads these out of the log for the PR.
+  if (PRINT_SHOTS) console.log(`E2E_IMAGE ${name} data:image/png;base64,${image.toString("base64")}`);
 }
 
 async function expectAllLoaded(page: Page, problems: string[]) {
@@ -48,6 +52,16 @@ async function deckExists(request: APIRequestContext, id: string) {
   const input = encodeURIComponent(JSON.stringify({ json: { id } }));
   const response = await request.get(`/api/trpc/deck.getById?input=${input}`);
   return response.ok();
+}
+
+async function cardId(request: APIRequestContext, name: string): Promise<string> {
+  const input = encodeURIComponent(JSON.stringify({ json: { name, limit: 20 } }));
+  const response = await request.get(`/api/trpc/card.search?input=${input}`);
+  expect(response.ok(), `card.search for ${name} answered ${response.status()}`).toBe(true);
+  const { items } = ((await response.json()) as TrpcResult<{ items: { id: string; name: string }[] }>).result.data.json;
+  const card = items.find((item) => item.name === name);
+  expect(card, `${name} is in the database`).toBeTruthy();
+  return card!.id;
 }
 
 async function addFromPanel(page: Page, name: string, board: string) {
@@ -205,6 +219,107 @@ async function fullRound(page: Page, label: string, problems: string[], touch = 
     }
   }
 }
+
+/**
+ * Vercel previews answer the browser's OPTIONS probes of "/" with a 400,
+ * which isn't the page's fault (look-check.spec.ts skips them the same way).
+ */
+function withoutOptionsProbes(page: Page, problems: string[]): () => string[] {
+  const probed = new Set<string>();
+  page.on("response", (response) => {
+    if (response.request().method() === "OPTIONS" && response.status() >= 400) probed.add(response.url());
+  });
+  return () =>
+    problems.filter((problem) => ![...probed].some((url) => problem.endsWith(` ${url}`) || problem.endsWith(`(${url})`)));
+}
+
+/**
+ * Commander has no sideboard: a Standard deck with a sideboard card turns
+ * into a Commander deck, the leftover card shows outside the deck, and
+ * nothing offers the sideboard any more.
+ */
+async function noSideboardRound(page: Page, label: string, problems: () => string[]) {
+  const request = page.request;
+  const expectLoaded = async () => {
+    await page.waitForLoadState("networkidle");
+    expect(await brokenImagesInView(page)).toEqual([]);
+    expect(problems()).toEqual([]);
+  };
+  const deck = await mutate<{ id: string }>(request, "deck.create", { name: `E2E ${label}`, format: "standard" });
+
+  try {
+    const bolt = await cardId(request, "Lightning Bolt");
+    const opt = await cardId(request, "Opt");
+    await mutate(request, "deck.addCard", { deckId: deck.id, cardId: bolt, board: "main" });
+    await mutate(request, "deck.addCard", { deckId: deck.id, cardId: opt, board: "side" });
+    await mutate(request, "deck.setFormat", { id: deck.id, format: "commander" });
+
+    // The server refuses new sideboard cards in a Commander deck.
+    const refused = await request.post("/api/trpc/deck.addCard", {
+      data: { json: { deckId: deck.id, cardId: bolt, board: "side" } },
+    });
+    expect(refused.status()).toBe(400);
+    const moveRefused = await request.post("/api/trpc/deck.moveCard", {
+      data: { json: { deckId: deck.id, cardId: bolt, from: "main", to: "side" } },
+    });
+    expect(moveRefused.status()).toBe(400);
+
+    await page.goto(`/deck/${deck.id}`);
+    await expect(page.getByRole("heading", { name: `E2E ${label}` })).toBeVisible();
+
+    // The leftover card sits outside the deck, can be taken off or moved, never added to.
+    const outside = page.getByRole("region", { name: "Outside the deck" });
+    await expect(outside.getByText("Commander decks don't have a sideboard.")).toBeVisible();
+    await expect(page.getByLabel("Opt (Outside the deck) count")).toHaveText("1");
+    await expect(page.getByRole("button", { name: "Add one Opt (Outside the deck)" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Remove one Opt (Outside the deck)" })).toBeVisible();
+    const header = page.locator("header").filter({ hasText: "Your decks" });
+    await expect(header.getByText("1 card + 1 outside the deck")).toBeVisible();
+
+    // No move menu offers the sideboard.
+    const boltMove = page.getByLabel("Move Lightning Bolt (Main deck)");
+    await expect(boltMove.locator("option", { hasText: /Sideboard|Outside the deck/ })).toHaveCount(0);
+    const optMove = page.getByLabel("Move Opt (Outside the deck)");
+    await expect(optMove.locator("option", { hasText: "Main deck" })).toHaveCount(1);
+    await expect(optMove.locator("option", { hasText: /Sideboard/ })).toHaveCount(0);
+    await outside.scrollIntoViewIfNeeded();
+    await expectLoaded();
+    await shot(page, `${label}-outside-the-deck`);
+
+    // Neither does the add panel.
+    await page.getByRole("button", { name: "Add cards", exact: true }).click();
+    const adder = page.getByRole("complementary", { name: "Add cards" });
+    const boards = adder.getByRole("group", { name: "Add to" });
+    await expect(boards.getByRole("button", { name: "Main deck", exact: true })).toBeVisible();
+    await expect(boards.getByRole("button", { name: /Sideboard|Outside the deck/ })).toHaveCount(0);
+    await shot(page, `${label}-add-panel`);
+    await adder.getByRole("button", { name: "Close add cards" }).click();
+
+    // Moving the leftover into the deck empties the outside section.
+    await optMove.selectOption({ label: "Main deck" });
+    await expect(page.getByLabel("Opt (Main deck) count")).toHaveText("1");
+    await expect(page.getByRole("region", { name: "Outside the deck" })).toHaveCount(0);
+    await expect(header.getByText("2 cards", { exact: true })).toBeVisible();
+    await expectLoaded();
+  } finally {
+    if (await deckExists(page.request, deck.id)) {
+      await mutate(page.request, "deck.softDelete", { deckId: deck.id });
+      await mutate(page.request, "deck.destroy", { deckId: deck.id });
+    }
+  }
+}
+
+test.describe("no sideboard in Commander", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  for (const user of TEST_USERS) {
+    test(`${user} can't put cards on a Commander deck's sideboard`, async ({ page }) => {
+      const problems = withoutOptionsProbes(page, watchPage(page));
+      await signIn(page, user);
+      await noSideboardRound(page, `${user}-no-sideboard`, problems);
+    });
+  }
+});
 
 test.describe("desktop", () => {
   test.use({ viewport: { width: 1440, height: 900 } });

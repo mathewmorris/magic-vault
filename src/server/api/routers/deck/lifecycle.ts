@@ -2,7 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { protectedProcedure } from "~/server/api/trpc";
-import { verifyDeckOwnership } from "~/server/api/util";
+import { assertBoardAllowed, verifyDeckOwnership } from "~/server/api/util";
 import { DECK_BOARDS } from "~/utils/deck/checkDeck";
 
 const deckBoard = z.enum(DECK_BOARDS);
@@ -29,6 +29,7 @@ export const deckPageProcedures = {
     )
     .mutation(async ({ ctx, input }) => {
       const deck = await verifyDeckOwnership(ctx.prisma, ctx.session.user.id, input.deckId);
+      if (input.from !== input.to) assertBoardAllowed(deck.format, input.to);
 
       const key = (board: string) => ({
         deckId_cardId_board: { deckId: deck.id, cardId: input.cardId, board },

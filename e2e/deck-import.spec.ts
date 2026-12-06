@@ -12,7 +12,9 @@ const TEST_USERS = ["Nova", "Casey", "Dana", "Vic"];
 const SHOTS = process.env.E2E_SHOTS;
 const FAKE = "Not A Real Card Xyzzy";
 
-// An MTG Arena export: commander, deck, sideboard, and one line that matches nothing.
+// An MTG Arena export: commander, deck, sideboard, and one line that matches
+// nothing. It goes into a Commander deck, which has no sideboard, so Shock is
+// left out with the reason.
 const ARENA_LIST = [
   "Commander",
   "1 Ragavan, Nimble Pilferer",
@@ -69,14 +71,15 @@ async function importRound(page: Page, label: string, problems: string[]) {
     await expect(panel.getByText(`No card named "${FAKE}" was found`)).toBeVisible();
     await expect(panel.getByRole("heading", { name: /^Commander/ })).toBeVisible();
     await expect(panel.getByRole("heading", { name: /^Main deck/ })).toBeVisible();
-    await expect(panel.getByRole("heading", { name: /^Sideboard/ })).toBeVisible();
+    await expect(panel.getByRole("heading", { name: /^Sideboard/ })).toHaveCount(0);
+    await expect(panel.getByText("Commander decks don't have a sideboard, so sideboard and maybeboard lines are left out")).toBeVisible();
     await shot(page, `${label}-deck-import-check`);
 
-    // 1 commander + 4 main + 2 sideboard; the fake line stays out.
-    await panel.getByRole("button", { name: "Import 7 cards" }).click();
+    // 1 commander + 4 main; the fake line and the sideboard stay out.
+    await panel.getByRole("button", { name: "Import 5 cards" }).click();
     await expect(page.getByRole("heading", { name: "Check the import" })).toBeHidden();
 
-    for (const name of ["Ragavan, Nimble Pilferer", "Sol Ring", "Arcane Signet", "Command Tower", "Lightning Bolt", "Shock"]) {
+    for (const name of ["Ragavan, Nimble Pilferer", "Sol Ring", "Arcane Signet", "Command Tower", "Lightning Bolt"]) {
       // The Cards view shows the card itself, named by its picture; the Art and List views name it in text.
       const card = page.getByRole("img", { name, exact: true }).or(page.getByText(name, { exact: true }));
       await expect(card.first()).toBeVisible();
@@ -91,7 +94,7 @@ async function importRound(page: Page, label: string, problems: string[]) {
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     expect(copied).toContain("Commander\n1 Ragavan, Nimble Pilferer\n");
     expect(copied).toContain("1 Sol Ring");
-    expect(copied).toContain("Sideboard\n2 Shock");
+    expect(copied).not.toContain("Shock");
     expect(copied).not.toContain(FAKE);
 
     expect(problems).toEqual([]);

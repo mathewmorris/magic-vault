@@ -35,7 +35,7 @@ describe("deck import (integration)", () => {
     // Arrange
     const me = await createUser();
     await addCards();
-    const deck = await callerFor(me.id).deck.create({ name: "Import test" });
+    const deck = await callerFor(me.id).deck.create({ name: "Import test", format: "modern" });
 
     // Act
     const first = await callerFor(me.id).deck.applyImport({
@@ -58,6 +58,21 @@ describe("deck import (integration)", () => {
     ]);
   });
 
+  test("a Commander deck leaves sideboard lines out", async () => {
+    const me = await createUser();
+    await addCards();
+    const deck = await callerFor(me.id).deck.create({ name: "No sideboard test", format: "commander" });
+
+    const result = await callerFor(me.id).deck.applyImport({
+      deckId: deck.id,
+      text: "Deck\n1 Sol Ring\n\nSideboard\n2 Duress\n",
+      mode: "add",
+    });
+
+    expect(result).toEqual({ entries: 1, cards: 1 });
+    await expect(entriesOf(deck.id)).resolves.toEqual([{ cardId: "ring-cmm", board: "main", count: 1 }]);
+  });
+
   test("replace empties the deck first", async () => {
     const me = await createUser();
     await addCards();
@@ -72,7 +87,7 @@ describe("deck import (integration)", () => {
   test("exports what was imported", async () => {
     const me = await createUser();
     await addCards();
-    const deck = await callerFor(me.id).deck.create({ name: "Export test" });
+    const deck = await callerFor(me.id).deck.create({ name: "Export test", format: "modern" });
     await callerFor(me.id).deck.applyImport({ deckId: deck.id, text: "1 Sol Ring\n\n2 Duress", mode: "add" });
 
     await expect(callerFor(me.id).deck.exportList({ deckId: deck.id, format: "arena" })).resolves.toBe(

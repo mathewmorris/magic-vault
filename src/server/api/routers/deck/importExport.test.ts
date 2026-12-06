@@ -15,7 +15,7 @@ describe("deck import and export procedures", () => {
   const deck: Deck = {
     id: deckId,
     name: "Ragavan Burn",
-    format: "commander",
+    format: "modern",
     description: null,
     userId,
     createdAt: dateNow,
@@ -88,6 +88,23 @@ describe("deck import and export procedures", () => {
       expect(result.totals).toEqual({ commander: 1, main: 3, side: 2 });
     });
 
+    test("a Commander deck lists sideboard lines as left out, with the reason", async () => {
+      prismaMock.deck.findUnique.mockResolvedValue({ ...deck, format: "commander" });
+
+      const result = await caller().deck.previewImport({ deckId, text: LIST });
+
+      expect(result.matched.map(({ board }) => board)).toEqual(["commander", "main", "main"]);
+      expect(result.unmatched).toEqual([
+        { lineNumber: 7, raw: "1 Not A Real Card Xyzzy", reason: 'No card named "Not A Real Card Xyzzy" was found' },
+        {
+          lineNumber: 10,
+          raw: "2 Duress",
+          reason: "Commander decks don't have a sideboard, so sideboard and maybeboard lines are left out",
+        },
+      ]);
+      expect(result.totals).toEqual({ commander: 1, main: 3, side: 0 });
+    });
+
     test("matches a foil line even when the printing has no foil", async () => {
       prismaMock.card.findMany.mockResolvedValue([duress]);
 
@@ -126,6 +143,20 @@ describe("deck import and export procedures", () => {
       expect(prismaMock.cardsOnDecks.deleteMany).not.toHaveBeenCalled();
       expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
       expect(prismaMock.$transaction.mock.calls[0]?.[0]).toHaveLength(2);
+    });
+
+    test("a Commander deck doesn't import sideboard lines", async () => {
+      prismaMock.deck.findUnique.mockResolvedValue({ ...deck, format: "commander" });
+
+      const result = await caller().deck.applyImport({ deckId, text: LIST, mode: "add" });
+
+      expect(result).toEqual({ entries: 2, cards: 4 });
+      expect(prismaMock.$executeRaw).toHaveBeenCalledWith(
+        deckImportUpsertSql(deckId, [
+          { cardId: "ragavan", board: "commander", count: 1 },
+          { cardId: "ring-cmm", board: "main", count: 3 },
+        ]),
+      );
     });
 
     test("replace empties the deck first, in the same transaction", async () => {

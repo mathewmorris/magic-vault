@@ -5,11 +5,11 @@ import { z } from "zod";
 import { protectedProcedure } from "~/server/api/trpc";
 import { verifyDeckOwnership } from "~/server/api/util";
 import { matchImportRows, smallImage, type ImportCard } from "~/server/collectionImport";
-import { parseBoard, type DeckBoard } from "~/utils/deck/checkDeck";
+import { parseBoard, sideboardRefusal, type DeckBoard } from "~/utils/deck/checkDeck";
 import { DECK_EXPORT_FORMATS, exportDeck } from "~/utils/deck/deckExport";
 import { parseDeckList, type ParsedDeckList } from "~/utils/deck/deckList";
 import { ImportParseError, MAX_IMPORT_ROWS, MAX_IMPORT_TEXT_LENGTH } from "~/utils/import/types";
-import { type MatchResult } from "~/utils/import/match";
+import { type MatchCard, type MatchResult } from "~/utils/import/match";
 
 /** The most copies of one card on one board, same as the deck editor allows. */
 export const MAX_DECK_COPIES = 250;
@@ -28,8 +28,16 @@ interface ReadDeckList {
  * Parses a deck list and matches its lines to cards. Decks don't keep a
  * finish, so every line is matched as non-foil: a "*F*" line never fails
  * because a printing has no foil.
+ *
+ * In a format with no sideboard (Commander, Brawl, Oathbreaker), lines that
+ * would land on the sideboard (Sideboard, Maybeboard, "SB:") are moved from
+ * matched to unmatched with the reason, so they're shown as left out.
  */
-async function readDeckList(prisma: Pick<PrismaClient, "card">, text: string): Promise<ReadDeckList> {
+async function readDeckList(
+  prisma: Pick<PrismaClient, "card">,
+  text: string,
+  format: string,
+): Promise<ReadDeckList> {
   let parsed: ParsedDeckList;
   try {
     parsed = parseDeckList(text);
@@ -53,7 +61,29 @@ async function readDeckList(prisma: Pick<PrismaClient, "card">, text: string): P
     parsed.rows.map((row) => ({ ...row, finish: "nonfoil" as const })),
   );
 
-  return { parsed, result, boardOf: (lineNumber) => boards.get(lineNumber) ?? "main" };
+  const boardOf = (lineNumber: number) => boards.get(lineNumber) ?? "main";
+  return { parsed, result: leaveOutSideboard(result, boardOf, format), boardOf };
+}
+
+/** Moves sideboard lines to unmatched when the deck's format has no sideboard. */
+export function leaveOutSideboard<C extends MatchCard>(
+  result: MatchResult<C>,
+  boardOf: (lineNumber: number) => DeckBoard,
+  format: string,
+): MatchResult<C> {
+  const refusal = sideboardRefusal(format);
+  if (!refusal) return result;
+
+  const onSide = result.matched.filter(({ row }) => boardOf(row.lineNumber) === "side");
+  if (onSide.length === 0) return result;
+
+  return {
+    matched: result.matched.filter(({ row }) => boardOf(row.lineNumber) !== "side"),
+    unmatched: [
+      ...result.unmatched,
+      ...onSide.map(({ row }) => ({ row, reason: `${refusal}, so sideboard and maybeboard lines are left out` })),
+    ],
+  };
 }
 
 export interface DeckImportEntry {
@@ -110,9 +140,9 @@ export const deckImportExportProcedures = {
   previewImport: protectedProcedure
     .input(z.object({ deckId: z.string(), text: deckListText }))
     .mutation(async ({ ctx, input }) => {
-      await verifyDeckOwnership(ctx.prisma, ctx.session.user.id, input.deckId);
+      const deck = await verifyDeckOwnership(ctx.prisma, ctx.session.user.id, input.deckId);
 
-      const { parsed, result, boardOf } = await readDeckList(ctx.prisma, input.text);
+      const { parsed, result, boardOf } = await readDeckList(ctx.prisma, input.text, deck.format);
 
       const matched = result.matched.map(({ row, card, matchedBy, note }) => ({
         lineNumber: row.lineNumber,
@@ -151,7 +181,7 @@ export const deckImportExportProcedures = {
     .mutation(async ({ ctx, input }) => {
       const deck = await verifyDeckOwnership(ctx.prisma, ctx.session.user.id, input.deckId);
 
-      const { result, boardOf } = await readDeckList(ctx.prisma, input.text);
+      const { result, boardOf } = await readDeckList(ctx.prisma, input.text, deck.format);
       const entries = mergeDeckEntries(
         result.matched.map(({ row, card }) => ({ cardId: card.id, board: boardOf(row.lineNumber), count: row.quantity })),
       );

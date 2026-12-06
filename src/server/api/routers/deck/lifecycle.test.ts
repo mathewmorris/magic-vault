@@ -13,7 +13,7 @@ describe("deck page procedures", () => {
     const buildDeck = (overrides: Partial<Deck> = {}): Deck => ({
         id: deckId,
         name: "Atraxa Superfriends",
-        format: "commander",
+        format: "modern",
         description: null,
         userId,
         createdAt: dateNow,
@@ -69,6 +69,29 @@ describe("deck page procedures", () => {
                 create: { deckId, cardId: "bolt", board: "side", count: 4, finish: "nonfoil" },
                 update: { count: { increment: 4 } },
             });
+        });
+
+        test("refuses moving onto the sideboard of a format that has none", async () => {
+            for (const format of ["commander", "brawl", "oathbreaker"]) {
+                prismaMock.deck.findUnique.mockResolvedValue(buildDeck({ format }));
+
+                await expect(
+                    authedCaller().deck.moveCard({ deckId, cardId: "bolt", from: "main", to: "side" })
+                ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+            }
+            expect(prismaMock.cardsOnDecks.findUnique).not.toHaveBeenCalled();
+            expect(prismaMock.cardsOnDecks.upsert).not.toHaveBeenCalled();
+        });
+
+        test("still moves leftover sideboard cards into a Commander deck", async () => {
+            prismaMock.deck.findUnique.mockResolvedValue(buildDeck({ format: "commander" }));
+            prismaMock.cardsOnDecks.findUnique.mockResolvedValue(buildEntry({ board: "side", count: 1 }));
+            prismaMock.cardsOnDecks.upsert.mockResolvedValue(buildEntry({ count: 1 }));
+
+            await authedCaller().deck.moveCard({ deckId, cardId: "bolt", from: "side", to: "main" });
+
+            expect(prismaMock.cardsOnDecks.delete).toHaveBeenCalledWith({ where: key("side") });
+            expect(prismaMock.cardsOnDecks.upsert).toHaveBeenCalledWith(expect.objectContaining({ where: key("main") }));
         });
 
         test("moves only some copies when a count is given", async () => {
