@@ -28,9 +28,6 @@ const LIST = [
   "1 Delver of Secrets",
   "1 Birds of Paradise",
   "1 Counterspell",
-  "",
-  "Sideboard",
-  "2 Shock",
 ].join("\n");
 
 test.skip(process.env.E2E_PREVIEW_LOGIN !== "on", "needs the preview test-user login");
@@ -94,7 +91,7 @@ async function withDeck(page: Page, label: string, body: () => Promise<void>) {
     const panel = page.getByRole("region", { name: "Import a deck list" });
     await panel.getByLabel("Deck list").fill(LIST);
     await panel.getByRole("button", { name: "Preview" }).click();
-    await panel.getByRole("button", { name: "Import 10 cards" }).click();
+    await panel.getByRole("button", { name: "Import 8 cards" }).click();
     await expect(page.getByRole("heading", { name: "Check the import" })).toBeHidden();
     await body();
   } finally {

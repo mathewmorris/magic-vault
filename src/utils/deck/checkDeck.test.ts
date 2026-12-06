@@ -1,4 +1,6 @@
 import {
+  formatHasSideboard,
+  sideboardRefusal,
   checkDeck,
   isBasicLand,
   ownCopyLimit,
@@ -415,6 +417,26 @@ describe("checkDeck", () => {
     expect(checkDeck("cube", [forest(40)])).toStrictEqual([
       { kind: "unknown_format", format: "cube", message: "\"cube\" isn't a format we can check" },
     ]);
+  });
+});
+
+describe("formatHasSideboard", () => {
+  test("Commander, Brawl and Oathbreaker have no sideboard", () => {
+    expect(formatHasSideboard("commander")).toBe(false);
+    expect(formatHasSideboard("brawl")).toBe(false);
+    expect(formatHasSideboard("oathbreaker")).toBe(false);
+  });
+
+  test("60-card constructed formats keep theirs, and unknown formats keep it too", () => {
+    for (const format of ["standard", "pioneer", "modern", "legacy", "vintage", "pauper", "historic", "timeless"]) {
+      expect(formatHasSideboard(format)).toBe(true);
+    }
+    expect(formatHasSideboard("cube")).toBe(true);
+  });
+
+  test("sideboardRefusal names the format, or is null when the sideboard is fine", () => {
+    expect(sideboardRefusal("commander")).toBe("Commander decks don't have a sideboard");
+    expect(sideboardRefusal("modern")).toBeNull();
   });
 });
 

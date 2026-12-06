@@ -21,6 +21,7 @@ import { useToast } from "~/components/toast";
 import { api } from "~/utils/api";
 import {
   checkDeck,
+  formatHasSideboard,
   toDeckCheckCard,
   type DeckBoard,
   type DeckFormat,
@@ -350,7 +351,10 @@ export default function DeckPage() {
             <p className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-sm ${mutedText}`}>
               <span>
                 {summary.cards.toLocaleString("en-US")} {summary.cards === 1 ? "card" : "cards"}
-                {summary.sideboard > 0 && ` + ${summary.sideboard} on the side`}
+                {summary.sideboard > 0 &&
+                  (formatHasSideboard(deck.format)
+                    ? ` + ${summary.sideboard} on the side`
+                    : ` + ${summary.sideboard} outside the deck`)}
               </span>
               <span aria-hidden>·</span>
               <span

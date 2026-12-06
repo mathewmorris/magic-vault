@@ -2,7 +2,8 @@ name: Look check
 # Once Vercel finishes a preview deploy, drive that preview in Chromium as
 # each test user and walk the main pages (e2e/look-check.spec.ts), and check
 # the app icons are served (e2e/app-icons.spec.ts), and add a deck to a
-# collection (e2e/deck-to-collection.spec.ts). Prints
+# collection (e2e/deck-to-collection.spec.ts), and check Commander decks
+# never offer a sideboard (e2e/deck-page.spec.ts). Prints
 # screenshots to the log as E2E_IMAGE lines and saves them as an artifact.
 on:
   deployment_status:
@@ -38,6 +39,8 @@ jobs:
         run: |
           mkdir -p e2e-shots
           npx playwright test e2e/look-check.spec.ts e2e/deck-card-views.spec.ts e2e/deck-to-collection.spec.ts e2e/deck-combos.spec.ts e2e/app-icons.spec.ts --workers=2
+          # Commander-style decks never offer a sideboard, on the real preview.
+          npx playwright test e2e/deck-page.spec.ts -g "no sideboard in Commander" --workers=2
 
       - uses: actions/upload-artifact@v4
         if: always()

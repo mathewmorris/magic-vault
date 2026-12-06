@@ -179,7 +179,7 @@ describe("groupByType", () => {
 
 describe("boards", () => {
   test("commander decks call the sideboard a maybe board", () => {
-    expect(boardLabel("side", "commander")).toBe("Sideboard / maybe");
+    expect(boardLabel("side", "commander")).toBe("Outside the deck");
     expect(boardLabel("side", "modern")).toBe("Sideboard");
   });
 

@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
-import { verifyDeckOwnership } from "~/server/api/util";
+import { assertBoardAllowed, verifyDeckOwnership } from "~/server/api/util";
 import { deckImportExportProcedures } from "./deck/importExport";
 import { DECK_BOARDS, DECK_FORMATS, parseBoard } from "~/utils/deck/checkDeck";
 import { cardFinishes, FINISHES, isFinish } from "~/utils/price";
@@ -167,6 +167,7 @@ export const deckRouter = createTRPCRouter({
     .input(z.object({ deckId: z.string(), cardId: z.string().min(1), board: deckBoard.default("main") }))
     .mutation(async ({ ctx, input }) => {
       const deck = await verifyDeckOwnership(ctx.prisma, ctx.session.user.id, input.deckId);
+      assertBoardAllowed(deck.format, input.board);
 
       const card = await ctx.prisma.card.findUnique({
         where: { id: input.cardId },
@@ -239,6 +240,13 @@ export const deckRouter = createTRPCRouter({
       if (input.count === 0) {
         await ctx.prisma.cardsOnDecks.deleteMany({ where: key });
         return { removed: true };
+      }
+
+      // A sideboard the format doesn't have can only shrink: cards left there
+      // from before can be taken off, never added to.
+      if (input.board === "side") {
+        const existing = await ctx.prisma.cardsOnDecks.findUnique({ where: { deckId_cardId_board: key } });
+        if (!existing || input.count > existing.count) assertBoardAllowed(deck.format, input.board);
       }
 
       const card = await ctx.prisma.card.findUnique({

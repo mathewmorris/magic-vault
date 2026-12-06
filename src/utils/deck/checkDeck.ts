@@ -74,6 +74,22 @@ const FORMAT_RULES: Record<DeckFormat, FormatRules> = {
   oathbreaker: { maxCopies: 1, exactSize: 60, commanders: { min: 1 } },
 };
 
+/**
+ * Whether the format has a sideboard. Commander (CR 903.5e), Brawl and
+ * Oathbreaker don't, so cards can't be added or moved to one there. Formats
+ * we don't know keep it, so nothing breaks for an odd deck.
+ */
+export function formatHasSideboard(format: string): boolean {
+  return isDeckFormat(format) ? FORMAT_RULES[format].sideboardMax !== undefined : true;
+}
+
+/** Why a card can't go on the sideboard in this format, or null when it can. */
+export function sideboardRefusal(format: string): string | null {
+  if (formatHasSideboard(format)) return null;
+  const label = isDeckFormat(format) ? FORMAT_LABELS[format] : format;
+  return `${label} decks don't have a sideboard`;
+}
+
 export type DeckCheckCard = {
   name: string;
   type_line: string | null;
@@ -151,7 +167,7 @@ function sortColors(colors: Iterable<string>) {
  * flagged.
  *
  * Formats without a sideboard (commander, brawl, oathbreaker) ignore the side
- * board entirely, so it can be used as a maybeboard there.
+ * board entirely: cards left there from before are outside the deck.
  */
 export function checkDeck(format: string, cards: DeckCheckCard[]): DeckProblem[] {
   if (!isDeckFormat(format)) {

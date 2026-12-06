@@ -287,6 +287,22 @@ describe("deck procedures", () => {
             expect(prismaMock.cardsOnDecks.upsert).not.toHaveBeenCalled();
         });
 
+        test("refuses the sideboard in a Commander deck, but not in Modern", async () => {
+            await expect(authedCaller().deck.addCard({ deckId, cardId: "ring", board: "side" })).rejects.toStrictEqual(
+                new TRPCError({
+                    code: "BAD_REQUEST",
+                    message: "Commander decks don't have a sideboard, so cards can't go there.",
+                })
+            );
+            expect(prismaMock.cardsOnDecks.upsert).not.toHaveBeenCalled();
+
+            prismaMock.deck.findUnique.mockResolvedValue(buildDeck({ format: "modern" }));
+            prismaMock.card.findUnique.mockResolvedValue(buildCard({ id: "ring" }));
+            prismaMock.cardsOnDecks.upsert.mockResolvedValue(buildEntry({ cardId: "ring", board: "side" }));
+            await authedCaller().deck.addCard({ deckId, cardId: "ring", board: "side" });
+            expect(prismaMock.cardsOnDecks.upsert).toHaveBeenCalledTimes(1);
+        });
+
         test("doesn't write to someone else's deck", async () => {
             await expect(authedCaller("notowner").deck.addCard({ deckId, cardId: "ring" })).rejects.toStrictEqual(forbidden);
             expect(prismaMock.cardsOnDecks.upsert).not.toHaveBeenCalled();
@@ -363,6 +379,30 @@ describe("deck procedures", () => {
             await expect(authedCaller().deck.setCount({ deckId, cardId: "nope", count: 2 })).rejects.toStrictEqual(
                 new TRPCError({ code: "NOT_FOUND", message: "Card not found" })
             );
+            expect(prismaMock.cardsOnDecks.upsert).not.toHaveBeenCalled();
+        });
+
+        test("a Commander deck's leftover sideboard can shrink but not grow", async () => {
+            prismaMock.card.findUnique.mockResolvedValue(buildCard({ id: "bolt" }));
+            prismaMock.cardsOnDecks.findUnique.mockResolvedValue(buildEntry({ cardId: "bolt", board: "side", count: 3 }));
+
+            await expect(
+                authedCaller().deck.setCount({ deckId, cardId: "bolt", board: "side", count: 4 })
+            ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+            expect(prismaMock.cardsOnDecks.upsert).not.toHaveBeenCalled();
+
+            prismaMock.cardsOnDecks.upsert.mockResolvedValue(buildEntry({ cardId: "bolt", board: "side", count: 2 }));
+            await expect(
+                authedCaller().deck.setCount({ deckId, cardId: "bolt", board: "side", count: 2 })
+            ).resolves.toStrictEqual({ removed: false });
+        });
+
+        test("a Commander deck can't start a sideboard by setting a count", async () => {
+            prismaMock.cardsOnDecks.findUnique.mockResolvedValue(null);
+
+            await expect(
+                authedCaller().deck.setCount({ deckId, cardId: "bolt", board: "side", count: 1 })
+            ).rejects.toMatchObject({ code: "BAD_REQUEST" });
             expect(prismaMock.cardsOnDecks.upsert).not.toHaveBeenCalled();
         });
 

@@ -180,7 +180,8 @@ export function hasCommanderBoard(format: string): boolean {
 export function boardLabel(board: DeckBoard, format: string): string {
   if (board === "commander") return "Commander";
   if (board === "main") return "Main deck";
-  return hasCommanderBoard(format) ? "Sideboard / maybe" : "Sideboard";
+  // Formats without a sideboard only show it for cards left there, which don't count.
+  return hasSideboard(format) ? "Sideboard" : "Outside the deck";
 }
 
 /**
