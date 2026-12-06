@@ -8,18 +8,18 @@
  * e2e/scan/seed-cards.mjs and makes the fake camera video. Skipped without
  * E2E_FAKE_CAMERA and E2E_SCAN_TARGET.
  *
- * Nine runs: the card upright, the card going in and out of focus like a
+ * Runs: the card upright, the card going in and out of focus like a
  * phone refocusing (E2E_FAKE_CAMERA_REFOCUS), wobbling in a hand
  * (E2E_FAKE_CAMERA_HELD; once added it must not be read again), held upside down
  * (E2E_FAKE_CAMERA_FLIPPED), with WebGPU switched on (SwiftShader, a software
- * GPU, since phones run the models on WebGPU and headless Chromium otherwise
- * has none), and an older card with no set code on it (E2E_FAKE_CAMERA_OLD,
+ * GPU, since Android phones run the models on WebGPU and headless Chromium otherwise
+ * has none), on an iPhone (the light WASM-only scanner), an older card with no set code on it (E2E_FAKE_CAMERA_OLD,
  * E2E_OLD_TARGET), which may be added on its own or picked from the list the
- * scanner shows when it isn't sure which printing it is. The eighth
+ * scanner shows when it isn't sure which printing it is. Another
  * calibrates focus first, on a camera made to look like a desktop webcam
  * whose lens can be set by hand (focusWebcamStub), checks the lens is held
  * still through the scan and that the setting comes back after a reload.
- * The ninth is Mat's own Goblin Piledriver (Onslaught #205) from a frame of
+ * Another is Mat's own Goblin Piledriver (Onslaught #205) from a frame of
  * his webcam (E2E_FAKE_CAMERA_ONS, E2E_ONS_TARGET), which the scanner used to
  * read as the Magic Online promo. Then a deck run, and snap mode: the card is
  * snapped into the queue, added there once it's worked out, and the card
@@ -66,6 +66,10 @@ function cameraArgs(video: string | undefined): string[] {
     `--use-file-for-fake-video-capture=${video ?? ""}`,
   ];
 }
+
+/** iPhone Safari on iOS 26, for the light scanner path. */
+const IPHONE_UA =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1";
 
 /** WebGPU on SwiftShader, so the WebGPU path runs without a real GPU. */
 const WEBGPU_ARGS = [
@@ -252,6 +256,11 @@ type ScanCase = {
   userView?: boolean;
   /** Once added, open the Teach panel: the scan is graded part by part and opens in the Teach view. */
   teach?: boolean;
+  /**
+   * Say it's an iPhone: the scanner must load the WASM-only ONNX Runtime
+   * (not the ~30 MB WebGPU build) and still add the card.
+   */
+  iPhone?: boolean;
   /** The card is in a sleeve: once added, note what the detector said and picture the camera. */
   sleeve?: "clear" | "black";
 };
@@ -263,6 +272,7 @@ const CASES: ScanCase[] = [
   { id: "preview-user-newcomer", label: "Nova, card held in a hand", video: heldVideoFile, staysQuiet: true },
   { id: "preview-user-deckbuilder", label: "Dana, card held upside down", video: flippedVideoFile },
   { id: "preview-user-vintage", label: "Vic, on WebGPU", video: videoFile, webGpu: true },
+  { id: "preview-user-newcomer", label: "Nova, on an iPhone", video: videoFile, iPhone: true },
   { id: "preview-user-vintage", label: "Vic, older card", video: oldVideoFile, card: oldTarget, mayAsk: true },
   { id: "preview-user-collector", label: "Casey, focus calibrated first", video: videoFile, calibrate: true },
   { id: "preview-user-vintage", label: "Vic, Mat's Goblin Piledriver (ONS 205)", video: onsVideoFile, card: onsTarget, mayAsk: true },
@@ -286,13 +296,24 @@ function defineScanTest(user: ScanCase) {
     const browser = await chromium.launch({
       args: [...cameraArgs(user.video), ...(user.webGpu ? WEBGPU_ARGS : [])],
     });
-    const context = await browser.newContext({ baseURL, permissions: ["camera"] });
+    const context = await browser.newContext({
+      baseURL,
+      permissions: ["camera"],
+      ...(user.iPhone ? { userAgent: IPHONE_UA } : {}),
+    });
     if (user.calibrate) await context.addInitScript(focusWebcamStub);
     const page = await context.newPage();
     const problems = watchProblems(page);
     const timeline: string[] = [];
     const started = Date.now();
     const mark = (what: string) => timeline.push(`${((Date.now() - started) / 1000).toFixed(1)}s ${what}`);
+    // Which ONNX Runtime .wasm loaded: the WebGPU build's (jsep) or the plain one.
+    // The context sees a worker's requests too, not just the page's.
+    const ortWasm: string[] = [];
+    context.on("request", (request) => {
+      const name = /onnxruntime-web@[^/]+\/dist\/(ort-wasm[^?]*)/.exec(request.url())?.[1];
+      if (name) ortWasm.push(name);
+    });
     // Which backend ran the models, and any switch from WebGPU to WASM.
     page.on("console", (message) => {
       if (/webgpu|wasm/i.test(message.text())) mark(`console.${message.type()}: ${message.text().slice(0, 300)}`);
@@ -453,6 +474,12 @@ function defineScanTest(user: ScanCase) {
       }
       await expect(added, "the card was added").toBeVisible({ timeout: 1000 });
       mark(picked ? `added ${card!.name} after picking it` : `added ${card!.name} on its own`);
+      // The models have run by now, so their runtime has loaded.
+      mark(`ONNX Runtime files: ${[...new Set(ortWasm)].join(", ") || "none seen"}`);
+      if (user.iPhone) {
+        expect(ortWasm, "an iPhone gets the plain WASM build").toContain("ort-wasm-simd-threaded.wasm");
+        expect(ortWasm.filter((f) => f.includes("jsep")), "and not the WebGPU one").toEqual([]);
+      }
       const corners = await page
         .getByTestId("debug-corner")
         .allTextContents()
