@@ -8,7 +8,8 @@ import { mutedText } from "~/components/home/styles";
 import { api } from "~/utils/api";
 import { smallImageUrl } from "~/utils/cardImage";
 import { type DeckBoard } from "~/utils/deck/checkDeck";
-import { boardLabel } from "~/utils/deck/deckCardView";
+import { boardLabel, deckCardImages } from "~/utils/deck/deckCardView";
+import CardPeek from "./CardPeek";
 import { searchInputProps } from "~/components/searchInputProps";
 
 type DeckAddPanelProps = {
@@ -168,16 +169,27 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
           <ul className="flex flex-col gap-2">
             {results.map((card) => {
               const image = smallImageUrl(card);
+              const faces = deckCardImages(card);
               const have = inDeck.get(card.id) ?? 0;
               return (
                 <li key={card.id} className="flex items-center gap-3 rounded-xl p-1.5 hover:bg-gray-50 dark:hover:bg-gray-900">
-                  {image ? (
-                    <Image src={image} width={49} height={68} alt="" className="rounded" unoptimized />
-                  ) : (
-                    <span className="h-[68px] w-[49px] shrink-0 rounded bg-gray-200 dark:bg-gray-800" />
-                  )}
+                  {/* Hover (or tap on a phone) shows the whole card, like the deck list. */}
+                  <CardPeek href={`/card/${card.id}`} name={card.name} images={faces} className="shrink-0">
+                    {image ? (
+                      <Image src={image} width={49} height={68} alt={card.name} className="rounded" unoptimized />
+                    ) : (
+                      <span className="block h-[68px] w-[49px] rounded bg-gray-200 dark:bg-gray-800" />
+                    )}
+                  </CardPeek>
                   <div className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate font-semibold">{card.name}</span>
+                    <CardPeek
+                      href={`/card/${card.id}`}
+                      name={card.name}
+                      images={faces}
+                      className="truncate font-semibold hover:text-pink-600 dark:hover:text-pink-300"
+                    >
+                      {card.name}
+                    </CardPeek>
                     <span
                       className={`truncate text-xs font-semibold uppercase ${RARITY_TEXT[card.rarity ?? "common"] ?? ""}`}
                       title={card.set_name ?? undefined}
