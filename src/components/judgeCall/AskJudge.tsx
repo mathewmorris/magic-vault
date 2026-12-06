@@ -321,15 +321,21 @@ export default function AskJudge({
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const chatRef = useRef<HTMLDivElement>(null);
+  const latestRef = useRef<HTMLDivElement>(null);
   const ask = api.judgeCall.ask.useMutation();
 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
 
+  // Keep the newest question at the top of the chat, so a long answer reads
+  // from its start instead of leaving you at the bottom of it.
   useEffect(() => {
     const chat = chatRef.current;
-    if (chat) chat.scrollTop = chat.scrollHeight;
+    const latest = latestRef.current;
+    if (!chat || !latest) return;
+    const gap = latest.getBoundingClientRect().top - chat.getBoundingClientRect().top;
+    chat.scrollTo({ top: chat.scrollTop + gap - 16, behavior: "smooth" });
   }, [log]);
 
   function submit() {
@@ -373,8 +379,12 @@ export default function AskJudge({
             [[double brackets]] if I miss them.
           </p>
         </JudgeBubble>
-        {log.map((exchange) => (
-          <div key={exchange.id} className="flex flex-col gap-2">
+        {log.map((exchange, i) => (
+          <div
+            key={exchange.id}
+            ref={i === log.length - 1 ? latestRef : undefined}
+            className="flex flex-col gap-2"
+          >
             <YouBubble>{exchange.question}</YouBubble>
             {exchange.answer ? (
               <AnswerView

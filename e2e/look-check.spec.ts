@@ -231,6 +231,9 @@ for (const { id: look, name } of THEMES) {
     });
 
     test("Nova: empty dashboard, search, a card, scan and settings", async ({ page }) => {
+      // Six or seven page loads against a remote preview: these ran 20 to 30s
+      // on the default 30s budget and timed out when the preview was cold.
+      test.slow();
       const problems = watchPage(page);
       logBadResponses(page);
       trackOptionsProbes(page);
@@ -410,6 +413,9 @@ for (const { id: look, name } of THEMES) {
       });
 
       test("phone: Casey's dashboard, collection, card, decks and scan", async ({ page }) => {
+        // Six or seven page loads against a remote preview: these ran 20 to 30s
+        // on the default 30s budget and timed out when the preview was cold.
+        test.slow();
         const problems = watchPage(page);
         logBadResponses(page);
         trackOptionsProbes(page);
