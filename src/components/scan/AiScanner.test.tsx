@@ -1440,7 +1440,8 @@ describe("snap mode", () => {
     expect((await screen.findByTestId("scan-soft", undefined, { timeout: 5000 })).textContent).toBe(
       "Hold still, getting a sharper picture.",
     );
-  });
+    // The wait above can take up to 5 s on a busy CI runner, so the test needs longer than Jest's 5 s default.
+  }, 15_000);
   test("a card that sharpens up after a soft look is snapped and added on its own", async () => {
     // Arrange
     snapOn();
