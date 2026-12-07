@@ -10,6 +10,7 @@ import {
   buildNearestSql,
   findNearestCards,
   findPrinting,
+  findNamedCard,
   findPrintingsByName,
   normalizeCollectorNumber,
   type SqlExecutor,
@@ -306,6 +307,22 @@ describe("findPrintingsByName", () => {
     ]);
     const german = await findPrintingsByName(exec, { name: "goblin grenade", lang: "de" });
     expect(german[0]).toBe("gg-m12-de");
+  });
+
+  it("puts the printings from the set read first", async () => {
+    const ids = await findPrintingsByName(exec, { name: "goblin grenade", set: "FEM" });
+    expect(ids[0]).toBe("gg-fem");
+  });
+
+  it("says how sure the name pick is, and how close the next name came", async () => {
+    const clean = await findNamedCard(exec, { name: "Goblin Grenade" });
+    expect(clean?.similarity).toBe(1);
+    expect(clean?.next === null || clean.next < 1).toBe(true);
+    const rough = await findNamedCard(exec, { name: "Gob1in Grenadc" });
+    expect(rough?.ids).toContain("gg-m12");
+    expect(rough!.similarity).toBeLessThan(1);
+    if (rough!.next !== null) expect(rough!.next).toBeLessThan(rough!.similarity);
+    await expect(findNamedCard(exec, { name: "xq zzvw" })).resolves.toBeNull();
   });
 
   it("finds a double faced card by its front face", async () => {

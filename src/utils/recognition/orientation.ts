@@ -33,6 +33,7 @@
  * embedding to compare the art with each candidate's own picture.
  */
 
+import { isFeatureEnabled } from "~/utils/featureFlags";
 import type { ScanCard, ScanMatch, ScanMatchResult } from "~/server/api/routers/scan";
 import { readSetSymbolShape, sampleBorder, sampleRarityColour } from "./colourCues";
 import type { CollectorInfo } from "./collectorLine";
@@ -141,8 +142,10 @@ export function printingQuery(ocr: CardOcrResult | null): PrintingQuery | undefi
   const name = ocr?.name?.trim();
   const number = numberRead(ocr);
   if (!(collector?.setCode && number) && !name) return undefined;
+  // A set read with no number still puts that set's printings first in the
+  // name lookup (the printing lookup itself needs both).
   return {
-    ...(collector?.setCode && number ? { set: collector.setCode } : {}),
+    ...(collector?.setCode && (number ?? name) ? { set: collector.setCode } : {}),
     ...(number ? { collectorNumber: number.slice(0, 16) } : {}),
     ...(name ? { name: name.slice(0, 200) } : {}),
     ...(collector?.lang ? { lang: collector.lang } : {}),
@@ -248,6 +251,8 @@ function rank(
     matches: server.matches,
     printing: server.printing,
     named: server.named ?? [],
+    namedMatch: server.namedMatch ?? null,
+    nameFirst: isFeatureEnabled("scanNameFirst"),
     ocrName: trustedOcrName(ocr?.name, server.matches, orientation),
     collector: collectorRead(ocr),
     printedYear: ocr?.bottom?.year ?? null,

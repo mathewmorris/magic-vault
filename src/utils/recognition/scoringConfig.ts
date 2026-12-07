@@ -202,7 +202,9 @@ export const SIGNAL_QUALITY = 0.6;
 //  b. the set and number name this exact printing and the name agrees;
 //  c. the image alone is very sure and no reprint competes;
 //  d. no card pictures to compare at all, the name read is near perfect,
-//     only one printing has that name, and any set, number or year read fits.
+//     only one printing has that name, and any set, number or year read fits;
+//  f. (name first) no card pictures, the name read is sure of the card, and
+//     the set code, number or year pick one printing (or it only has one).
 
 /** a: the lead over the next card... */
 export const CONFIDENT_MARGIN = 0.06;
@@ -215,6 +217,23 @@ export const IMAGE_ALONE_SIMILARITY = 0.8;
 export const IMAGE_ALONE_MARGIN = 2 * CONFIDENT_MARGIN;
 /** d: how close the name read must be. */
 export const NAME_ALONE_SCORE = 0.95;
+
+// ===== Name first (the scanNameFirst flag; off, none of these apply) =====
+//
+// With no card pictures to compare, the name is what finds the card. OCR
+// rarely reads a title perfectly (fonts change across the eras), so a rough
+// read finds the card, and the set code, number, year and symbol pick the
+// printing. When nothing picks one, the scanner asks only which printing.
+
+/** A name read this close finds the card's printings (NAME_AGREES without the flag)... */
+export const NAME_FIND = 0.6;
+/** ...and is sure of the card at this, when no other card's name is near. */
+export const NAME_CARD_SURE = 0.72;
+/**
+ * How far the next closest card name (the server's trigram pick) must trail
+ * the one read, for the read to count as that card and not another.
+ */
+export const NAME_PICK_LEAD = 0.1;
 
 // ===== Deck run: a good guess, or no idea =====
 //
@@ -387,6 +406,9 @@ export const DEFAULT_KNOBS = {
   CONFIDENT_SIGNALS,
   IMAGE_ALONE_SIMILARITY,
   NAME_ALONE_SCORE,
+  NAME_FIND,
+  NAME_CARD_SURE,
+  NAME_PICK_LEAD,
   GUESS_MIN_SCORE,
   GUESS_MARGIN,
   GUESS_SIGNALS,

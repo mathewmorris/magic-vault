@@ -48,6 +48,7 @@ export function missSummary(input: MissInput): string {
     const similarity = c.similarity === null ? "" : ` art ${c.similarity.toFixed(2)}`;
     return `${c.card.name} ${c.card.set} #${c.card.collector_number} score ${c.score.toFixed(2)}${similarity}`;
   });
+  if (input.result?.cardSure) parts.push(`knew the card ${input.result.cardSure.name}, not the printing`);
   parts.push(top.length ? `best: ${top.join(" | ")}` : "no candidates");
   return parts.join("; ");
 }

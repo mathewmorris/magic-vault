@@ -1221,7 +1221,14 @@ export default function AiScanner({
         return;
       }
       inspected("unsure");
-      dispatchSnap({ type: "unsure", id: item.id, candidates, ocrName });
+      const knownCard = outcome.result?.cardSure?.name;
+      dispatchSnap({
+        type: "unsure",
+        id: item.id,
+        candidates,
+        ocrName,
+        ...(knownCard ? { note: `It's ${knownCard}. Tap the right printing.` } : {}),
+      });
       // In a deck run it goes in the check later pile too, like notSure.
       if (runRef.current?.phase === "running") {
         const pileItem = { id: item.id, ocrName, options: candidates };
@@ -2010,7 +2017,11 @@ export default function AiScanner({
         <>
           {!lock && (
             <div className="flex flex-wrap items-center gap-3">
-              <p className="text-sm text-gray-400">Not sure about this one. Pick the right card, or rescan.</p>
+              <p className="text-sm text-gray-400">
+                {view?.result?.cardSure
+                  ? `It's ${view.result.cardSure.name}. Pick the right printing, or rescan.`
+                  : "Not sure about this one. Pick the right card, or rescan."}
+              </p>
               <Button type="button" onClick={rescan}>
                 Rescan
               </Button>

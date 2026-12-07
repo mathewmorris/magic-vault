@@ -184,6 +184,10 @@ export const NAMED_MIN_SIMILARITY = 0.4;
 export function buildNamedPrintingsSql(): string {
   const number = `regexp_replace(btrim("collector_number"), '^0+(?=.)', '')`;
   const sim = `GREATEST(similarity(lower("name"), $1), similarity(lower(split_part("name", ' // ', 1)), $1))`;
+  const sameSet = `($4::text IS NOT NULL AND lower("set") = $4)`;
+  const sameNumber = `($2::text IS NOT NULL AND ${number} = $2)`;
+  // The two closest names: the first one's printings come back, and how far
+  // the second trails it says whether the read could be another card.
   return `
 WITH "closest" AS (
   SELECT "name", MAX(${sim}) AS "sim"
@@ -191,27 +195,61 @@ WITH "closest" AS (
   WHERE "name" % $1 OR "name" ILIKE $1 || ' // %'
   GROUP BY "name"
   ORDER BY "sim" DESC, "name"
-  LIMIT 1
+  LIMIT 2
+), "best" AS (
+  SELECT "name", "sim" FROM "closest" ORDER BY "sim" DESC, "name" LIMIT 1
 )
-SELECT "Card"."id"
-FROM "Card" JOIN "closest" USING ("name")
-WHERE "closest"."sim" >= ${NAMED_MIN_SIMILARITY}
-ORDER BY ($2::text IS NOT NULL AND ${number} = $2) DESC,
+SELECT "Card"."id", "best"."sim" AS "sim",
+  (SELECT MAX("sim") FROM "closest" WHERE "closest"."name" <> "best"."name") AS "next"
+FROM "Card" JOIN "best" ON "Card"."name" = "best"."name"
+WHERE "best"."sim" >= ${NAMED_MIN_SIMILARITY}
+ORDER BY (${sameSet} AND ${sameNumber}) DESC,
+  ${sameSet} DESC,
+  ${sameNumber} DESC,
   ("lang" = COALESCE($3::text, 'en')) DESC NULLS LAST,
   "released_at" DESC NULLS LAST,
-  "id"
+  "Card"."id"
 LIMIT ${MAX_NAMED_PRINTINGS}`.trim();
+}
+
+/** The card a name read points to, and how sure that pick is. */
+export type NamedCard = {
+  /** Its printings, likeliest first (see buildNamedPrintingsSql). */
+  ids: string[];
+  /** Trigram similarity of the read to the card's name, 0..1. */
+  similarity: number;
+  /** The next closest name's similarity, or null when nothing else came close. */
+  next: number | null;
+};
+
+export async function findNamedCard(
+  exec: SqlExecutor,
+  input: { name: string; collectorNumber?: string | null; lang?: string | null; set?: string | null },
+): Promise<NamedCard | null> {
+  // No LIKE wildcards: the name goes into an ILIKE pattern for double faced cards.
+  const name = input.name.replace(/[%_\\]/g, " ").replace(/\s+/g, " ").trim().toLowerCase().slice(0, 200);
+  if (name.length < 3) return null;
+  const number = input.collectorNumber?.trim() ? normalizeCollectorNumber(input.collectorNumber) : null;
+  const lang = input.lang?.trim() ? input.lang.trim().toLowerCase() : null;
+  const set = input.set?.trim() ? input.set.trim().toLowerCase() : null;
+  const rows = await exec<{ id: string; sim: number | string; next: number | string | null }>(buildNamedPrintingsSql(), [
+    name,
+    number,
+    lang,
+    set,
+  ]);
+  const first = rows[0];
+  if (!first) return null;
+  return {
+    ids: rows.map((row) => row.id),
+    similarity: Math.round(Number(first.sim) * 1000) / 1000,
+    next: first.next === null || first.next === undefined ? null : Math.round(Number(first.next) * 1000) / 1000,
+  };
 }
 
 export async function findPrintingsByName(
   exec: SqlExecutor,
-  input: { name: string; collectorNumber?: string | null; lang?: string | null },
+  input: { name: string; collectorNumber?: string | null; lang?: string | null; set?: string | null },
 ): Promise<string[]> {
-  // No LIKE wildcards: the name goes into an ILIKE pattern for double faced cards.
-  const name = input.name.replace(/[%_\\]/g, " ").replace(/\s+/g, " ").trim().toLowerCase().slice(0, 200);
-  if (name.length < 3) return [];
-  const number = input.collectorNumber?.trim() ? normalizeCollectorNumber(input.collectorNumber) : null;
-  const lang = input.lang?.trim() ? input.lang.trim().toLowerCase() : null;
-  const rows = await exec<{ id: string }>(buildNamedPrintingsSql(), [name, number, lang]);
-  return rows.map((row) => row.id);
+  return (await findNamedCard(exec, input))?.ids ?? [];
 }
