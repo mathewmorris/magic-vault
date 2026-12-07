@@ -95,6 +95,13 @@ const FLAG_ENV = {
    * until it's turned on there.
    */
   scanNameFirst: "NEXT_PUBLIC_FEATURE_SCAN_NAME_FIRST",
+  /**
+   * The scanner compares the set symbol at the size it was read, outline and
+   * holes included, and finds wide symbols like M12's box. Follows
+   * aiScanDebug while unset, so it's on in previews and off in production
+   * until it's turned on there.
+   */
+  scanSymbolSized: "NEXT_PUBLIC_FEATURE_SCAN_SYMBOL_SIZED",
 } as const;
 
 export type FeatureFlag = keyof typeof FLAG_ENV;
@@ -122,6 +129,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     deckToCollection: process.env.NEXT_PUBLIC_FEATURE_DECK_TO_COLLECTION,
     deckCombos: process.env.NEXT_PUBLIC_FEATURE_DECK_COMBOS,
     scanNameFirst: process.env.NEXT_PUBLIC_FEATURE_SCAN_NAME_FIRST,
+    scanSymbolSized: process.env.NEXT_PUBLIC_FEATURE_SCAN_SYMBOL_SIZED,
   };
 }
 
@@ -137,6 +145,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   deckToCollection: "aiScanDebug",
   deckCombos: "aiScanDebug",
   scanNameFirst: "aiScanDebug",
+  scanSymbolSized: "aiScanDebug",
 };
 
 /** Flags that are on while their own variable is unset (or blank). */
