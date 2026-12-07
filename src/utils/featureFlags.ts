@@ -95,6 +95,7 @@ const FLAG_ENV = {
    * previews and off in production until it's turned on there.
    */
   deckCopies: "NEXT_PUBLIC_FEATURE_DECK_COPIES",
+  /**
    * The scanner goes by the name first (Mat, Dec 6 2026): a rough name read
    * finds the card, then the set code, number, year and symbol pick the
    * printing, and when they can't it asks only which printing. Follows
