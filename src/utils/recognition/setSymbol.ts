@@ -11,6 +11,15 @@
  * The score is overlap over union (IoU) at the best of a few one-pixel
  * shifts, so a warp that's a pixel off doesn't cost the match.
  *
+ * Sized (the scanSymbolSized flag): a symbol on a card is about 25 px tall,
+ * so its thin gaps blur shut, and it has an outline (black on modern frames,
+ * white on old ones) that closes narrow notches. Filling both outlines in
+ * and comparing them at 32 px threw most of the shape away: on Mat's own
+ * cards the right set came first 1 time in 4. Sized, each set's symbol is
+ * drawn at the size it was read, grown by 0 to 2 px for the outline, and
+ * compared twice: filled in, and with its holes (the card's holes are the
+ * type line showing through, read in colourCues.ts). Right 4 times in 4.
+ *
  * Pure TypeScript, unit tested.
  */
 
@@ -22,6 +31,20 @@ export const SYMBOL_SIZE = 32;
 
 /** A filled outline scaled into SYMBOL_SIZE x SYMBOL_SIZE, centred. */
 export type SymbolMask = Uint8Array;
+
+/** A set's symbol as drawn from its SVG: ink coverage 0..255, row by row. */
+export type SymbolArt = { width: number; height: number; alpha: Uint8Array };
+
+/** A set's symbol to compare with: its filled outline, and its drawing when there is one. */
+export type SymbolReference = { mask: SymbolMask; art?: SymbolArt };
+
+/** How far (px, at the size read) a set's symbol is grown to stand in for its outline. */
+export const SYMBOL_GROWS = [0, 1, 2] as const;
+
+/** The filled outline of a reference, whichever kind it is. */
+export function referenceMask(reference: SymbolMask | SymbolReference): SymbolMask {
+  return reference instanceof Uint8Array ? reference : reference.mask;
+}
 
 /** Read off the card: how well each candidate set's symbol fits. */
 export type SetSymbolRead = {
@@ -175,16 +198,90 @@ export function symbolSimilarity(a: SymbolMask, b: SymbolMask): number {
   return best;
 }
 
-/** Score the card's symbol against each set's. Sets with no reference are left out. */
+/**
+ * A set's drawing at `side` px on its longer side (each pixel set when at
+ * least half its area is ink), then grown by `grow` px all round: what the
+ * symbol looks like on a card at that size, with an outline that wide.
+ */
+export function artAt(art: SymbolArt, side: number, grow: number): { mask: Uint8Array; width: number; height: number } {
+  const scale = Math.max(1, side) / Math.max(art.width, art.height);
+  const w = Math.max(1, Math.round(art.width * scale));
+  const h = Math.max(1, Math.round(art.height * scale));
+  const width = w + 2 * grow;
+  const height = h + 2 * grow;
+  let mask = new Uint8Array(width * height);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.floor((y / h) * art.height);
+    const y1 = Math.max(y0 + 1, Math.floor(((y + 1) / h) * art.height));
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.floor((x / w) * art.width);
+      const x1 = Math.max(x0 + 1, Math.floor(((x + 1) / w) * art.width));
+      let sum = 0;
+      for (let sy = y0; sy < y1; sy++) for (let sx = x0; sx < x1; sx++) sum += art.alpha[sy * art.width + sx]!;
+      if (sum / ((y1 - y0) * (x1 - x0)) > 127) mask[(y + grow) * width + x + grow] = 1;
+    }
+  }
+  for (let step = 0; step < grow; step++) {
+    const next = Uint8Array.from(mask);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (!mask[y * width + x]) continue;
+        if (x > 0) next[y * width + x - 1] = 1;
+        if (x < width - 1) next[y * width + x + 1] = 1;
+        if (y > 0) next[(y - 1) * width + x] = 1;
+        if (y < height - 1) next[(y + 1) * width + x] = 1;
+      }
+    }
+    mask = next;
+  }
+  return { mask, width, height };
+}
+
+/**
+ * 0..1: how well a set's drawing fits the symbol read off the card, drawn at
+ * the size it was read (see the top of this file). The filled outlines and,
+ * when the read has them, the holes count half each, at the outline width
+ * that fits best.
+ */
+export function sizedSimilarity(shape: SymbolShape, art: SymbolArt): number {
+  const filled = shapeToMask(shape);
+  if (!filled) return 0;
+  const ink = shape.ink ? normalizeSymbol(shape.ink, shape.width, shape.height) : null;
+  const side = Math.max(shape.width, shape.height);
+  let best = 0;
+  for (const grow of SYMBOL_GROWS) {
+    if (side - 2 * grow < 4) continue;
+    const drawn = artAt(art, side - 2 * grow, grow);
+    const reference = normalizeSymbol(fillHoles(Uint8Array.from(drawn.mask), drawn.width, drawn.height), drawn.width, drawn.height);
+    if (!reference) continue;
+    let score = symbolSimilarity(filled, reference);
+    if (ink) {
+      const holed = normalizeSymbol(drawn.mask, drawn.width, drawn.height);
+      score = (score + (holed ? symbolSimilarity(ink, holed) : 0)) / 2;
+    }
+    best = Math.max(best, score);
+  }
+  return best;
+}
+
+/**
+ * Score the card's symbol against each set's. Sets with no reference are
+ * left out. `sized` compares each set drawn at the size read, where its
+ * drawing came with it (see the top of this file).
+ */
 export function scoreSetSymbol(
   shape: SymbolShape,
-  references: Record<string, SymbolMask | null | undefined>,
+  references: Record<string, SymbolMask | SymbolReference | null | undefined>,
+  { sized = false }: { sized?: boolean } = {},
 ): SetSymbolRead | null {
   const read = shapeToMask(shape);
   if (!read) return null;
   const scores: Record<string, number> = {};
   for (const [code, reference] of Object.entries(references)) {
-    if (reference) scores[code.toLowerCase()] = Math.round(symbolSimilarity(read, reference) * 1000) / 1000;
+    if (!reference) continue;
+    const art = reference instanceof Uint8Array ? undefined : reference.art;
+    const score = sized && art ? sizedSimilarity(shape, art) : symbolSimilarity(read, referenceMask(reference));
+    scores[code.toLowerCase()] = Math.round(score * 1000) / 1000;
   }
   if (!Object.keys(scores).length) return null;
   const fill = Math.round(maskFill(read) * 1000) / 1000;
