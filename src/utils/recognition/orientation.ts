@@ -35,13 +35,22 @@
 
 import { isFeatureEnabled } from "~/utils/featureFlags";
 import type { ScanCard, ScanMatch, ScanMatchResult } from "~/server/api/routers/scan";
+
 import { readSetSymbolShape, sampleBorder, sampleRarityColour } from "./colourCues";
 import type { CollectorInfo } from "./collectorLine";
 import { rankRecognition, type RecognitionResult } from "./fuse";
 import { isSideways, rotateImage, type Orientation, type Quad } from "./geometry";
 import type { CardOcrResult } from "./ocr";
 import type { RgbaImage } from "./preprocess";
-import { candidateSets, scoreSetSymbol, shapeToMask, type SetSymbolRead, type SymbolMask } from "./setSymbol";
+import {
+  candidateSets,
+  normalizeSymbol,
+  scoreSetSymbol,
+  shapeToMask,
+  type SetSymbolRead,
+  type SymbolMask,
+  type SymbolReference,
+} from "./setSymbol";
 import { topSimilarity } from "./variants";
 import { cosineSimilarity } from "./vector";
 
@@ -187,7 +196,7 @@ export type OrientedRecognitionDeps = {
   /** scan.match (the caller adds the model id and limit). */
   match(input: OrientedMatchInput): Promise<ScanMatchResult>;
   /** Each set's symbol, to compare with the card's; left out, the symbol's shape isn't used. */
-  setSymbols?(codes: string[]): Promise<Record<string, SymbolMask | null>>;
+  setSymbols?(codes: string[]): Promise<Record<string, SymbolMask | SymbolReference | null>>;
   /**
    * A printing's own card picture, embedded like the camera's card; null when
    * it has none. Used to compare art when the server has no card pictures
@@ -207,7 +216,10 @@ export const MAX_PICTURES_COMPARED = 10;
 
 /** The set symbol as read off the card and how well each candidate set's fits. */
 export type SetSymbolOutcome = SetSymbolRead & {
-  /** The outline read off the card, normalised (setSymbol.ts SYMBOL_SIZE square). */
+  /**
+   * The outline read off the card, normalised (setSymbol.ts SYMBOL_SIZE
+   * square). Sized (scanSymbolSized), its ink: holes show as gaps.
+   */
   mask: SymbolMask;
 };
 
@@ -429,8 +441,10 @@ async function withCardPictures(found: OrientedRecognition, deps: OrientedRecogn
  */
 async function withSetSymbol(found: OrientedRecognition, deps: OrientedRecognitionDeps): Promise<OrientedRecognition> {
   if (!deps.setSymbols || found.orientation === 90 || found.orientation === 270) return found;
-  const shape = readSetSymbolShape(found.card);
-  const mask = shape && shapeToMask(shape);
+  const sized = isFeatureEnabled("scanSymbolSized");
+  const shape = readSetSymbolShape(found.card, { wide: sized });
+  const inkMask = sized && shape?.ink ? normalizeSymbol(shape.ink, shape.width, shape.height) : null;
+  const mask = shape && (inkMask ?? shapeToMask(shape));
   if (!shape || !mask) return found;
   const codes = candidateSets([
     ...found.result.candidates.map((c) => c.card),
@@ -439,14 +453,14 @@ async function withSetSymbol(found: OrientedRecognition, deps: OrientedRecogniti
     ...found.server.matches.map((m) => m.card),
   ]);
   if (codes.length === 0) return found;
-  let references: Record<string, SymbolMask | null>;
+  let references: Record<string, SymbolMask | SymbolReference | null>;
   try {
     references = await deps.setSymbols(codes);
   } catch (error) {
     console.warn("Set symbols didn't load; ranking without them", error);
     return found;
   }
-  const read = scoreSetSymbol(shape, references);
+  const read = scoreSetSymbol(shape, references, { sized });
   if (!read) return found;
   return {
     ...found,

@@ -388,7 +388,11 @@ type Component = {
  * over. The set symbol has a black outline, so its inside is never reached
  * even when it's the same colour as the type line around it.
  */
-function findBlobs(rgb: Float32Array, w: number, h: number): { blobs: Component[]; background: number } {
+function findBlobs(
+  rgb: Float32Array,
+  w: number,
+  h: number,
+): { blobs: Component[]; background: number; isBackground: Uint8Array } {
   const n = w * h;
   const isBackground = new Uint8Array(n);
   const origin = new Int32Array(n);
@@ -461,7 +465,7 @@ function findBlobs(rgb: Float32Array, w: number, h: number): { blobs: Component[
     }
     blobs.push(blob);
   }
-  return { blobs, background };
+  return { blobs, background, isBackground };
 }
 
 const RARITY_BY_COLOUR = { silver: "uncommon", gold: "rare", orange: "mythic" } as const;
@@ -481,6 +485,8 @@ type LocatedSymbol = {
   rgb: Float32Array;
   n: number;
   symbol: Component;
+  /** 1 where the region's pixel is type line reached from its edge. */
+  isBackground: Uint8Array;
   /** Lower when the symbol is cut by the region's top or bottom. */
   edgeFactor: number;
 };
@@ -491,12 +497,12 @@ type LocatedSymbol = {
  * (only background reached from the region's edges is left out), so the blob
  * is the symbol's filled outline.
  */
-function locateSetSymbol(img: RgbaImage): LocatedSymbol | null {
+function locateSetSymbol(img: RgbaImage, { wide = false } = {}): LocatedSymbol | null {
   const check = checkImage(img);
   if (!check) return null;
   const { rect, rgb, n } = readRegion(img, CARD_REGIONS.setSymbol, check.scale);
   if (n === 0) return null;
-  const { blobs, background } = findBlobs(rgb, rect.width, rect.height);
+  const { blobs, background, isBackground } = findBlobs(rgb, rect.width, rect.height);
   // On the type line the background is most of the region. Art or a busy
   // frame there means this isn't an M15 or 2003 type line.
   if (background < n * 0.3) return null;
@@ -508,10 +514,11 @@ function locateSetSymbol(img: RgbaImage): LocatedSymbol | null {
   const significant = blobs.filter((blob) => blob.pixels.length >= n * 0.02);
 
   // A set symbol is 20 to 35 px wide and 20 to 24 px tall at 488x680; allow
-  // for wide symbols and a warp that's a bit off.
+  // for wide symbols and a warp that's a bit off. `wide` also lets in the
+  // widest ones, like M12's box (about 51 px).
   const minHeight = img.height * 0.018;
   const maxHeight = img.height * 0.06;
-  const maxWidth = img.width * 0.1;
+  const maxWidth = img.width * (wide ? WIDE_SYMBOL : 0.1);
   const shaped = significant.filter((blob) => {
     const bw = blob.maxX - blob.minX + 1;
     const bh = blob.maxY - blob.minY + 1;
@@ -534,7 +541,52 @@ function locateSetSymbol(img: RgbaImage): LocatedSymbol | null {
   const pool = inside.length ? inside : shaped;
   if (!pool.length) return null;
   const symbol = pool.reduce((best, blob) => (blob.pixels.length > best.pixels.length ? blob : best));
-  return { check, rect, rgb, n, symbol, edgeFactor: symbol.touchesTopOrBottom ? 0.6 : 1 };
+  return { check, rect, rgb, n, symbol, isBackground, edgeFactor: symbol.touchesTopOrBottom ? 0.6 : 1 };
+}
+
+/** Widest a set symbol can be, as a share of the card's width, when wide ones are let in. */
+const WIDE_SYMBOL = 0.13;
+/** Type line pixels within this many pixels of the symbol give its colour. */
+const INK_RING = 4;
+/**
+ * A pixel inside the outline this far (RGB) from the type line is the
+ * symbol's. Tried 25 to 80 on Mat's cards; 35 had the best worst case.
+ */
+const INK_DISTANCE = 35;
+
+/**
+ * The symbol's ink inside its filled outline: what doesn't match the type
+ * line right around it. Null when there's too little type line nearby to
+ * tell its colour.
+ */
+function symbolInk(
+  rgb: Float32Array,
+  w: number,
+  h: number,
+  isBackground: Uint8Array,
+  symbol: Component,
+  mask: Uint8Array,
+): Uint8Array | null {
+  const x0 = Math.max(0, symbol.minX - INK_RING);
+  const x1 = Math.min(w - 1, symbol.maxX + INK_RING);
+  const y0 = Math.max(0, symbol.minY - INK_RING);
+  const y1 = Math.min(h - 1, symbol.maxY + INK_RING);
+  const near: number[] = [];
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (isBackground[y * w + x]) near.push(y * w + x);
+  if (near.length < 12) return null;
+  const line = [0, 1, 2].map((c) => {
+    const values = near.map((k) => rgb[k * 3 + c]!).sort((a, b) => a - b);
+    return values[Math.floor(values.length / 2)]!;
+  }) as Rgb;
+  const width = symbol.maxX - symbol.minX + 1;
+  const ink = new Uint8Array(mask.length);
+  for (let k = 0; k < mask.length; k++) {
+    if (!mask[k]) continue;
+    const x = (k % width) + symbol.minX;
+    const y = Math.floor(k / width) + symbol.minY;
+    if (distance(rgb, y * w + x, line) >= INK_DISTANCE) ink[k] = 1;
+  }
+  return ink;
 }
 
 /** The set symbol's shape as read off the card. */
@@ -545,16 +597,23 @@ export type SymbolShape = {
   height: number;
   /** 0..1: how far to trust the outline (small, cut off, dark or blurry reads lower). */
   quality: number;
+  /**
+   * The symbol's own ink, same size as mask: the pixels inside the outline
+   * that don't match the type line around it. Gaps and holes in the symbol
+   * show the type line, so they're 0 here where the mask fills them in.
+   */
+  ink?: Uint8Array;
 };
 
 /**
  * The set symbol's outline, for matching against each set's symbol (see
  * setSymbol.ts). Null when there's no symbol-shaped blob on the type line.
+ * `wide` lets in symbols wider than most (see locateSetSymbol).
  */
-export function readSetSymbolShape(img: RgbaImage): SymbolShape | null {
-  const found = locateSetSymbol(img);
+export function readSetSymbolShape(img: RgbaImage, { wide = false } = {}): SymbolShape | null {
+  const found = locateSetSymbol(img, { wide });
   if (!found) return null;
-  const { check, rect, n, symbol, edgeFactor } = found;
+  const { check, rect, rgb, n, symbol, edgeFactor, isBackground } = found;
   const width = symbol.maxX - symbol.minX + 1;
   const height = symbol.maxY - symbol.minY + 1;
   const mask = new Uint8Array(width * height);
@@ -566,7 +625,9 @@ export function readSetSymbolShape(img: RgbaImage): SymbolShape | null {
   const sizeFactor = clamp01(symbol.pixels.length / (n * 0.08));
   const imageFactor = check.exposure * (0.4 + 0.6 * check.sharpness);
   const quality = clamp01(sizeFactor * imageFactor * edgeFactor);
-  return quality < MIN_QUALITY ? null : { mask, width, height, quality };
+  if (quality < MIN_QUALITY) return null;
+  const ink = symbolInk(rgb, rect.width, rect.height, isBackground, symbol, mask);
+  return { mask, width, height, quality, ...(ink ? { ink } : {}) };
 }
 
 /**
