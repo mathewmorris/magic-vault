@@ -6,6 +6,7 @@ import AddCardPicker, { type PickedName } from "~/components/AddCardPicker";
 import { mutedText } from "~/components/home/styles";
 import { iconButton, textInput } from "./ui";
 import { searchInputProps } from "~/components/searchInputProps";
+import { isFeatureEnabled } from "~/utils/featureFlags";
 
 type AddCardsPanelProps = {
   collectionId: string;
@@ -87,6 +88,7 @@ export default function AddCardsPanel({ collectionId, owned, onAdd, onClose }: A
             onAdd(card.id);
             setAdded((current) => current + 1);
           }}
+          elsewhere={isFeatureEnabled("deckCopies") ? {} : undefined}
         />
       </div>
     </aside>

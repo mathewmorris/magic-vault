@@ -27,7 +27,7 @@ import {
   type DeckFormat,
 } from "~/utils/deck/checkDeck";
 import { addTargetsFor, boardsFor, deckCardView, deckSummary } from "~/utils/deck/deckCardView";
-import { type OwnershipEntry } from "~/utils/deck/ownership";
+import { copiesCaveat, type OwnershipEntry } from "~/utils/deck/ownership";
 import { isFeatureEnabled } from "~/utils/featureFlags";
 import { formatUsd, type Finish } from "~/utils/price";
 import { mutationErrorMessage } from "~/utils/toastMessages";
@@ -47,6 +47,7 @@ function deckLabel(name: string | null | undefined) {
 }
 
 const PROBLEMS_ID = "deck-problems";
+
 
 export default function DeckPage() {
   const router = useRouter();
@@ -120,6 +121,17 @@ export default function DeckPage() {
     });
   }
 
+  function setCachedProxies(cardId: string, board: DeckBoard, proxies: number) {
+    return changeCache((deck) => ({
+      ...deck,
+      cards: deck.cards.map((entry) =>
+        entry.card.id === cardId && entry.board === board
+          ? { ...entry, proxies: Math.max(0, Math.min(proxies, entry.count)) }
+          : entry,
+      ),
+    }));
+  }
+
   function setCachedFinish(cardId: string, board: DeckBoard, finish: Finish) {
     return changeCache((deck) => ({
       ...deck,
@@ -167,6 +179,19 @@ export default function DeckPage() {
     onError: (_error, _input, context) => rollback(context),
     onSettled: () => utils.deck.getById.invalidate({ id }),
   });
+  const setProxies = api.deck.setProxies.useMutation({
+    onMutate: ({ cardId, board, proxies }) => setCachedProxies(cardId, board ?? "main", proxies),
+    onError: (_error, _input, context) => rollback(context),
+    onSettled: () => refreshDeck(),
+  });
+  const setBuilt = api.deck.setBuilt.useMutation({
+    onMutate: async ({ built }) => changeCache((deck) => ({ ...deck, built })),
+    onError: (_error, _input, context) => rollback(context),
+    onSettled: () => Promise.all([utils.deck.getById.invalidate({ id }), utils.deck.getAll.invalidate()]),
+  });
+  // Copies you own and where they are (built decks, proxies): behind a flag
+  // until Mat turns it on in production.
+  const deckCopies = isFeatureEnabled("deckCopies");
   // Foil marks are behind a flag until Mat turns them on in production.
   const deckFoil = isFeatureEnabled("deckFoil");
   // Adding the deck's cards to a collection (issue 157), same deal.
@@ -308,7 +333,8 @@ export default function DeckPage() {
   const owned = ownershipQuery.data?.totals;
   // Name and notes errors show next to their fields, and delete, recover and
   // permanent delete errors show as toasts, so they aren't repeated here.
-  const actionError = addCard.error ?? removeCard.error ?? moveCard.error ?? setFinish.error ?? setFormat.error;
+  const actionError =
+    addCard.error ?? removeCard.error ?? moveCard.error ?? setFinish.error ?? setProxies.error ?? setBuilt.error ?? setFormat.error;
 
   function openImport() {
     setImporting(true);
@@ -346,6 +372,21 @@ export default function DeckPage() {
               disabled={!editable || setFormat.isLoading}
               onChange={(format: DeckFormat) => setFormat.mutate({ id: deck.id, format })}
             />
+            {deckCopies && (
+              <label
+                className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-semibold"
+                title="Put together with real cards. Its copies show as taken on your other decks."
+              >
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-pink-600"
+                  checked={deck.built}
+                  disabled={!editable || setBuilt.isLoading}
+                  onChange={(e) => setBuilt.mutate({ id: deck.id, built: e.target.checked })}
+                />
+                Built
+              </label>
+            )}
           </div>
           {!empty && (
             <p className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-sm ${mutedText}`}>
@@ -393,6 +434,9 @@ export default function DeckPage() {
                 >
                   Own {owned.owned} of {owned.needed}
                 </span>
+              )}
+              {deckCopies && owned && (owned.proxies > 0 || owned.inOtherDecks > 0) && (
+                <span className="text-xs">{copiesCaveat(owned.proxies, owned.inOtherDecks)}</span>
               )}
             </p>
           )}
@@ -583,6 +627,11 @@ export default function DeckPage() {
                   onIncrement={(cardId, board) => addCard.mutate({ deckId: deck.id, cardId, board })}
                   onDecrement={(cardId, board) => removeCard.mutate({ deckId: deck.id, cardId, board })}
                   onMove={(cardId, from, to) => moveCard.mutate({ deckId: deck.id, cardId, from, to })}
+                  onSetProxies={
+                    deckCopies
+                      ? (cardId, board, proxies) => setProxies.mutate({ deckId: deck.id, cardId, board, proxies })
+                      : undefined
+                  }
                   onSetFinish={
                     deckFoil
                       ? (cardId, board, finish) => setFinish.mutate({ deckId: deck.id, cardId, board, finish })
@@ -618,6 +667,7 @@ export default function DeckPage() {
             format={deck.format}
             boards={addTargetsFor(boards, deck.format)}
             inDeck={inDeck}
+            deckId={deck.id}
             onAdd={(cardId, board) => addCard.mutateAsync({ deckId: deck.id, cardId, board })}
             onUndo={(cardId, board) => removeCard.mutate({ deckId: deck.id, cardId, board })}
             onClose={() => setAdding(false)}

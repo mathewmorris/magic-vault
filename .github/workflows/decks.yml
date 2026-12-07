@@ -43,6 +43,8 @@ jobs:
       NEXT_PUBLIC_FEATURE_DECK_STACKS: "on"
       # Add to collection from a deck page (issue 157), like on previews.
       NEXT_PUBLIC_FEATURE_DECK_TO_COLLECTION: "on"
+      # Owned copies while building: built decks, proxies (Dec 6), like on previews.
+      NEXT_PUBLIC_FEATURE_DECK_COPIES: "on"
     steps:
       - uses: actions/checkout@v5
 
@@ -70,7 +72,7 @@ jobs:
           npm run start > e2e-out/server.log 2>&1 &
           for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:3000 && break; sleep 1; done
           curl -sf -o /dev/null http://localhost:3000 || { cat e2e-out/server.log; exit 1; }
-          E2E_SHOTS=e2e-out npx playwright test e2e/decks-list.spec.ts e2e/deck-page.spec.ts e2e/deck-stats.spec.ts e2e/deck-import.spec.ts e2e/deck-card-views.spec.ts e2e/deck-to-collection.spec.ts e2e/cards-search.spec.ts --reporter=list --retries=1 --workers=1
+          E2E_SHOTS=e2e-out npx playwright test e2e/decks-list.spec.ts e2e/deck-page.spec.ts e2e/deck-stats.spec.ts e2e/deck-import.spec.ts e2e/deck-card-views.spec.ts e2e/deck-to-collection.spec.ts e2e/deck-copies.spec.ts e2e/cards-search.spec.ts --reporter=list --retries=1 --workers=1
 
       - name: Server log
         if: failure()

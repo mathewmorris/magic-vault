@@ -7,6 +7,7 @@ import { mutedText } from "~/components/home/styles";
 import { type DeckBoard } from "~/utils/deck/checkDeck";
 import { boardLabel } from "~/utils/deck/deckCardView";
 import { searchInputProps } from "~/components/searchInputProps";
+import { isFeatureEnabled } from "~/utils/featureFlags";
 
 type DeckAddPanelProps = {
   /** The deck's format, for board names. */
@@ -20,6 +21,8 @@ type DeckAddPanelProps = {
   /** Takes back one copy added from this panel. */
   onUndo: (cardId: string, board: DeckBoard) => void;
   onClose: () => void;
+  /** This deck's id, so the "which decks hold it" line can leave it out. */
+  deckId?: string;
 };
 
 type LastAdded = { key: number; cardId: string; label: string; board: DeckBoard };
@@ -35,7 +38,7 @@ function printingLabel(card: PrintingRow) {
  * Card search that stays beside the deck (a bottom sheet on a phone): pick a
  * card name, then the printing, and it goes on whichever board you picked.
  */
-export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, onClose }: DeckAddPanelProps) {
+export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, onClose, deckId }: DeckAddPanelProps) {
   const [input, setInput] = useState("");
   const [name, setName] = useState("");
   const [picked, setPicked] = useState<PickedName | null>(null);
@@ -156,6 +159,7 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
           }}
           addLabel={(card) => `Add ${printingLabel(card)} to ${boardLabel(target, format)}`}
           onAdd={add}
+          elsewhere={isFeatureEnabled("deckCopies") ? { skipDeckId: deckId } : undefined}
         />
       </div>
     </aside>

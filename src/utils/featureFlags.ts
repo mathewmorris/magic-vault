@@ -88,6 +88,14 @@ const FLAG_ENV = {
    */
   deckCombos: "NEXT_PUBLIC_FEATURE_DECK_COMBOS",
   /**
+   * Copies you own and where they are (Mat and Reid, Dec 6): a Built
+   * checkbox on decks, proxies on deck cards, a mark on a card whose copy is
+   * sitting in another built deck (tap it to see which), and owned counts in
+   * the add-cards panels. Follows aiScanDebug while unset, so it's on in
+   * previews and off in production until it's turned on there.
+   */
+  deckCopies: "NEXT_PUBLIC_FEATURE_DECK_COPIES",
+  /**
    * The scanner goes by the name first (Mat, Dec 6 2026): a rough name read
    * finds the card, then the set code, number, year and symbol pick the
    * printing, and when they can't it asks only which printing. Follows
@@ -128,6 +136,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     judgeAsk: process.env.NEXT_PUBLIC_FEATURE_JUDGE_ASK,
     deckToCollection: process.env.NEXT_PUBLIC_FEATURE_DECK_TO_COLLECTION,
     deckCombos: process.env.NEXT_PUBLIC_FEATURE_DECK_COMBOS,
+    deckCopies: process.env.NEXT_PUBLIC_FEATURE_DECK_COPIES,
     scanNameFirst: process.env.NEXT_PUBLIC_FEATURE_SCAN_NAME_FIRST,
     scanSymbolSized: process.env.NEXT_PUBLIC_FEATURE_SCAN_SYMBOL_SIZED,
   };
@@ -144,6 +153,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   judgeAsk: "aiScanDebug",
   deckToCollection: "aiScanDebug",
   deckCombos: "aiScanDebug",
+  deckCopies: "aiScanDebug",
   scanNameFirst: "aiScanDebug",
   scanSymbolSized: "aiScanDebug",
 };
