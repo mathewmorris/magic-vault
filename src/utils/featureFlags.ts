@@ -95,6 +95,13 @@ const FLAG_ENV = {
    * previews and off in production until it's turned on there.
    */
   deckCopies: "NEXT_PUBLIC_FEATURE_DECK_COPIES",
+   * The scanner goes by the name first (Mat, Dec 6 2026): a rough name read
+   * finds the card, then the set code, number, year and symbol pick the
+   * printing, and when they can't it asks only which printing. Follows
+   * aiScanDebug while unset, so it's on in previews and off in production
+   * until it's turned on there.
+   */
+  scanNameFirst: "NEXT_PUBLIC_FEATURE_SCAN_NAME_FIRST",
 } as const;
 
 export type FeatureFlag = keyof typeof FLAG_ENV;
@@ -122,6 +129,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     deckToCollection: process.env.NEXT_PUBLIC_FEATURE_DECK_TO_COLLECTION,
     deckCombos: process.env.NEXT_PUBLIC_FEATURE_DECK_COMBOS,
     deckCopies: process.env.NEXT_PUBLIC_FEATURE_DECK_COPIES,
+    scanNameFirst: process.env.NEXT_PUBLIC_FEATURE_SCAN_NAME_FIRST,
   };
 }
 
@@ -137,6 +145,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   deckToCollection: "aiScanDebug",
   deckCombos: "aiScanDebug",
   deckCopies: "aiScanDebug",
+  scanNameFirst: "aiScanDebug",
 };
 
 /** Flags that are on while their own variable is unset (or blank). */

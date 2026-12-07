@@ -44,12 +44,14 @@ const mockDeckRemove = jest.fn((_input: unknown) => Promise.resolve({ removed: t
 const mockDeckMove = jest.fn((_input: unknown) => Promise.resolve({}));
 const mockDecks: { id: string; name: string; cardCount: number }[] = [];
 
+const mockReportMiss = jest.fn();
 jest.mock("~/utils/api", () => ({
   api: {
     useUtils: () => ({ scan: { match: { fetch: mockFetch } } }),
     scan: {
       status: { useQuery: () => mockState.status },
       runCards: { useQuery: () => ({ data: mockRunCards }) },
+      reportMiss: { useMutation: () => ({ mutate: mockReportMiss }) },
     },
     deck: {
       getAll: { useQuery: () => ({ data: mockDecks }) },
@@ -234,7 +236,7 @@ const mockRemove = jest.fn();
 const mockSetRunDeck = jest.fn();
 
 type HarnessProps = {
-  onUnavailable?: (notice: string) => void;
+  onUnavailable?: (notice: string, reason?: string) => void;
   debug?: boolean;
   auth?: "signed-in" | "signed-out" | "loading";
   collectionName?: string | null;
@@ -494,7 +496,10 @@ describe("AiScanner", () => {
     render(<Harness onUnavailable={onUnavailable} />);
 
     await waitFor(() => expect(onUnavailable).toHaveBeenCalledTimes(1));
-    expect(onUnavailable).toHaveBeenCalledWith(expect.stringMatching(/didn't load/));
+    expect(onUnavailable).toHaveBeenCalledWith(
+      expect.stringMatching(/didn't load/),
+      expect.stringMatching(/card finder: WebAssembly is not supported/),
+    );
   });
 
   test("a confident scan locks on, signals and adds the card by itself", async () => {

@@ -668,7 +668,7 @@ export default function DeckPage() {
             boards={addTargetsFor(boards, deck.format)}
             inDeck={inDeck}
             deckId={deck.id}
-            onAdd={(cardId, board) => addCard.mutate({ deckId: deck.id, cardId, board })}
+            onAdd={(cardId, board) => addCard.mutateAsync({ deckId: deck.id, cardId, board })}
             onUndo={(cardId, board) => removeCard.mutate({ deckId: deck.id, cardId, board })}
             onClose={() => setAdding(false)}
           />

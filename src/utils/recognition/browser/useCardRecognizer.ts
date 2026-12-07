@@ -81,6 +81,32 @@ function timed<A extends unknown[], R>(timings: StepTimings, step: StepName, run
   };
 }
 
+/** An error's message, or what was thrown when it isn't an Error (wasm aborts throw strings and numbers). */
+export function errorText(error: unknown): string {
+  if (error instanceof Error) return error.message || error.name || "The card scanner didn't load.";
+  if (typeof error === "string" && error) return error;
+  if (error === undefined || error === null) return "The card scanner didn't load.";
+  try {
+    return JSON.stringify(error) ?? String(error);
+  } catch {
+    return String(error);
+  }
+}
+
+/** Put which part failed in front of its error, so the reason says where it broke. */
+function named<T>(part: string, promise: Promise<T>): Promise<T> {
+  return promise.catch((error: unknown) => {
+    throw new Error(`${part}: ${errorText(error)}`, { cause: error });
+  });
+}
+
+function settle<T>(promise: Promise<T>): Promise<PromiseSettledResult<T>> {
+  return promise.then(
+    (value) => ({ status: "fulfilled", value }),
+    (reason: unknown) => ({ status: "rejected", reason }),
+  );
+}
+
 type Engine = { detector: CardDetector; embedder: Embedder; ocr: CardOcr | null };
 
 /** How many image matches to ask the server for. */
@@ -101,45 +127,57 @@ export function useCardRecognizer() {
     const generation = generationRef.current;
     const stale = () => generationRef.current !== generation;
 
-    // Three parts; OCR reports its own download progress.
-    const parts = { detector: 0, embedder: 0, ocr: 0 };
-    const report = () => {
-      if (stale()) return;
-      const waitingOn = [
-        parts.detector < 1 ? "card finder" : null,
-        parts.embedder < 1 ? "card matcher" : null,
-        parts.ocr < 1 ? "text reader" : null,
-      ].filter((part): part is string => part !== null);
-      setState({ status: "loading", progress: (parts.detector + parts.embedder + parts.ocr) / 3, waitingOn });
-    };
-    report();
+    /**
+     * One try at loading all three parts. All at once is quicker; one at a
+     * time needs less memory at its peak, which is what a phone runs out of.
+     */
+    const attempt = async (oneAtATime: boolean): Promise<boolean> => {
+      // Three parts; OCR reports its own download progress.
+      const parts = { detector: 0, embedder: 0, ocr: 0 };
+      const report = () => {
+        if (stale()) return;
+        const waitingOn = [
+          parts.detector < 1 ? "card finder" : null,
+          parts.embedder < 1 ? "card matcher" : null,
+          parts.ocr < 1 ? "text reader" : null,
+        ].filter((part): part is string => part !== null);
+        setState({ status: "loading", progress: (parts.detector + parts.embedder + parts.ocr) / 3, waitingOn });
+      };
+      report();
 
-    const promise = (async () => {
-      const detectorPromise = createCardDetector({ pose: POSE_MODEL, useOpenCv: true }).then((d) => {
-        parts.detector = 1;
-        report();
-        return d;
-      });
-      const embedderPromise = createEmbedder(EMBED_MODEL).then((e) => {
-        parts.embedder = 1;
-        report();
-        return e;
-      });
-      const ocrPromise = createCardOcr((progress) => {
-        parts.ocr = progress;
-        report();
-      }).catch((error: unknown) => {
-        console.error("OCR failed to start; scanning by image only", error);
-        parts.ocr = 1;
-        report();
-        return null;
-      });
+      const startDetector = () =>
+        named("card finder", createCardDetector({ pose: POSE_MODEL, useOpenCv: true })).then((d) => {
+          parts.detector = 1;
+          report();
+          return d;
+        });
+      const startEmbedder = () =>
+        named("card matcher", createEmbedder(EMBED_MODEL)).then((e) => {
+          parts.embedder = 1;
+          report();
+          return e;
+        });
+      const startOcr = () =>
+        createCardOcr((progress) => {
+          parts.ocr = progress;
+          report();
+        }).catch((error: unknown) => {
+          console.error("OCR failed to start; scanning by image only", error);
+          parts.ocr = 1;
+          report();
+          return null;
+        });
 
-      const [detector, embedder, ocr] = await Promise.allSettled([
-        detectorPromise,
-        embedderPromise,
-        ocrPromise,
-      ]);
+      let detector: PromiseSettledResult<CardDetector>;
+      let embedder: PromiseSettledResult<Embedder>;
+      let ocr: PromiseSettledResult<CardOcr | null>;
+      if (oneAtATime) {
+        detector = await settle(startDetector());
+        embedder = await settle(startEmbedder());
+        ocr = await settle(startOcr());
+      } else {
+        [detector, embedder, ocr] = await Promise.allSettled([startDetector(), startEmbedder(), startOcr()]);
+      }
       if (detector.status === "rejected" || embedder.status === "rejected") {
         if (detector.status === "fulfilled") detector.value.dispose();
         if (embedder.status === "fulfilled") embedder.value.dispose();
@@ -164,16 +202,28 @@ export function useCardRecognizer() {
       engineRef.current = engine;
       setState({ status: "ready", ocr: engine.ocr !== null, detectorKinds: [...engine.detector.kinds] });
       return true;
-    })().catch((error: unknown) => {
-      console.error("Card scanner failed to load", error);
-      if (stale()) return false;
-      loadingRef.current = null;
-      setState({
-        status: "failed",
-        error: error instanceof Error ? error.message : "The card scanner didn't load.",
+    };
+
+    const promise = attempt(false)
+      .catch(async (first: unknown) => {
+        if (stale()) return false;
+        // Try once more, one part at a time, before giving up on this device.
+        console.warn("Card scanner failed to load; trying again one part at a time", first);
+        try {
+          return await attempt(true);
+        } catch (second) {
+          const a = errorText(first);
+          const b = errorText(second);
+          throw new Error(a === b ? b : `${b} (first try: ${a})`, { cause: second });
+        }
+      })
+      .catch((error: unknown) => {
+        console.error("Card scanner failed to load", error);
+        if (stale()) return false;
+        loadingRef.current = null;
+        setState({ status: "failed", error: errorText(error) });
+        return false;
       });
-      return false;
-    });
 
     loadingRef.current = promise;
     return promise;
@@ -222,7 +272,14 @@ export function useCardRecognizer() {
    * (see ../orientation.ts).
    */
   const recognize = useCallback(
-    async (frames: RgbaImage[], options: { allowGuideFallback: boolean }): Promise<RecognitionOutcome> => {
+    async (
+      frames: RgbaImage[],
+      options: {
+        allowGuideFallback: boolean;
+        /** False when the server has no card pictures indexed (see ../orientation.ts). */
+        imageIndex?: boolean;
+      },
+    ): Promise<RecognitionOutcome> => {
       const engine = engineRef.current;
       if (!engine) throw new Error("The card scanner isn't loaded yet");
 
@@ -293,6 +350,7 @@ export function useCardRecognizer() {
           cardPicture: timed(timings, "pictures", (card: ScanCard, face: number) =>
             cardPictureEmbedding(card, face, (image) => engine.embedder.embed(image)),
           ),
+          imageIndex: options.imageIndex ?? true,
         },
       );
       return {

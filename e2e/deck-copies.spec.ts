@@ -133,6 +133,8 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
     await page.getByRole("button", { name: "Add cards", exact: true }).first().click();
     const addPanel = page.getByRole("complementary", { name: "Add cards" });
     await addPanel.getByLabel("Card name").fill("Shivan Dragon");
+    // First the card name, then its printings, which carry the line.
+    await addPanel.getByRole("button", { name: "Pick a printing of Shivan Dragon", exact: true }).click();
     await expect(addPanel.getByText(`Own 2 · in ${builtName} (built)`).first()).toBeVisible();
     await shot(page, "deck-copies-add-panel");
 
@@ -141,6 +143,8 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
     await page.getByRole("button", { name: "Add cards", exact: true }).first().click();
     const collectionPanel = page.getByRole("complementary", { name: "Add cards" });
     await collectionPanel.getByLabel("Card name").fill("Shivan Dragon");
+    // First the card name, then its printings, which carry the line.
+    await collectionPanel.getByRole("button", { name: "Pick a printing of Shivan Dragon", exact: true }).click();
     await expect(collectionPanel.getByText(new RegExp(`^Own 2 · in .*${builtName} \\(built\\)`)).first()).toBeVisible();
     await shot(page, "deck-copies-collection-panel");
 

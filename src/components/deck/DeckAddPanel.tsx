@@ -1,17 +1,13 @@
 "use client";
 
-import Image from "next/image";
-import { useEffect, useState } from "react";
-import Spinner from "~/components/Spinner";
-import { chip, iconButton, RARITY_TEXT, textInput } from "~/components/collection/ui";
+import { useEffect, useRef, useState } from "react";
+import AddCardPicker, { type PickedName, type PrintingRow } from "~/components/AddCardPicker";
+import { chip, iconButton, textInput } from "~/components/collection/ui";
 import { mutedText } from "~/components/home/styles";
-import { api } from "~/utils/api";
-import { smallImageUrl } from "~/utils/cardImage";
 import { type DeckBoard } from "~/utils/deck/checkDeck";
 import { boardLabel } from "~/utils/deck/deckCardView";
-import { isFeatureEnabled } from "~/utils/featureFlags";
-import { ownedElsewhereLabel } from "~/utils/ownedLabel";
 import { searchInputProps } from "~/components/searchInputProps";
+import { isFeatureEnabled } from "~/utils/featureFlags";
 
 type DeckAddPanelProps = {
   /** The deck's format, for board names. */
@@ -20,59 +16,75 @@ type DeckAddPanelProps = {
   boards: DeckBoard[];
   /** Copies of each card in the deck on any board, by card id. */
   inDeck: Map<string, number>;
-  /** This deck, left out of the "in other decks" line. */
-  deckId?: string;
-  onAdd: (cardId: string, board: DeckBoard) => void;
+  /** Adds one copy; resolves once the deck has it, rejects if the add failed. */
+  onAdd: (cardId: string, board: DeckBoard) => Promise<unknown>;
   /** Takes back one copy added from this panel. */
   onUndo: (cardId: string, board: DeckBoard) => void;
   onClose: () => void;
+  /** This deck's id, so the "which decks hold it" line can leave it out. */
+  deckId?: string;
 };
 
-type Added = { key: number; cardId: string; name: string; board: DeckBoard };
+type LastAdded = { key: number; cardId: string; label: string; board: DeckBoard };
 
 const SEARCH_DELAY_MS = 300;
-const RESULTS = 24;
-const RECENT = 5;
+
+/** "Lightning Bolt (SLD 901)": the printing, as the add line names it. */
+function printingLabel(card: PrintingRow) {
+  return `${card.name} (${card.set?.toUpperCase() ?? "?"} ${card.collector_number ?? ""})`.replace(" )", ")");
+}
 
 /**
- * Card search that stays beside the deck (a bottom sheet on a phone), so you
- * can add card after card to whichever board you picked.
+ * Card search that stays beside the deck (a bottom sheet on a phone): pick a
+ * card name, then the printing, and it goes on whichever board you picked.
  */
-export default function DeckAddPanel({ format, boards, inDeck, deckId, onAdd, onUndo, onClose }: DeckAddPanelProps) {
+export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, onClose, deckId }: DeckAddPanelProps) {
   const [input, setInput] = useState("");
   const [name, setName] = useState("");
+  const [picked, setPicked] = useState<PickedName | null>(null);
   const [board, setBoard] = useState<DeckBoard>("main");
-  // Cards added since the panel opened, newest first, so a mis-tap is easy to take back.
-  const [added, setAdded] = useState<Added[]>([]);
-  const [nextKey, setNextKey] = useState(0);
+  // The last add, on one line with an Undo. The deck itself lists everything added.
+  const [last, setLast] = useState<LastAdded | null>(null);
+  const nextKey = useRef(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Mirrors `input` so an add that lands later can tell whether the box changed meanwhile.
+  const inputNow = useRef(input);
+  useEffect(() => {
+    inputNow.current = input;
+  }, [input]);
 
   useEffect(() => {
     const timer = setTimeout(() => setName(input.trim()), SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
   }, [input]);
 
-  const search = api.card.search.useQuery(
-    { name, limit: RESULTS },
-    { enabled: name.length >= 2, keepPreviousData: true, staleTime: 60_000 },
-  );
-  const results = name.length >= 2 ? (search.data?.items ?? []) : [];
-  // How many you own of each result, and where (Mat's ask, Dec 6).
-  const copies = isFeatureEnabled("deckCopies");
-  const owned = api.card.owned.useQuery(
-    { cardIds: results.map((card) => card.id) },
-    { enabled: copies && results.length > 0, keepPreviousData: true, staleTime: 30_000 },
-  );
-  const picked = boards.includes(board) ? board : "main";
+  const target = boards.includes(board) ? board : "main";
 
-  function add(cardId: string, cardName: string) {
-    onAdd(cardId, picked);
-    setAdded((current) => [{ key: nextKey, cardId, name: cardName, board: picked }, ...current]);
-    setNextKey((key) => key + 1);
+  function add(card: PrintingRow) {
+    const typed = input;
+    const key = nextKey.current++;
+    setLast({ key, cardId: card.id, label: printingLabel(card), board: target });
+    // Keep the box focused so the next card can be typed straight away.
+    inputRef.current?.focus();
+    onAdd(card.id, target).then(
+      () => {
+        // Clear only if nothing new was typed while the add was in flight.
+        if (inputNow.current === typed) {
+          setInput("");
+          setName("");
+          setPicked(null);
+        }
+      },
+      () => {
+        // Failed add: keep the search so it can be tried again.
+        setLast((current) => (current?.key === key ? null : current));
+      },
+    );
   }
 
-  function undo(item: Added) {
+  function undo(item: LastAdded) {
     onUndo(item.cardId, item.board);
-    setAdded((current) => current.filter(({ key }) => key !== item.key));
+    setLast(null);
   }
 
   return (
@@ -93,8 +105,8 @@ export default function DeckAddPanel({ format, boards, inDeck, deckId, onAdd, on
           <button
             key={option}
             type="button"
-            aria-pressed={picked === option}
-            className={chip(picked === option)}
+            aria-pressed={target === option}
+            className={chip(target === option)}
             onClick={() => setBoard(option)}
           >
             {boardLabel(option, format)}
@@ -105,94 +117,50 @@ export default function DeckAddPanel({ format, boards, inDeck, deckId, onAdd, on
       <input
         type="search"
         autoFocus
+        ref={inputRef}
         aria-label="Card name"
         {...searchInputProps}
-        placeholder="Type a card name"
+        placeholder="Card name, or set and number"
         className={textInput}
         value={input}
-        onChange={(e) => setInput(e.target.value)}
+        onChange={(e) => {
+          setInput(e.target.value);
+          setPicked(null);
+        }}
       />
 
-      {added.length > 0 && (
-        <section aria-label="Just added" className="flex flex-col gap-1">
-          <h3 className={`text-xs font-semibold uppercase tracking-wide ${mutedText}`}>
-            Just added <span role="status">({added.length})</span>
-          </h3>
-          <ul className="flex flex-col gap-1">
-            {added.slice(0, RECENT).map((item) => (
-              <li key={item.key} className="flex items-center justify-between gap-2 text-sm">
-                <span className="min-w-0 truncate">
-                  {item.name}
-                  <span className={mutedText}> to {boardLabel(item.board, format)}</span>
-                </span>
-                <button
-                  type="button"
-                  className="shrink-0 text-xs font-semibold text-pink-600 underline dark:text-pink-300"
-                  aria-label={`Undo adding ${item.name}`}
-                  onClick={() => undo(item)}
-                >
-                  Undo
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <p role="status" className={`flex min-h-[1.25rem] items-baseline gap-1.5 text-sm ${mutedText}`}>
+        {last && (
+          <>
+            <span className="min-w-0 truncate" title={`Added ${last.label} to ${boardLabel(last.board, format)}.`}>
+              Added {last.label} to {boardLabel(last.board, format)}.
+            </span>
+            <button
+              type="button"
+              className="shrink-0 font-semibold text-pink-600 underline dark:text-pink-300"
+              aria-label={`Undo adding ${last.label}`}
+              onClick={() => undo(last)}
+            >
+              Undo
+            </button>
+          </>
+        )}
+      </p>
 
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
-        {name.length < 2 ? (
-          <p className={`text-sm ${mutedText}`}>Search by name. Each tap adds one copy.</p>
-        ) : search.isError ? (
-          <p role="alert" className="text-sm text-red-600 dark:text-red-400">
-            Couldn&apos;t search right now. Try again.
-          </p>
-        ) : search.isFetching && results.length === 0 ? (
-          <Spinner label={`Searching for ${name}`} />
-        ) : results.length === 0 ? (
-          <p className={`text-sm ${mutedText}`}>No cards called &ldquo;{name}&rdquo;.</p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {results.map((card) => {
-              const image = smallImageUrl(card);
-              const have = inDeck.get(card.id) ?? 0;
-              return (
-                <li key={card.id} className="flex items-center gap-3 rounded-xl p-1.5 hover:bg-gray-50 dark:hover:bg-gray-900">
-                  {image ? (
-                    <Image src={image} width={49} height={68} alt="" className="rounded" unoptimized />
-                  ) : (
-                    <span className="h-[68px] w-[49px] shrink-0 rounded bg-gray-200 dark:bg-gray-800" />
-                  )}
-                  <div className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate font-semibold">{card.name}</span>
-                    <span
-                      className={`truncate text-xs font-semibold uppercase ${RARITY_TEXT[card.rarity ?? "common"] ?? ""}`}
-                      title={card.set_name ?? undefined}
-                    >
-                      {card.set} · {card.collector_number}
-                      <span className={`font-normal normal-case ${mutedText}`}> {card.set_name}</span>
-                    </span>
-                    <span className={`text-xs ${have > 0 ? "font-semibold text-pink-700 dark:text-pink-300" : mutedText}`}>
-                      {have > 0 ? `In deck ${have}` : "Not in this deck"}
-                    </span>
-                    {copies && owned.data?.[card.id] && (
-                      <span className={`truncate text-xs ${mutedText}`}>
-                        {ownedElsewhereLabel(owned.data[card.id], deckId)}
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    className={`${iconButton} shrink-0`}
-                    aria-label={`Add ${card.name} (${card.set?.toUpperCase()} ${card.collector_number}) to ${boardLabel(picked, format)}`}
-                    onClick={() => add(card.id, card.name)}
-                  >
-                    +
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        <AddCardPicker
+          query={name}
+          picked={picked}
+          onPick={setPicked}
+          hint={`Type a card name, then pick the printing. "swiftfoot cma" or "cma 233" finds a set's printing.`}
+          countOf={(cardId) => {
+            const have = inDeck.get(cardId) ?? 0;
+            return { text: have > 0 ? `In deck ${have}` : "Not in this deck", strong: have > 0 };
+          }}
+          addLabel={(card) => `Add ${printingLabel(card)} to ${boardLabel(target, format)}`}
+          onAdd={add}
+          elsewhere={isFeatureEnabled("deckCopies") ? { skipDeckId: deckId } : undefined}
+        />
       </div>
     </aside>
   );

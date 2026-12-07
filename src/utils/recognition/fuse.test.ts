@@ -906,6 +906,87 @@ describe("set and number found the printing, other printings of the name read to
   });
 });
 
+describe("name first: a rough name finds the card, other clues pick the printing", () => {
+  const boots = (id: string, set: string, number: string) => card(id, "Swiftfoot Boots", set, number);
+  const bootsC21 = boots("boots-c21", "c21", "263");
+  const bootsM12 = boots("boots-m12", "m12", "219");
+  const bootsCmr = boots("boots-cmr", "cmr", "471");
+  const named = [bootsC21, bootsM12, bootsCmr];
+  // An old-font misread, about 73% like "Swiftfoot Boots".
+  const rough = "Swlftfcot Bcats";
+  const base: RecognitionInput = {
+    matches: [],
+    printing: null,
+    named,
+    namedMatch: { similarity: 0.62, next: 0.3 },
+    ocrName: rough,
+    collector: null,
+    nameFirst: true,
+  };
+
+  test("without the flag, a rough read finds nothing", () => {
+    const result = rankRecognition({ ...base, nameFirst: false });
+    expect(result.candidates).toHaveLength(0);
+    expect(result.confident).toBe(false);
+  });
+
+  test("with it, the rough read finds every printing and knows the card, but asks which printing", () => {
+    const result = rankRecognition(base);
+    expect(result.candidates.map((c) => c.card.id)).toEqual(["boots-c21", "boots-m12", "boots-cmr"]);
+    expect(result.confident).toBe(false);
+    expect(result.cardSure).toEqual({ name: "Swiftfoot Boots" });
+  });
+
+  test("a set code only one printing has picks it, and that's sure", () => {
+    const result = rankRecognition({ ...base, collector: collector("m12", null) });
+    expect(result.candidates[0]!.card.id).toBe("boots-m12");
+    expect(result.confident).toBe(true);
+    expect(result.cardSure).toBeUndefined();
+  });
+
+  test("set and number pick it too, with a rough name", () => {
+    const result = rankRecognition({ ...base, collector: collector("cmr", "471") });
+    expect(result.candidates[0]!.card.id).toBe("boots-cmr");
+    expect(result.confident).toBe(true);
+  });
+
+  test("a card with only one printing is sure on a rough name", () => {
+    const only = card("only", "Goblin Grenadier", "ody", "200");
+    const result = rankRecognition({
+      ...base,
+      named: [only],
+      namedMatch: { similarity: 0.6, next: null },
+      ocrName: "Gcbiin Grcnadicr",
+    });
+    expect(result.candidates.map((c) => c.card.id)).toEqual(["only"]);
+    expect(result.confident).toBe(true);
+  });
+
+  test("when another card's name came nearly as close, the rough read doesn't count", () => {
+    const result = rankRecognition({ ...base, namedMatch: { similarity: 0.62, next: 0.58 } });
+    expect(result.candidates).toHaveLength(0);
+    expect(result.cardSure).toBeUndefined();
+  });
+
+  test("a read too rough to be sure of the card still lists it, without claiming the card", () => {
+    const result = rankRecognition({ ...base, ocrName: "Swftfct Bts" });
+    expect(result.candidates).toHaveLength(3);
+    expect(result.confident).toBe(false);
+    expect(result.cardSure).toBeUndefined();
+  });
+
+  test("a set code read that's no printing of the card keeps it asking", () => {
+    const result = rankRecognition({ ...base, collector: collector("znr", "12") });
+    expect(result.confident).toBe(false);
+  });
+
+  test("with card pictures to compare, the picture still has its say", () => {
+    const result = rankRecognition({ ...base, matches: [match(shock, 0.9)] });
+    expect(result.candidates[0]!.card.id).toBe("shock");
+    expect(result.cardSure).toBeUndefined();
+  });
+});
+
 describe("changing knobs for a session (the tuning panel)", () => {
   const released = (date: string) => ({ released_at: date }) as Partial<ScanCard>;
   const named = [

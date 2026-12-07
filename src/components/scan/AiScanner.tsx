@@ -96,6 +96,7 @@ import { knobs } from "~/utils/recognition/scoringConfig";
 import { focusAt, refocus } from "~/utils/scan/cameraFocus";
 import { AutoCaptureTracker, scaleQuad, type RearmReason } from "~/utils/recognition/liveTracking";
 import { CARD_HEIGHT, CARD_WIDTH, EMBED_MODEL } from "~/utils/recognition/model";
+import { missSummary, type MissInput } from "~/utils/recognition/missReport";
 import {
   MAX_SCAN_ATTEMPTS,
   bestOf,
@@ -218,7 +219,8 @@ function signatureOf(frame: RgbaImage, quad: Quad): Float32Array | null {
 type Props = {
   scan: ScanCollection;
   /** Called with a short notice when AI scanning can't run here. */
-  onUnavailable: (notice: string) => void;
+  /** `reason` is what went wrong, when there's more to say than the notice. */
+  onUnavailable: (notice: string, reason?: string) => void;
   timing?: Partial<ScannerTiming>;
   /** Show the debug view. Defaults to the aiScanDebug flag, unless the page asks for the regular view. */
   debug?: boolean;
@@ -863,10 +865,10 @@ export default function AiScanner({
   // to match against.
   const unavailableRef = useRef(false);
   const giveUp = useCallback(
-    (notice: string) => {
+    (notice: string, reason?: string) => {
       if (unavailableRef.current) return;
       unavailableRef.current = true;
-      onUnavailable(notice);
+      onUnavailable(notice, reason);
     },
     [onUnavailable],
   );
@@ -876,14 +878,30 @@ export default function AiScanner({
   const indexReady =
     status.data !== undefined && status.data.enabled && status.data.modelId === EMBED_MODEL.id;
   const textOnly = indexReady && status.data.indexed === 0;
+  // Read in the scan callbacks: with nothing indexed, the recognizer skips
+  // embeddings that could only come back empty (see orientation.ts).
+  const imageIndexRef = useRef(true);
+  imageIndexRef.current = !textOnly;
+
+  // Why a scan didn't land, to the server logs (see missReport.ts).
+  const { mutate: sendMiss } = api.scan.reportMiss.useMutation();
+  const reportMiss = useCallback(
+    (input: Omit<MissInput, "textOnly">) => {
+      sendMiss(
+        { summary: missSummary({ ...input, textOnly: !imageIndexRef.current }), device: navigator.userAgent },
+        { onError: () => undefined },
+      );
+    },
+    [sendMiss],
+  );
 
   useEffect(() => {
     if (status.isError) {
-      giveUp("Couldn't reach the card scanner, so this reads card names instead.");
+      giveUp("Couldn't reach the card scanner, so this reads card names instead.", status.error?.message);
     } else if (status.data && !indexReady) {
       giveUp("The card scanner isn't set up yet, so this reads card names instead.");
     }
-  }, [status.isError, status.data, indexReady, giveUp]);
+  }, [status.isError, status.error, status.data, indexReady, giveUp]);
 
   // Load the models only once we know there's something to match against.
   useEffect(() => {
@@ -892,9 +910,9 @@ export default function AiScanner({
 
   useEffect(() => {
     if (loadState.status === "failed") {
-      giveUp("The card scanner didn't load on this device, so this reads card names instead.");
+      giveUp("The card scanner didn't load on this device, so this reads card names instead.", loadState.error);
     }
-  }, [loadState.status, giveUp]);
+  }, [loadState, giveUp]);
 
   const modelsReady = loadState.status === "ready";
 
@@ -974,6 +992,15 @@ export default function AiScanner({
       }
 
       const shown = bestRef.current;
+      reportMiss({
+        outcome: shown.found && (shown.result?.candidates.length ?? 0) > 0 ? "unsure" : "missed",
+        mode,
+        attempts: attemptsRef.current,
+        foundCard: shown.found,
+        timings: shown.timings,
+        ocr: shown.ocr,
+        result: shown.result,
+      });
       attemptsRef.current = 0;
       bestRef.current = null;
       setAttempt(0);
@@ -1036,7 +1063,7 @@ export default function AiScanner({
       setSelectedCardId(shown.result?.candidates[0]?.card.id ?? null);
       scanRef.current.clearAdded();
     },
-    [updateLock, lockOnto],
+    [updateLock, lockOnto, reportMiss],
   );
 
   /** Point the lens at the card again (not when focus is held: it's calibrated for this spot). */
@@ -1063,7 +1090,7 @@ export default function AiScanner({
       for (let tries = 0; tries < SNAP_TRIES; tries++) {
         dispatchSnap({ type: "start", id: item.id, ...(tries === 0 ? { at: Date.now() } : {}) });
         try {
-          const next = await recognize(frames, { allowGuideFallback: true });
+          const next = await recognize(frames, { allowGuideFallback: true, imageIndex: imageIndexRef.current });
           outcome = outcome ? bestOf(outcome, next) : next;
           // The same frames give the same answer, unless the text reader
           // hiccuped on a card it found: only then is a second go worth it.
@@ -1087,6 +1114,16 @@ export default function AiScanner({
       /** Before the item's last word: what it did, step by step, and the card right side up. */
       const inspected = (result: "added" | "unsure" | "missed") => {
         const capture = found.capture;
+        if (result !== "added") {
+          reportMiss({
+            outcome: result,
+            mode: "snap",
+            foundCard: capture !== null,
+            timings: found.timings,
+            ocr: found.ocr,
+            result: found.result,
+          });
+        }
         // The card as it was read, turned the way it reads, unless that's
         // sideways (a split card or a battle read as landscape keeps the
         // portrait picture).
@@ -1184,14 +1221,21 @@ export default function AiScanner({
         return;
       }
       inspected("unsure");
-      dispatchSnap({ type: "unsure", id: item.id, candidates, ocrName });
+      const knownCard = outcome.result?.cardSure?.name;
+      dispatchSnap({
+        type: "unsure",
+        id: item.id,
+        candidates,
+        ocrName,
+        ...(knownCard ? { note: `It's ${knownCard}. Tap the right printing.` } : {}),
+      });
       // In a deck run it goes in the check later pile too, like notSure.
       if (runRef.current?.phase === "running") {
         const pileItem = { id: item.id, ocrName, options: candidates };
         setRun((run) => (run ? { ...run, checkLater: [...run.checkLater, pileItem] } : run));
       }
     },
-    [recognize, dispatchSnap],
+    [recognize, dispatchSnap, reportMiss],
   );
 
   /** Work through the queue, one snap at a time. Safe to call any time: only one runs. */
@@ -1328,7 +1372,7 @@ export default function AiScanner({
           snap(frames, picture.thumb, seriesReasonRef.current, !quad || blurry);
           return;
         }
-        const outcome = await recognize(frames, { allowGuideFallback: mode === "manual" });
+        const outcome = await recognize(frames, { allowGuideFallback: mode === "manual", imageIndex: imageIndexRef.current });
         const kept = keepScan(outcome, ++scanIdRef.current, debug, sharpness);
         setLastScan(kept);
         rememberForLog(forLogRef.current, kept, debug);
@@ -1973,7 +2017,11 @@ export default function AiScanner({
         <>
           {!lock && (
             <div className="flex flex-wrap items-center gap-3">
-              <p className="text-sm text-gray-400">Not sure about this one. Pick the right card, or rescan.</p>
+              <p className="text-sm text-gray-400">
+                {view?.result?.cardSure
+                  ? `It's ${view.result.cardSure.name}. Pick the right printing, or rescan.`
+                  : "Not sure about this one. Pick the right card, or rescan."}
+              </p>
               <Button type="button" onClick={rescan}>
                 Rescan
               </Button>
