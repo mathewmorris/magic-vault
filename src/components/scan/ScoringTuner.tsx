@@ -17,6 +17,9 @@ const GROUPS: { title: string; knobs: [KnobName, string][] }[] = [
       ["CONFIDENT_SIGNALS", "Cues that must agree (of image, name, number, year)"],
       ["IMAGE_ALONE_SIMILARITY", "Picture alone is enough at"],
       ["NAME_ALONE_SCORE", "Name alone is enough at (one printing only)"],
+      ["NAME_CARD_SURE", "Name first: sure of the card at"],
+      ["NAME_FIND", "Name first: a name this close finds the card"],
+      ["NAME_PICK_LEAD", "Name first: next closest name must trail by"],
     ],
   },
   {
