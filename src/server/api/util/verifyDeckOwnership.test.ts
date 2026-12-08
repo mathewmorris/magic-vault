@@ -15,6 +15,7 @@ describe("verifyDeckOwnership", () => {
     createdAt: new Date(),
     updatedAt: new Date(),
     deletedAt: null,
+    shareEnabled: false,
     ...overrides,
   });
 
