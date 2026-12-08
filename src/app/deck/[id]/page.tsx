@@ -10,6 +10,7 @@ import DeckCardList from "~/components/deck/DeckCardList";
 import DeckCombos from "~/components/deck/DeckCombos";
 import DeckName, { DeckFormatSelect } from "~/components/deck/DeckName";
 import DeckNotes from "~/components/deck/DeckNotes";
+import DeckSharePanel from "~/components/deck/DeckSharePanel";
 import DeckExportMenu from "~/components/deck/DeckExportMenu";
 import DeckImportPanel from "~/components/deck/DeckImportPanel";
 import DeckStats from "~/components/deck/DeckStats";
@@ -58,6 +59,7 @@ export default function DeckPage() {
   const [importing, setImporting] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [toCollection, setToCollection] = useState(false);
+  const [sharing, setSharing] = useState(false);
 
   // "?import=1" (from New deck's "Create and import") opens the import
   // panel straight away, then comes off the address so a reload doesn't.
@@ -143,6 +145,10 @@ export default function DeckPage() {
   const rename = api.deck.rename.useMutation({ onSuccess: keepDeckFields });
   const setFormat = api.deck.setFormat.useMutation({ onSuccess: keepDeckFields });
   const setDescription = api.deck.setDescription.useMutation({ onSuccess: keepDeckFields });
+  const setShared = api.deck.setSharing.useMutation({
+    onSuccess: keepDeckFields,
+    onError: (error) => toast.error(mutationErrorMessage("change sharing on this deck", error)),
+  });
 
   const addCard = api.deck.addCard.useMutation({
     onMutate: ({ cardId, board }) => changeCachedCount(cardId, board ?? "main", 1),
@@ -171,7 +177,9 @@ export default function DeckPage() {
   const deckFoil = isFeatureEnabled("deckFoil");
   // Adding the deck's cards to a collection (issue 157), same deal.
   const deckToCollection = isFeatureEnabled("deckToCollection");
-  const collectionTarget = useCollectionTarget(deckToCollection && ownershipQuery.isSuccess);
+  const collectionTarget = useCollectionTarget(
+    deckToCollection && deckQuery.data?.isOwner === true && ownershipQuery.isSuccess,
+  );
   const [addingMissing, setAddingMissing] = useState<ReadonlySet<string>>(new Set());
 
   // A need count's one tap: the copies you're short of go to the picked collection.
@@ -194,6 +202,8 @@ export default function DeckPage() {
   }
   // Combos and synergy picks (issue 160), same.
   const deckCombos = isFeatureEnabled("deckCombos");
+  // Sharing a deck with friends (issue 176), same.
+  const deckSharing = isFeatureEnabled("deckSharing");
 
   // Marks every deck query stale without refetching, so this page doesn't
   // reload itself on the way out (a destroyed deck would 404), while the
@@ -298,7 +308,12 @@ export default function DeckPage() {
   }
 
   const isDeleted = deck.deletedAt != null;
-  const editable = !isDeleted;
+  // A deck shared with you (issue 176) is look, don't touch. The server
+  // refuses changes from anyone but the owner too.
+  const isOwner = deck.isOwner;
+  const editable = isOwner && !isDeleted;
+  const canShare = deckSharing && editable;
+  const canAddToCollection = deckToCollection && isOwner;
   const empty = deck.cards.length === 0;
   const lifecyclePending = softDelete.isLoading || recover.isLoading || destroy.isLoading;
   const boards = boardsFor(
@@ -314,18 +329,28 @@ export default function DeckPage() {
     setImporting(true);
     setAdding(false);
     setToCollection(false);
+    setSharing(false);
   }
 
   function openAdd() {
     setAdding(true);
     setImporting(false);
     setToCollection(false);
+    setSharing(false);
   }
 
   function openToCollection() {
     setToCollection(true);
     setImporting(false);
     setAdding(false);
+    setSharing(false);
+  }
+
+  function openSharing() {
+    setSharing(true);
+    setAdding(false);
+    setImporting(false);
+    setToCollection(false);
   }
 
   return (
@@ -335,6 +360,12 @@ export default function DeckPage() {
           <Link href="/decks" className={`text-xs font-semibold ${mutedText} hover:text-pink-600`}>
             &larr; Your decks
           </Link>
+          {!isOwner && (
+            <p className="text-sm font-semibold text-pink-700 dark:text-pink-300">
+              {deck.ownerName ? `${deck.ownerName} shared this deck with you.` : "This deck was shared with you."} Look all
+              you like, it&apos;s read only.
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <DeckName
               name={deck.name}
@@ -420,7 +451,17 @@ export default function DeckPage() {
               </button>
             </>
           )}
-          {!empty && deckToCollection && (
+          {canShare && (
+            <button
+              type="button"
+              className={secondaryAction}
+              aria-expanded={sharing}
+              onClick={() => (sharing ? setSharing(false) : openSharing())}
+            >
+              {deck.shareEnabled ? "Shared" : "Share"}
+            </button>
+          )}
+          {!empty && canAddToCollection && (
             <button
               type="button"
               className={secondaryAction}
@@ -469,7 +510,7 @@ export default function DeckPage() {
         </div>
       </header>
 
-      {isDeleted && (
+      {isDeleted && isOwner && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-700 dark:bg-amber-950/40">
           <p>This deck is deleted. Recover it to make changes.</p>
           <div className="flex flex-wrap gap-2">
@@ -510,7 +551,26 @@ export default function DeckPage() {
         />
       )}
 
-      {toCollection && deckToCollection && !empty && (
+      {sharing && canShare && (
+        <DeckSharePanel
+          deckId={deck.id}
+          deckName={deck.name}
+          shared={deck.shareEnabled}
+          pending={setShared.isLoading}
+          onChange={(shared) => {
+            setShared.mutate(
+              { deckId: deck.id, shared },
+              {
+                onSuccess: () =>
+                  toast.success(shared ? "Sharing's on. Send the link to your friends." : "Back to just you."),
+              },
+            );
+          }}
+          onClose={() => setSharing(false)}
+        />
+      )}
+
+      {toCollection && canAddToCollection && !empty && (
         <DeckToCollectionPanel
           deckName={deck.name}
           cards={deck.cards}
@@ -571,7 +631,7 @@ export default function DeckPage() {
 
               <section aria-label="Cards" className="flex flex-col gap-4">
                 <h2 className="sr-only">Cards</h2>
-                {deckToCollection && owned && owned.missing > 0 && (
+                {canAddToCollection && owned && owned.missing > 0 && (
                   <MissingCardsBar missing={owned.missing} collection={collectionTarget} />
                 )}
                 <DeckCardList
@@ -584,11 +644,11 @@ export default function DeckPage() {
                   onDecrement={(cardId, board) => removeCard.mutate({ deckId: deck.id, cardId, board })}
                   onMove={(cardId, from, to) => moveCard.mutate({ deckId: deck.id, cardId, from, to })}
                   onSetFinish={
-                    deckFoil
+                    deckFoil && editable
                       ? (cardId, board, finish) => setFinish.mutate({ deckId: deck.id, cardId, board, finish })
                       : undefined
                   }
-                  onAddMissing={deckToCollection && collectionTarget.target ? (card) => void addMissing(card) : undefined}
+                  onAddMissing={canAddToCollection && collectionTarget.target ? (card) => void addMissing(card) : undefined}
                   addMissingTo={collectionTarget.targetName}
                   addingMissing={addingMissing}
                 />
