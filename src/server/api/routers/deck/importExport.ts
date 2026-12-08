@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { protectedProcedure } from "~/server/api/trpc";
-import { verifyDeckOwnership } from "~/server/api/util";
+import { verifyDeckOwnership, verifyDeckReadAccess } from "~/server/api/util";
 import { matchImportRows, smallImage, type ImportCard } from "~/server/collectionImport";
 import { parseBoard, sideboardRefusal, type DeckBoard } from "~/utils/deck/checkDeck";
 import { DECK_EXPORT_FORMATS, exportDeck } from "~/utils/deck/deckExport";
@@ -213,7 +213,8 @@ export const deckImportExportProcedures = {
   exportList: protectedProcedure
     .input(z.object({ deckId: z.string(), format: z.enum(DECK_EXPORT_FORMATS).default("text") }))
     .query(async ({ ctx, input }) => {
-      const deck = await verifyDeckOwnership(ctx.prisma, ctx.session.user.id, input.deckId);
+      // Read only, so a deck shared with you (issue 176) exports too.
+      const { deck } = await verifyDeckReadAccess(ctx.prisma, ctx.session.user.id, input.deckId);
 
       const entries = await ctx.prisma.cardsOnDecks.findMany({
         where: { deckId: deck.id },
