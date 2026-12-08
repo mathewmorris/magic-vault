@@ -30,8 +30,8 @@ test("an unshared deck has the switch off and no link to copy", () => {
   const onChange = jest.fn();
   renderPanel(false, onChange);
 
-  const toggle = screen.getByRole("switch", { name: "Let friends with the link see it" });
-  expect((toggle as HTMLInputElement).checked).toBe(false);
+  const toggle = screen.getByRole<HTMLInputElement>("switch", { name: "Let friends with the link see it" });
+  expect(toggle.checked).toBe(false);
   expect(screen.queryByRole("button", { name: /copy link/i })).toBeNull();
 
   fireEvent.click(toggle);
@@ -41,7 +41,7 @@ test("an unshared deck has the switch off and no link to copy", () => {
 test("a shared deck shows the switch on and its link to copy", () => {
   renderPanel(true);
 
-  expect((screen.getByRole("switch") as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>("switch").checked).toBe(true);
   expect(screen.getByRole("button", { name: /copy link/i })).toBeTruthy();
   expect(screen.getByText(/they can't change a thing/)).toBeTruthy();
 });
