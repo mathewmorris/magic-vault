@@ -20,6 +20,7 @@ describe("deck procedures", () => {
         createdAt: dateNow,
         updatedAt: dateNow,
         deletedAt: null,
+        shareEnabled: false,
         ...overrides,
     });
 
@@ -122,6 +123,8 @@ describe("deck procedures", () => {
 
             await expect(authedCaller().deck.getById({ id: deckId })).resolves.toStrictEqual({
                 ...deck,
+                isOwner: true,
+                ownerName: null,
                 cards: [
                     { card: atraxa, count: 1, board: "commander", finish: "foil" },
                     { card: ring, count: 1, board: "main", finish: "nonfoil" },
@@ -141,7 +144,7 @@ describe("deck procedures", () => {
         test("returns no cards without looking any up for an empty deck", async () => {
             prismaMock.cardsOnDecks.findMany.mockResolvedValue([]);
 
-            await expect(authedCaller().deck.getById({ id: deckId })).resolves.toStrictEqual({ ...deck, cards: [] });
+            await expect(authedCaller().deck.getById({ id: deckId })).resolves.toStrictEqual({ ...deck, isOwner: true, ownerName: null, cards: [] });
             expect(prismaMock.card.findMany).not.toHaveBeenCalled();
         });
 
@@ -154,6 +157,123 @@ describe("deck procedures", () => {
             await expect(authedCaller().deck.getById({ id: deckId })).rejects.toStrictEqual(notFound);
 
             expect(prismaMock.cardsOnDecks.findMany).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("deck sharing (issue 176)", () => {
+        const friendId = "friend789";
+        const notFound = new TRPCError({ code: "NOT_FOUND", message: "Deck not found" });
+        const flag = "NEXT_PUBLIC_FEATURE_DECK_SHARING";
+
+        beforeEach(() => {
+            process.env[flag] = "on";
+            prismaMock.cardsOnDecks.findMany.mockResolvedValue([]);
+            prismaMock.user.findUnique.mockResolvedValue({ name: "Dana" } as never);
+        });
+
+        afterEach(() => {
+            delete process.env[flag];
+        });
+
+        test("the owner sees their own deck, shared or not, and is told it's theirs", async () => {
+            for (const shareEnabled of [false, true]) {
+                const own = buildDeck({ shareEnabled });
+                prismaMock.deck.findUnique.mockResolvedValue(own);
+
+                await expect(authedCaller().deck.getById({ id: deckId })).resolves.toStrictEqual({
+                    ...own,
+                    isOwner: true,
+                    ownerName: null,
+                    cards: [],
+                });
+            }
+            expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
+        });
+
+        test("someone else with the link sees a shared deck, read only, with the owner's name", async () => {
+            const shared = buildDeck({ shareEnabled: true });
+            prismaMock.deck.findUnique.mockResolvedValue(shared);
+
+            await expect(authedCaller(friendId).deck.getById({ id: deckId })).resolves.toStrictEqual({
+                ...shared,
+                isOwner: false,
+                ownerName: "Dana",
+                cards: [],
+            });
+            expect(prismaMock.user.findUnique).toHaveBeenCalledWith({
+                where: { id: userId },
+                select: { name: true },
+            });
+        });
+
+        test("someone else gets not found for a deck that isn't shared", async () => {
+            prismaMock.deck.findUnique.mockResolvedValue(buildDeck({ shareEnabled: false }));
+
+            await expect(authedCaller(friendId).deck.getById({ id: deckId })).rejects.toStrictEqual(notFound);
+            expect(prismaMock.cardsOnDecks.findMany).not.toHaveBeenCalled();
+        });
+
+        test("a shared deck that's deleted is not found for someone else", async () => {
+            prismaMock.deck.findUnique.mockResolvedValue(buildDeck({ shareEnabled: true, deletedAt: dateNow }));
+
+            await expect(authedCaller(friendId).deck.getById({ id: deckId })).rejects.toStrictEqual(notFound);
+        });
+
+        test("with the flag off, a shared deck is owner only again", async () => {
+            process.env[flag] = "off";
+            prismaMock.deck.findUnique.mockResolvedValue(buildDeck({ shareEnabled: true }));
+
+            await expect(authedCaller(friendId).deck.getById({ id: deckId })).rejects.toStrictEqual(notFound);
+        });
+
+        test("someone else can check a shared deck against their own collections", async () => {
+            prismaMock.deck.findUnique.mockResolvedValue(buildDeck({ shareEnabled: true }));
+
+            await expect(authedCaller(friendId).deck.ownership({ deckId })).resolves.toBeDefined();
+        });
+
+        test("someone else can't check an unshared deck against their collections", async () => {
+            await expect(authedCaller(friendId).deck.ownership({ deckId })).rejects.toStrictEqual(forbidden);
+        });
+
+        test("someone else can't change a shared deck", async () => {
+            prismaMock.deck.findUnique.mockResolvedValue(buildDeck({ shareEnabled: true }));
+            const friend = authedCaller(friendId);
+
+            await expect(friend.deck.rename({ id: deckId, name: "Mine now" })).rejects.toStrictEqual(forbidden);
+            await expect(friend.deck.addCard({ deckId, cardId: "card-1" })).rejects.toStrictEqual(forbidden);
+            await expect(friend.deck.removeCard({ deckId, cardId: "card-1" })).rejects.toStrictEqual(forbidden);
+            await expect(friend.deck.softDelete({ deckId })).rejects.toStrictEqual(forbidden);
+            await expect(friend.deck.setSharing({ deckId, shared: false })).rejects.toStrictEqual(forbidden);
+            expect(prismaMock.deck.update).not.toHaveBeenCalled();
+            expect(prismaMock.cardsOnDecks.upsert).not.toHaveBeenCalled();
+        });
+
+        test("the owner turns sharing on and off", async () => {
+            prismaMock.deck.update.mockResolvedValue(buildDeck({ shareEnabled: true }));
+
+            await expect(authedCaller().deck.setSharing({ deckId, shared: true })).resolves.toStrictEqual(
+                buildDeck({ shareEnabled: true })
+            );
+            expect(prismaMock.deck.update).toHaveBeenCalledWith({
+                where: { id: deckId },
+                data: { shareEnabled: true },
+            });
+
+            await authedCaller().deck.setSharing({ deckId, shared: false });
+            expect(prismaMock.deck.update).toHaveBeenLastCalledWith({
+                where: { id: deckId },
+                data: { shareEnabled: false },
+            });
+        });
+
+        test("setSharing is refused while the flag is off", async () => {
+            process.env[flag] = "off";
+
+            await expect(authedCaller().deck.setSharing({ deckId, shared: true })).rejects.toMatchObject({
+                code: "FORBIDDEN",
+            });
+            expect(prismaMock.deck.update).not.toHaveBeenCalled();
         });
     });
 
