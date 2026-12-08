@@ -214,6 +214,9 @@ model Deck {
     user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
     userId        String
     deletedAt     DateTime?
+    // Deck sharing (issue 176). On, anyone signed in with the deck's link can
+    // look at it, read only. Off by default, so decks stay private.
+    shareEnabled  Boolean   @default(false)
     cardEntries   CardsOnDecks[]
 
     @@index([userId])

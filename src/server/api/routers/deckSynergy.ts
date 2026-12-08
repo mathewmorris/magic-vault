@@ -9,7 +9,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
-import { verifyDeckOwnership } from "~/server/api/util";
+import { verifyDeckReadAccess } from "~/server/api/util";
 import { nameKeys, type DeckCombo, type SynergyPick } from "~/server/synergy/parse";
 import { edhrecPageUrl, findCombos, findSynergyPicks } from "~/server/synergy/sources";
 import { normalImageUrl } from "~/utils/cardImage";
@@ -44,7 +44,8 @@ export const deckSynergyRouter = createTRPCRouter({
     // deck's cards so adding one asks again.
     .input(z.object({ deckId: z.string(), list: z.string().max(100).optional() }))
     .query(async ({ ctx, input }): Promise<DeckSynergy> => {
-      const deck = await verifyDeckOwnership(ctx.prisma, ctx.session.user.id, input.deckId);
+      // Read only, so a deck shared with you (issue 176) works too.
+      const { deck } = await verifyDeckReadAccess(ctx.prisma, ctx.session.user.id, input.deckId);
       const entries = await ctx.prisma.cardsOnDecks.findMany({
         where: { deckId: deck.id },
         select: { cardId: true, board: true },

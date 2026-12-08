@@ -21,6 +21,7 @@ describe("deck import and export procedures", () => {
     createdAt: dateNow,
     updatedAt: dateNow,
     deletedAt: null,
+    shareEnabled: false,
   };
 
   const solRing = buildCard({
@@ -210,6 +211,18 @@ describe("deck import and export procedures", () => {
       prismaMock.deck.findUnique.mockResolvedValue({ ...deck, userId: "someone-else" });
 
       await expect(caller().deck.exportList({ deckId, format: "text" })).rejects.toStrictEqual(forbidden);
+    });
+
+    test("exports a deck someone shared with you (issue 176)", async () => {
+      process.env.NEXT_PUBLIC_FEATURE_DECK_SHARING = "on";
+      try {
+        prismaMock.deck.findUnique.mockResolvedValue({ ...deck, userId: "someone-else", shareEnabled: true });
+        prismaMock.cardsOnDecks.findMany.mockResolvedValue([buildEntry({ cardId: "ring-cmm", count: 1 })]);
+
+        await expect(caller().deck.exportList({ deckId, format: "text" })).resolves.toContain("1 Sol Ring");
+      } finally {
+        delete process.env.NEXT_PUBLIC_FEATURE_DECK_SHARING;
+      }
     });
   });
 });

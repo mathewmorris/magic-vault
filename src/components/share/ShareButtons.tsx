@@ -13,6 +13,8 @@ type ShareButtonsProps = {
   text: string;
   /** Section heading, like "Share this card". */
   heading?: string;
+  /** Line under the button before anything's copied. Defaults to the card page's. */
+  hint?: string;
 };
 
 /** How long "Copied" stays on the button. */
@@ -39,7 +41,12 @@ const PRIMARY =
  *   Discord, then links to post on X, Reddit, Facebook, Bluesky or send by
  *   email. The shared link shows the card's preview image.
  */
-export default function ShareButtons({ url, text, heading = "Share" }: ShareButtonsProps) {
+export default function ShareButtons({
+  url,
+  text,
+  heading = "Share",
+  hint = "Paste it in Discord, a group chat, anywhere. It shows the card.",
+}: ShareButtonsProps) {
   // Unknown until the browser says, so the server's HTML and the first render
   // match (the desktop layout). Then phones switch to the share sheet button.
   const [useSheet, setUseSheet] = useState(false);
@@ -82,7 +89,7 @@ export default function ShareButtons({ url, text, heading = "Share" }: ShareButt
       ? `Couldn't copy. Here's the link: ${url}`
       : useSheet
         ? ""
-        : "Paste it in Discord, a group chat, anywhere. It shows the card.";
+        : hint;
 
   return (
     <section aria-labelledby="share-heading" className="flex w-full max-w-[400px] flex-col gap-2">

@@ -3,7 +3,8 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
-import { assertBoardAllowed, verifyDeckOwnership } from "~/server/api/util";
+import { assertBoardAllowed, isDeckShared, verifyDeckOwnership, verifyDeckReadAccess } from "~/server/api/util";
+import { isFeatureEnabled } from "~/utils/featureFlags";
 import { deckImportExportProcedures } from "./deck/importExport";
 import { DECK_BOARDS, DECK_FORMATS, parseBoard } from "~/utils/deck/checkDeck";
 import { cardFinishes, FINISHES, isFinish } from "~/utils/price";
@@ -59,7 +60,8 @@ export const deckRouter = createTRPCRouter({
   }),
 
   // A deck with its cards, oldest first. Entries whose card no longer exists
-  // are skipped, same as collections.
+  // are skipped, same as collections. The owner sees their deck; anyone else
+  // signed in sees it only while it's shared (issue 176), read only.
   getById: protectedProcedure
     .input(z.object({ id: z.string() }))
     .query(async ({ ctx, input }) => {
@@ -67,14 +69,21 @@ export const deckRouter = createTRPCRouter({
         where: { id: input.id },
       });
 
-      // Someone else's deck looks exactly like a missing one, so ids can't
-      // be probed to find out which decks exist.
-      if (!deck || deck.userId !== ctx.session.user.id) {
+      const isOwner = deck?.userId === ctx.session.user.id;
+
+      // Someone else's unshared deck looks exactly like a missing one, so ids
+      // can't be probed to find out which decks exist.
+      if (!deck || (!isOwner && !isDeckShared(deck))) {
         throw new TRPCError({
           code: "NOT_FOUND",
           message: "Deck not found",
         });
       }
+
+      // A visitor sees whose deck it is.
+      const owner = isOwner
+        ? null
+        : await ctx.prisma.user.findUnique({ where: { id: deck.userId }, select: { name: true } });
 
       const entries = await ctx.prisma.cardsOnDecks.findMany({
         where: { deckId: deck.id },
@@ -97,6 +106,8 @@ export const deckRouter = createTRPCRouter({
 
       return {
         ...deck,
+        isOwner,
+        ownerName: owner?.name ?? null,
         cards: entries.flatMap(({ cardId, count, board, finish }) => {
           const card = cardsById.get(cardId);
           return card
@@ -307,12 +318,29 @@ export const deckRouter = createTRPCRouter({
       return { finish: input.finish };
     }),
 
+  // Sharing on or off for a deck (issue 176). Owner only, and only while
+  // the deckSharing flag is on.
+  setSharing: protectedProcedure
+    .input(z.object({ deckId: z.string(), shared: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      if (!isFeatureEnabled("deckSharing")) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "Deck sharing isn't switched on here yet" });
+      }
+      const deck = await verifyDeckOwnership(ctx.prisma, ctx.session.user.id, input.deckId);
+
+      return ctx.prisma.deck.update({
+        where: { id: deck.id },
+        data: { shareEnabled: input.shared },
+      });
+    }),
+
   // How many copies of each deck card the user owns, in any printing, across
-  // all of their collections that aren't deleted.
+  // all of their collections that aren't deleted. Works on a deck shared with
+  // them too, so a friend sees what they'd need to build it.
   ownership: protectedProcedure
     .input(z.object({ deckId: z.string() }))
     .query(async ({ ctx, input }) => {
-      const deck = await verifyDeckOwnership(ctx.prisma, ctx.session.user.id, input.deckId);
+      const { deck } = await verifyDeckReadAccess(ctx.prisma, ctx.session.user.id, input.deckId);
 
       const deckEntries = await ctx.prisma.cardsOnDecks.findMany({
         where: { deckId: deck.id },

@@ -17,6 +17,7 @@ const buildDeck = (overrides: Partial<Deck> = {}): Deck => ({
   createdAt: new Date(),
   updatedAt: new Date(),
   deletedAt: null,
+  shareEnabled: false,
   ...overrides,
 });
 
