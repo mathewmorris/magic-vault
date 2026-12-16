@@ -2,9 +2,10 @@ import { test, expect, type APIRequestContext, type Page } from "@playwright/tes
 import { watchPage } from "./pageWatch";
 
 // Owned copies while building (Mat and Reid, Dec 6): builds a collection with
-// two Shivan Dragons, a built deck holding both, and a second deck wanting
-// four. Marks one as a proxy, then checks the second deck says the proxy and
-// the copies in the built deck, the asterisk names the built deck, and both
+// two copies of an old card (Shivan Dragon unless the test user owns one),
+// a built deck holding both, and a second deck wanting four. Marks one as a
+// proxy, then checks the second deck says the proxy and the copies in the
+// built deck, the asterisk names the built deck, and both
 // add-cards panels show how many you own and where. Cleans up after.
 //
 // Set E2E_BASE_URL to run it against a preview. E2E_SHOTS=<dir> saves
@@ -67,6 +68,9 @@ async function cardId(request: APIRequestContext, name: string): Promise<string>
   return card!.id;
 }
 
+/** Plain old cards, one name each, in every preview database. */
+const CANDIDATES = ["Shivan Dragon", "Serra Angel", "Craw Wurm", "Air Elemental", "Hill Giant"];
+
 type Ownership = { totals: { needed: number; owned: number; missing: number; proxies: number; inOtherDecks: number } };
 
 test("a deck shows proxies and copies sitting in a built deck", async ({ page }) => {
@@ -75,9 +79,20 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
   await signIn(page, USER);
   const request = page.request;
 
-  const dragon = await cardId(request, "Shivan Dragon");
-  const already = await query<Record<string, { anyPrinting: number }>>(request, "card.owned", { cardIds: [dragon] });
-  test.skip((already[dragon]?.anyPrinting ?? 0) > 0, `${USER} already owns Shivan Dragons`);
+  // The first of these the test user doesn't own yet, since people try the
+  // preview as the test users too and their cards stay.
+  let cardName = "";
+  let dragon = "";
+  for (const candidate of CANDIDATES) {
+    const id = await cardId(request, candidate);
+    const already = await query<Record<string, { anyPrinting: number }>>(request, "card.owned", { cardIds: [id] });
+    if ((already[id]?.anyPrinting ?? 0) === 0) {
+      cardName = candidate;
+      dragon = id;
+      break;
+    }
+  }
+  test.skip(!dragon, `${USER} already owns every card this test can use`);
 
   const stamp = Date.now().toString(36);
   const builtName = `E2E Built ${stamp}`;
@@ -102,7 +117,7 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
     // One proxy on the second deck, from the row's menu in List view.
     await page.goto(`/deck/${deck.id}`);
     await page.getByRole("group", { name: "View" }).getByRole("button", { name: "List", exact: true }).click();
-    const label = "Shivan Dragon (Main deck)";
+    const label = `${cardName} (Main deck)`;
     await page.getByRole("button", { name: `Edit ${label}` }).click();
     await page.getByRole("button", { name: `One more proxy ${label}` }).click();
     await expect(page.getByLabel(`${label} proxy count`)).toHaveText("1");
@@ -122,9 +137,9 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
     await shot(page, "deck-copies-header");
 
     // The asterisk names the built deck and links to it.
-    const mark = page.getByRole("button", { name: `Shivan Dragon is in ${builtName}` }).first();
+    const mark = page.getByRole("button", { name: `${cardName} is in ${builtName}` }).first();
     await mark.click();
-    const where = page.getByRole("dialog", { name: "Where your Shivan Dragon copies are" });
+    const where = page.getByRole("dialog", { name: `Where your ${cardName} copies are` });
     await expect(where).toContainText("You own 2. 2 are in another deck.");
     await expect(where.getByRole("link", { name: new RegExp(builtName) })).toHaveAttribute("href", `/deck/${built.id}`);
     await shot(page, "deck-copies-asterisk");
@@ -134,11 +149,11 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
     const desktop = page.viewportSize();
     await page.setViewportSize({ width: 412, height: 915 });
     await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Stacked", exact: true }).click();
-    const phoneMark = page.getByRole("button", { name: `Shivan Dragon is in ${builtName}` }).first();
+    const phoneMark = page.getByRole("button", { name: `${cardName} is in ${builtName}` }).first();
     await expect(phoneMark).toBeVisible();
     await expect(page.getByText("1 proxy", { exact: true }).first()).toBeVisible();
     await phoneMark.click();
-    await expect(page.getByRole("dialog", { name: "Where your Shivan Dragon copies are" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: `Where your ${cardName} copies are` })).toBeVisible();
     await shot(page, "deck-copies-phone-stacked");
     await page.keyboard.press("Escape");
     await page.getByRole("group", { name: "View" }).getByRole("button", { name: "List", exact: true }).click();
@@ -147,9 +162,9 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
     // The deck's add-cards panel says how many you own and where.
     await page.getByRole("button", { name: "Add cards", exact: true }).first().click();
     const addPanel = page.getByRole("complementary", { name: "Add cards" });
-    await addPanel.getByLabel("Card name").fill("Shivan Dragon");
+    await addPanel.getByLabel("Card name").fill(cardName);
     // First the card name, then its printings, which carry the line.
-    await addPanel.getByRole("button", { name: "Pick a printing of Shivan Dragon", exact: true }).click();
+    await addPanel.getByRole("button", { name: `Pick a printing of ${cardName}`, exact: true }).click();
     await expect(addPanel.getByText(`Own 2 · in ${builtName} (built)`).first()).toBeVisible();
     await shot(page, "deck-copies-add-panel");
 
@@ -157,9 +172,9 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
     await page.goto(`/collection/${collection.id}`);
     await page.getByRole("button", { name: "Add cards", exact: true }).first().click();
     const collectionPanel = page.getByRole("complementary", { name: "Add cards" });
-    await collectionPanel.getByLabel("Card name").fill("Shivan Dragon");
+    await collectionPanel.getByLabel("Card name").fill(cardName);
     // First the card name, then its printings, which carry the line.
-    await collectionPanel.getByRole("button", { name: "Pick a printing of Shivan Dragon", exact: true }).click();
+    await collectionPanel.getByRole("button", { name: `Pick a printing of ${cardName}`, exact: true }).click();
     await expect(collectionPanel.getByText(new RegExp(`^Own 2 · in .*${builtName} \\(built\\)`)).first()).toBeVisible();
     await shot(page, "deck-copies-collection-panel");
 
