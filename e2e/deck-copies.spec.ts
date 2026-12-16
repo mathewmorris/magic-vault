@@ -157,6 +157,23 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
     await shot(page, "deck-copies-phone-stacked");
     await page.keyboard.press("Escape");
     await page.getByRole("group", { name: "View" }).getByRole("button", { name: "List", exact: true }).click();
+
+    // A second proxy on a phone doesn't move the page: the header lines keep their height and
+    // the row stays under your thumb (Mat, PR 172: the header text made things jump).
+    const headerLines = [page.getByTestId("deck-stats"), page.getByTestId("deck-copies-line")];
+    const lineHeights = () => Promise.all(headerLines.map(async (line) => (await line.boundingBox())?.height ?? 0));
+    const editRow = page.getByRole("button", { name: `Edit ${label}` });
+    await editRow.scrollIntoViewIfNeeded();
+    const heightsBefore = await lineHeights();
+    const rowTop = (await editRow.boundingBox())?.y ?? 0;
+    await editRow.click();
+    await page.getByRole("button", { name: `One more proxy ${label}` }).click();
+    await expect(page.getByLabel(`${label} proxy count`)).toHaveText("2");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("deck-copies-line")).toContainText("2 are proxies");
+    expect(await lineHeights()).toEqual(heightsBefore);
+    expect(Math.abs(((await editRow.boundingBox())?.y ?? 0) - rowTop)).toBeLessThan(2);
+    await shot(page, "deck-copies-phone-header");
     if (desktop) await page.setViewportSize(desktop);
 
     // The deck's add-cards panel says how many you own and where.
