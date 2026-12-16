@@ -236,12 +236,14 @@ function ElsewhereMark({
   const name = row.view.name;
   const where = built.map((deck) => deck.name).join(", ");
   return (
-    <span ref={ref} className="relative inline-flex">
+    // On a card the list hangs from the card-wide strip of marks, so it stays
+    // on screen on a phone; elsewhere it hangs from the mark.
+    <span ref={ref} className={onCard ? "inline-flex" : "relative inline-flex"}>
       <button
         type="button"
         className={
           onCard
-            ? "rounded-full bg-amber-500 px-2 text-sm font-bold leading-5 text-white shadow hover:bg-pink-600"
+            ? "min-w-[1.75rem] rounded-full bg-amber-500 px-2 text-base font-bold leading-5 text-white shadow"
             : "rounded-full px-1 text-lg font-bold leading-none text-amber-600 hover:text-pink-600 dark:text-amber-400 dark:hover:text-pink-300"
         }
         aria-label={`${name} is in ${where}`}
@@ -255,7 +257,7 @@ function ElsewhereMark({
         <span
           role="dialog"
           aria-label={`Where your ${name} copies are`}
-          className={`absolute ${onCard ? "right-0" : "left-0"} top-full z-30 mt-1 flex w-56 flex-col gap-1 rounded-xl border border-gray-200 bg-white p-2 text-left text-xs shadow-lg dark:border-gray-800 dark:bg-gray-950`}
+          className={`absolute ${onCard ? "inset-x-0 top-full mt-1" : "left-0 top-full mt-1 w-56"} z-30 flex flex-col gap-1 rounded-xl border border-gray-200 bg-white p-2 text-left text-xs shadow-lg dark:border-gray-800 dark:bg-gray-950`}
         >
           <span className={mutedText}>
             You own {entry.owned}.{" "}
@@ -943,7 +945,9 @@ function StackedCard({
         </span>
       )}
       {(copies || (need > 0 && handlers?.onAddMissing)) && (
-        <span className="absolute -right-1.5 top-[3%] flex items-center gap-1">
+        // Card-wide (taps pass through to the card), so the asterisk's list can
+        // be card-wide too and stay on a phone's screen.
+        <span className="pointer-events-none absolute -right-1.5 left-0 top-[3%] flex items-center justify-end gap-1 [&>*]:pointer-events-auto">
           {copies && owned && <ElsewhereMark row={row} entry={owned} count={count} onCard />}
           {copies && <ProxyMark proxies={proxies} onCard />}
           {need > 0 && handlers?.onAddMissing && (
