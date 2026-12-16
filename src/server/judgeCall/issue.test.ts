@@ -47,6 +47,8 @@ describe("issueBody", () => {
     }
     expect(body).toContain("> Scan button did nothing\n> Tried twice");
     expect(body).toContain("`/scan?x=1`");
+    expect(body).toContain("- **Full link:** `https://magicvault.app/scan?x=1`");
+    expect(body.startsWith("_Everything quoted below was typed by a site user.")).toBe(true);
     expect(body).toContain("![Screenshot of the page](https://x/shot.jpg)");
     expect(body).toContain("<!-- judge-call:jc_1 -->");
   });
