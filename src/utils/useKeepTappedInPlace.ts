@@ -3,6 +3,8 @@ import { useEffect } from "react";
 /** How long after a tap a change in the page above still counts as caused by it. */
 export const KEEP_IN_PLACE_MS = 4000;
 
+const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+
 type Anchor = { el: Element; top: number; until: number };
 
 /**
@@ -37,6 +39,10 @@ export function useKeepTappedInPlace(root: HTMLElement | null, enabled = true) {
     const letGo = () => {
       anchor = null;
     };
+    // Only keys that scroll count as scrolling yourself; Escape just closes a menu.
+    const letGoOnScrollKey = (event: KeyboardEvent) => {
+      if (SCROLL_KEYS.has(event.key)) anchor = null;
+    };
 
     const observer = new ResizeObserver(settle);
     observer.observe(document.body);
@@ -44,14 +50,14 @@ export function useKeepTappedInPlace(root: HTMLElement | null, enabled = true) {
     root.addEventListener("click", remember, true);
     window.addEventListener("wheel", letGo, { passive: true });
     window.addEventListener("touchmove", letGo, { passive: true });
-    window.addEventListener("keydown", letGo);
+    window.addEventListener("keydown", letGoOnScrollKey);
 
     return () => {
       observer.disconnect();
       root.removeEventListener("click", remember, true);
       window.removeEventListener("wheel", letGo);
       window.removeEventListener("touchmove", letGo);
-      window.removeEventListener("keydown", letGo);
+      window.removeEventListener("keydown", letGoOnScrollKey);
     };
   }, [root, enabled]);
 }

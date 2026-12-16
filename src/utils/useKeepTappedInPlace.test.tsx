@@ -87,6 +87,32 @@ describe("useKeepTappedInPlace", () => {
     expect(scrollBy).not.toHaveBeenCalled();
   });
 
+  it("holds on when Escape closes a menu", () => {
+    const { getByTestId, getByRole } = render(<List />);
+    const row = getByTestId("row");
+    placeRow(row, 300);
+
+    fireEvent.click(getByRole("button"));
+    fireEvent.keyDown(window, { key: "Escape" });
+    placeRow(row, 340);
+    act(() => resize());
+
+    expect(scrollBy).toHaveBeenCalledWith(0, 40);
+  });
+
+  it("lets go when a key scrolls the page", () => {
+    const { getByTestId, getByRole } = render(<List />);
+    const row = getByTestId("row");
+    placeRow(row, 300);
+
+    fireEvent.click(getByRole("button"));
+    fireEvent.keyDown(window, { key: "PageDown" });
+    placeRow(row, 340);
+    act(() => resize());
+
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
   it("lets go after a few seconds", () => {
     const { getByTestId, getByRole } = render(<List />);
     const row = getByTestId("row");

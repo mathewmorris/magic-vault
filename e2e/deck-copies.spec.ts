@@ -172,7 +172,11 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("deck-copies-line")).toContainText("2 are proxies");
     expect(await lineHeights()).toEqual(heightsBefore);
-    expect(Math.abs(((await editRow.boundingBox())?.y ?? 0) - rowTop)).toBeLessThan(2);
+    await expect
+      .poll(async () => Math.abs(((await editRow.boundingBox())?.y ?? 0) - rowTop), {
+        message: "the row you tapped stays where it was on screen",
+      })
+      .toBeLessThan(2);
     await shot(page, "deck-copies-phone-header");
     if (desktop) await page.setViewportSize(desktop);
 
