@@ -217,6 +217,9 @@ model Deck {
     /// Put together with real cards (Reid's "built" decks). A built deck's
     /// copies are sitting in it, so other decks show them as taken.
     built         Boolean   @default(false)
+    // Deck sharing (issue 176). On, anyone signed in with the deck's link can
+    // look at it, read only. Off by default, so decks stay private.
+    shareEnabled  Boolean   @default(false)
     cardEntries   CardsOnDecks[]
 
     @@index([userId])

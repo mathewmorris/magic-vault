@@ -20,6 +20,7 @@ describe("deck page procedures", () => {
         updatedAt: dateNow,
         deletedAt: null,
         built: false,
+        shareEnabled: false,
         ...overrides,
     });
 

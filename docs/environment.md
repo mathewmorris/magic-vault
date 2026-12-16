@@ -65,6 +65,7 @@ A flag is on when its value is `true`, `1`, `on` or `yes` (any case), and off ot
 | `NEXT_PUBLIC_FEATURE_DECK_COPIES` | Follows `AI_SCAN_DEBUG` | Copies you own and where they are (Mat and Reid, Dec 6): a Built checkbox on decks, proxies on deck cards, a mark on a card whose copy sits in another built deck (tap it for the deck), and owned counts in the add-cards panels. |
 | `NEXT_PUBLIC_FEATURE_SCAN_NAME_FIRST` | Follows `AI_SCAN_DEBUG` | The scanner goes by the name first: a rough name read finds the card, then set code, number, year and symbol pick the printing, and when they can't it asks only which printing. |
 | `NEXT_PUBLIC_FEATURE_SCAN_SYMBOL_SIZED` | Follows `AI_SCAN_DEBUG` | The scanner matches the set symbol at the size it read it, with its outline and holes, and finds wide symbols (M12's box). Off, it compares filled-in outlines as before. |
+| `NEXT_PUBLIC_FEATURE_DECK_SHARING` | Follows `AI_SCAN_DEBUG` | Deck sharing (issue 176): the owner turns sharing on for a deck, and anyone signed in with the link sees it read only. Decks stay private until shared. |
 | `NEXT_PUBLIC_FEATURE_THEMES` | On | The three Late Shift looks with the switcher in the nav. `off` keeps the classic look. Tailwind reads it too. |
 
 "Follows `AI_SCAN_DEBUG`" means it's on wherever the debug view is on (previews) and off in production, until it gets its own value there.

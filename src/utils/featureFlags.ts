@@ -110,6 +110,13 @@ const FLAG_ENV = {
    * until it's turned on there.
    */
   scanSymbolSized: "NEXT_PUBLIC_FEATURE_SCAN_SYMBOL_SIZED",
+  /**
+   * Deck sharing (issue 176, Mat and Reid): the owner turns sharing on for a
+   * deck, and anyone signed in with its link sees it read only. Off, decks
+   * are owner-only like before. Follows aiScanDebug while unset, so it's on
+   * in previews and off in production until it's turned on there.
+   */
+  deckSharing: "NEXT_PUBLIC_FEATURE_DECK_SHARING",
 } as const;
 
 export type FeatureFlag = keyof typeof FLAG_ENV;
@@ -139,6 +146,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     deckCopies: process.env.NEXT_PUBLIC_FEATURE_DECK_COPIES,
     scanNameFirst: process.env.NEXT_PUBLIC_FEATURE_SCAN_NAME_FIRST,
     scanSymbolSized: process.env.NEXT_PUBLIC_FEATURE_SCAN_SYMBOL_SIZED,
+    deckSharing: process.env.NEXT_PUBLIC_FEATURE_DECK_SHARING,
   };
 }
 
@@ -156,6 +164,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   deckCopies: "aiScanDebug",
   scanNameFirst: "aiScanDebug",
   scanSymbolSized: "aiScanDebug",
+  deckSharing: "aiScanDebug",
 };
 
 /** Flags that are on while their own variable is unset (or blank). */
