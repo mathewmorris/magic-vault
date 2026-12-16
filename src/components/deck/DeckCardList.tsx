@@ -243,7 +243,7 @@ function ElsewhereMark({
         type="button"
         className={
           onCard
-            ? "min-w-[1.75rem] rounded-full bg-amber-500 px-2 text-base font-bold leading-5 text-white shadow"
+            ? "min-w-[1.75rem] rounded-full bg-amber-500 px-2 text-sm font-bold leading-5 text-white shadow"
             : "min-w-[1.5rem] rounded-full bg-amber-500 px-1.5 text-sm font-bold leading-4 text-white"
         }
         aria-label={`${name} is in ${where}`}
@@ -251,7 +251,8 @@ function ElsewhereMark({
         title={taken > 0 ? `${taken} of your copies ${taken === 1 ? "is" : "are"} in another deck` : `Also in ${where}`}
         onClick={() => setOpen(!open)}
       >
-        *
+        {/* A heavy star: the font's own "*" sits high and tiny. */}
+        ✱
       </button>
       {open && (
         <span
