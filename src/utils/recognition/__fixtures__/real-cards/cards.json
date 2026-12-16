@@ -1,0 +1,55 @@
+{
+  "about": "Mat's own card photos, good and bad, scored by realCards.scorecard.test.ts. See README.md here for how to add one.",
+  "cards": [
+    {
+      "photo": "wood-elves-frame.png",
+      "name": "Wood Elves",
+      "set": "khc",
+      "number": null,
+      "looks": "good",
+      "trouble": ["clear sleeve"],
+      "card": [40, 22, 324, 18, 332, 428, 28, 432],
+      "expect": ["upright", "set"]
+    },
+    {
+      "photo": "blue-sleeve-imperious-perfect.png",
+      "name": "Imperious Perfect",
+      "set": "khc",
+      "number": null,
+      "looks": "good",
+      "trouble": ["blue sleeve"],
+      "card": [225, 67, 503, 63, 520, 462, 215, 471],
+      "expect": ["upright", "set"]
+    },
+    {
+      "photo": "../../../../e2e/fixtures/goblin-piledriver-ons.png",
+      "name": "Goblin Piledriver",
+      "set": "ons",
+      "number": null,
+      "looks": "good",
+      "trouble": [],
+      "card": [238, 15, 560, 10, 562, 450, 258, 452],
+      "expect": ["find", "upright", "set"]
+    },
+    {
+      "photo": "black-border-on-dark-mat.png",
+      "name": "Goblin Piledriver",
+      "set": "ons",
+      "number": null,
+      "looks": "bad",
+      "trouble": ["black border on a dark mat", "lamp glare"],
+      "card": [303, 18, 622, 10, 655, 472, 309, 478],
+      "expect": ["upright", "set"]
+    },
+    {
+      "photo": "goblin-grenade-frame.png",
+      "name": "Goblin Grenade",
+      "set": "m12",
+      "number": null,
+      "looks": "good",
+      "trouble": ["wide set symbol"],
+      "card": [24, 20, 462, 20, 462, 620, 24, 620],
+      "expect": ["find", "upright"]
+    }
+  ]
+}
