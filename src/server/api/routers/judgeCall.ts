@@ -6,7 +6,7 @@ import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
 import { githubConfigFor } from "~/server/judgeCall/config";
 import { createIssue, issueStatus } from "~/server/judgeCall/github";
 import { ISSUE_LABELS, issueBody, issueTitle } from "~/server/judgeCall/issue";
-import { JUDGE_CALL_LIMITS, rateLimitMessage } from "~/server/judgeCall/limits";
+import { JUDGE_CALL_LIMITS, canFileToday, rateLimitMessage, siteLimitMessage } from "~/server/judgeCall/limits";
 import { siteUrl } from "~/server/linkPreview/siteUrl";
 import { answerQuestion } from "~/server/judgeCall/ask/answer";
 import { ASK_LIMITS, takeAskSlot } from "~/server/judgeCall/ask/askLimits";
@@ -65,6 +65,11 @@ export const judgeCallRouter = createTRPCRouter({
     ]);
     const limited = rateLimitMessage({ lastHour, lastDay });
     if (limited) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: limited });
+    const dayStart = new Date(now - 24 * HOUR);
+    const siteLimited = siteLimitMessage(
+      await ctx.prisma.judgeCall.count({ where: { createdAt: { gte: dayStart } } }),
+    );
+    if (siteLimited) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: siteLimited });
 
     const report = await ctx.prisma.judgeCall.create({
       data: {
@@ -81,6 +86,14 @@ export const judgeCallRouter = createTRPCRouter({
 
     const config = githubConfigFor(userId);
     if (!config) return { id: report.id, filed: false as const, issueNumber: null, issueUrl: null };
+    const filedToday = await ctx.prisma.judgeCall.count({
+      where: { createdAt: { gte: dayStart }, issueNumber: { not: null } },
+    });
+    if (!canFileToday(filedToday)) {
+      // Saved, not filed: triage can still find it in the database.
+      console.warn("Judge Call: daily issue cap reached, saved without filing", report.id);
+      return { id: report.id, filed: false as const, issueNumber: null, issueUrl: null };
+    }
 
     const screenshotUrl = report.screenshotKey
       ? new URL(
