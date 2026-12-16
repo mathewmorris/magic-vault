@@ -178,6 +178,20 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
       })
       .toBeLessThan(2);
     await shot(page, "deck-copies-phone-header");
+
+    // The add panel on a phone: its search box is 16px so Safari doesn't zoom in past the close
+    // button, and the deck behind it doesn't scroll (Mat, PR 172).
+    await page.getByRole("button", { name: "Add cards", exact: true }).first().click();
+    const phonePanel = page.getByRole("complementary", { name: "Add cards" });
+    const boxFontSize = await phonePanel
+      .getByLabel("Card name")
+      .evaluate((box) => parseFloat(getComputedStyle(box).fontSize));
+    expect(boxFontSize).toBeGreaterThanOrEqual(16);
+    await expect(phonePanel.getByRole("button", { name: "Close add cards" })).toBeInViewport();
+    expect(await page.evaluate(() => getComputedStyle(document.body).position)).toBe("fixed");
+    await shot(page, "deck-copies-phone-add");
+    await phonePanel.getByRole("button", { name: "Close add cards" }).click();
+    expect(await page.evaluate(() => getComputedStyle(document.body).position)).not.toBe("fixed");
     if (desktop) await page.setViewportSize(desktop);
 
     // The deck's add-cards panel says how many you own and where.

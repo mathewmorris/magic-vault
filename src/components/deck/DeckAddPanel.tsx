@@ -8,6 +8,7 @@ import { type DeckBoard } from "~/utils/deck/checkDeck";
 import { boardLabel } from "~/utils/deck/deckCardView";
 import { searchInputProps } from "~/components/searchInputProps";
 import { isFeatureEnabled } from "~/utils/featureFlags";
+import { useLockPageScroll } from "~/utils/useLockPageScroll";
 
 type DeckAddPanelProps = {
   /** The deck's format, for board names. */
@@ -52,6 +53,9 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
   useEffect(() => {
     inputNow.current = input;
   }, [input]);
+
+  // On a phone the page behind the panel stays put; bigger screens can still scroll it.
+  useLockPageScroll();
 
   useEffect(() => {
     const timer = setTimeout(() => setName(input.trim()), SEARCH_DELAY_MS);
@@ -147,7 +151,7 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
         )}
       </p>
 
-      <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+      <div className="-mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1">
         <AddCardPicker
           query={name}
           picked={picked}

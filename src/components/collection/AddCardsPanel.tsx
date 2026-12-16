@@ -7,6 +7,7 @@ import { mutedText } from "~/components/home/styles";
 import { iconButton, textInput } from "./ui";
 import { searchInputProps } from "~/components/searchInputProps";
 import { isFeatureEnabled } from "~/utils/featureFlags";
+import { useLockPageScroll } from "~/utils/useLockPageScroll";
 
 type AddCardsPanelProps = {
   collectionId: string;
@@ -28,6 +29,9 @@ export default function AddCardsPanel({ collectionId, owned, onAdd, onClose }: A
   const [picked, setPicked] = useState<PickedName | null>(null);
   // How many copies were added since the panel opened; the collection lists them.
   const [added, setAdded] = useState(0);
+
+  // On a phone the page behind the panel stays put; bigger screens can still scroll it.
+  useLockPageScroll();
 
   useEffect(() => {
     const timer = setTimeout(() => setName(input.trim()), SEARCH_DELAY_MS);
@@ -72,7 +76,7 @@ export default function AddCardsPanel({ collectionId, owned, onAdd, onClose }: A
         )}
       </div>
 
-      <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+      <div className="-mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1">
         {/* Adding keeps the printing list up, so + again adds another copy. */}
         <AddCardPicker
           query={name}
