@@ -190,7 +190,17 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
     await expect(phonePanel.getByRole("button", { name: "Close add cards" })).toBeInViewport();
     expect(await page.evaluate(() => getComputedStyle(document.body).position)).toBe("fixed");
     await shot(page, "deck-copies-phone-add");
-    await phonePanel.getByRole("button", { name: "Close add cards" }).click();
+    // A swipe down on the sheet closes it (Mat, PR 172).
+    await phonePanel.getByRole("heading", { name: "Add cards" }).evaluate((heading) => {
+      const touch = (y: number) => new Touch({ identifier: 1, target: heading, clientX: 200, clientY: y });
+      const fire = (type: string, touches: Touch[]) =>
+        heading.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches, changedTouches: touches }));
+      fire("touchstart", [touch(300)]);
+      fire("touchmove", [touch(360)]);
+      fire("touchmove", [touch(460)]);
+      fire("touchend", []);
+    });
+    await expect(phonePanel).toBeHidden();
     expect(await page.evaluate(() => getComputedStyle(document.body).position)).not.toBe("fixed");
     if (desktop) await page.setViewportSize(desktop);
 

@@ -216,9 +216,7 @@ describe("deck page procedures", () => {
 
             await authedCaller().deck.switchPrinting({ deckId, fromCardId: "bolt-m10", toCardId: "bolt-a25" });
 
-            expect(prismaMock.cardsOnDecks.upsert).toHaveBeenCalledWith(
-                expect.objectContaining({ create: expect.objectContaining({ finish: "nonfoil" }) })
-            );
+            expect(prismaMock.cardsOnDecks.upsert.mock.calls[0]?.[0].create.finish).toBe("nonfoil");
         });
 
         test("refuses a different card", async () => {
