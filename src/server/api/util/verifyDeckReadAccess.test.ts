@@ -16,6 +16,7 @@ describe("verifyDeckReadAccess", () => {
     createdAt: new Date(),
     updatedAt: new Date(),
     deletedAt: null,
+    built: false,
     shareEnabled: false,
     ...overrides,
   });

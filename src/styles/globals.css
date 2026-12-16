@@ -28,6 +28,15 @@
     text-shadow: var(--ls-fx-heading-shadow);
   }
 
+  /* Safari on iPhone zooms in on any text box under 16px and doesn't zoom back out, which pushed
+     the add panel's close button off screen (Mat, PR 172). On phones every box is 16px; the
+     !important beats Tailwind's text-sm on the same element. */
+  @media (max-width: 767px) {
+    :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) {
+      font-size: 16px !important;
+    }
+  }
+
   /* Phosphor: buttons and nav links in the pixel font too. */
   [data-theme="phosphor"] :is(button, nav a) {
     font-family: var(--ls-font-display);

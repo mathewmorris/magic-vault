@@ -148,7 +148,9 @@ test("a deck's missing cards go into a collection from the deck page", async ({ 
 
     const after = await query<Ownership>(request, "deck.ownership", { deckId: deck.id });
     expect(after.totals.missing).toBe(0);
-    await expect(bar).toBeHidden();
+    // With owned copies on, the bar stays where it was so the list doesn't jump (PR 172).
+    if (process.env.NEXT_PUBLIC_FEATURE_DECK_COPIES === "off") await expect(bar).toBeHidden();
+    else await expect(bar).toContainText("Nothing missing now.");
     await expect(page.getByText(`Own ${after.totals.needed} of ${after.totals.needed}`, { exact: true })).toBeVisible();
 
     // Opening it again, nothing is missing, so it starts on every card.

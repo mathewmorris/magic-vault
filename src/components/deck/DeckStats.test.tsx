@@ -49,11 +49,11 @@ const cards = [bolt, mountain, shock];
 
 const ownership: DeckOwnership = {
   cards: [
-    { key: "oracle:bolt", name: "Lightning Bolt", cardIds: ["bolt"], needed: 4, owned: 1, missing: 3 },
-    { key: "oracle:mountain", name: "Mountain", cardIds: ["mountain"], needed: 16, owned: 16, missing: 0 },
-    { key: "oracle:shock", name: "Shock", cardIds: ["shock"], needed: 2, owned: 2, missing: 0 },
+    { key: "oracle:bolt", name: "Lightning Bolt", cardIds: ["bolt"], needed: 4, owned: 1, missing: 3, proxies: 0, otherDecks: [], inBuiltDecks: 0 },
+    { key: "oracle:mountain", name: "Mountain", cardIds: ["mountain"], needed: 16, owned: 16, missing: 0, proxies: 0, otherDecks: [], inBuiltDecks: 0 },
+    { key: "oracle:shock", name: "Shock", cardIds: ["shock"], needed: 2, owned: 2, missing: 0, proxies: 0, otherDecks: [], inBuiltDecks: 0 },
   ],
-  totals: { needed: 22, owned: 19, missing: 3 },
+  totals: { needed: 22, owned: 19, missing: 3, proxies: 0, inOtherDecks: 0 },
 };
 
 const tooSmall: DeckProblem = {
@@ -131,7 +131,7 @@ describe("DeckStats", () => {
   test("says so when you own every card", () => {
     const allOwned: DeckOwnership = {
       cards: ownership.cards.map((card) => ({ ...card, owned: card.needed, missing: 0 })),
-      totals: { needed: 22, owned: 22, missing: 0 },
+      totals: { needed: 22, owned: 22, missing: 0, proxies: 0, inOtherDecks: 0 },
     };
 
     render(<DeckStats cards={cards} format="modern" problems={[]} ownership={allOwned} />);
@@ -159,7 +159,7 @@ describe("DeckStats", () => {
   });
 
   test("handles an empty deck", () => {
-    const empty: DeckOwnership = { cards: [], totals: { needed: 0, owned: 0, missing: 0 } };
+    const empty: DeckOwnership = { cards: [], totals: { needed: 0, owned: 0, missing: 0, proxies: 0, inOtherDecks: 0 } };
 
     render(<DeckStats cards={[]} format="commander" problems={[]} ownership={empty} />);
 

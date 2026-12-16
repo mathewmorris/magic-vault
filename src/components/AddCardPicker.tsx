@@ -8,6 +8,10 @@ import CardPeek from "~/components/deck/CardPeek";
 import { api, type RouterOutputs } from "~/utils/api";
 import { smallImageUrl } from "~/utils/cardImage";
 import { deckCardImages } from "~/utils/deck/deckCardView";
+import { ownedElsewhereLabel } from "~/utils/ownedLabel";
+
+/** card.owned takes at most 200 ids (OWNED_MAX_CARDS on the server). */
+const OWNED_MAX_CARDS = 200;
 
 export type PrintingRow = RouterOutputs["card"]["printings"]["items"][number];
 
@@ -26,15 +30,29 @@ type AddCardPickerProps = {
   onAdd: (card: PrintingRow) => void;
   /** Shown before anything is typed. */
   hint: string;
+  /**
+   * When set, each printing also says how many you own and which decks hold
+   * them ("Own 2 · in Burn (built)"), leaving out the deck named here.
+   */
+  elsewhere?: { skipDeckId?: string };
 };
 
 /**
  * The add panels' search, in two steps: one row per card name (closest match
  * first), then that card's printings, newest first, to add from.
  */
-export default function AddCardPicker({ query, picked, onPick, countOf, addLabel, onAdd, hint }: AddCardPickerProps) {
+export default function AddCardPicker({ query, picked, onPick, countOf, addLabel, onAdd, hint, elsewhere }: AddCardPickerProps) {
   if (picked) {
-    return <Printings picked={picked} onPick={onPick} countOf={countOf} addLabel={addLabel} onAdd={onAdd} />;
+    return (
+      <Printings
+        picked={picked}
+        onPick={onPick}
+        countOf={countOf}
+        addLabel={addLabel}
+        onAdd={onAdd}
+        elsewhere={elsewhere}
+      />
+    );
   }
   if (query.length < 2) return <p className={`text-sm ${mutedText}`}>{hint}</p>;
   return <Names query={query} onPick={onPick} />;
@@ -140,18 +158,24 @@ function Printings({
   countOf,
   addLabel,
   onAdd,
+  elsewhere,
 }: {
   picked: PickedName;
   onPick: (picked: PickedName | null) => void;
   countOf: AddCardPickerProps["countOf"];
   addLabel: AddCardPickerProps["addLabel"];
   onAdd: AddCardPickerProps["onAdd"];
+  elsewhere: AddCardPickerProps["elsewhere"];
 }) {
   const printings = api.card.printings.useInfiniteQuery(
     { name: picked.name, set: picked.set, number: picked.number },
     { getNextPageParam: (last) => last.nextCursor ?? undefined, staleTime: 60_000 },
   );
   const rows = printings.data?.pages.flatMap((page) => page.items) ?? [];
+  const owned = api.card.owned.useQuery(
+    { cardIds: rows.slice(0, OWNED_MAX_CARDS).map((card) => card.id) },
+    { enabled: elsewhere !== undefined && rows.length > 0, keepPreviousData: true, staleTime: 30_000 },
+  );
   const narrowed = picked.set ? `${picked.set.toUpperCase()}${picked.number ? ` ${picked.number}` : ""}` : null;
 
   return (
@@ -207,6 +231,11 @@ function Printings({
                     {card.released_at ? `${card.released_at.slice(0, 4)} · ` : ""}
                     {count.text}
                   </span>
+                  {elsewhere && owned.data?.[card.id] && (
+                    <span className={`truncate text-xs ${mutedText}`}>
+                      {ownedElsewhereLabel(owned.data[card.id], elsewhere.skipDeckId)}
+                    </span>
+                  )}
                 </div>
                 <button
                   type="button"

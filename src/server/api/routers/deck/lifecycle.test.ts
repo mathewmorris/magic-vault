@@ -2,6 +2,7 @@ import prismaMock from "singleton";
 import { TRPCError } from "@trpc/server";
 import { type CardsOnDecks, type Deck } from "@prisma/client";
 import { createInnerTRPCContext } from "../../trpc";
+import { buildCard } from "../../../testing/cardFixture";
 import { appRouter } from "../../root";
 
 describe("deck page procedures", () => {
@@ -19,6 +20,7 @@ describe("deck page procedures", () => {
         createdAt: dateNow,
         updatedAt: dateNow,
         deletedAt: null,
+        built: false,
         shareEnabled: false,
         ...overrides,
     });
@@ -31,6 +33,7 @@ describe("deck page procedures", () => {
         finish: "nonfoil",
         createdAt: dateNow,
         updatedAt: dateNow,
+        proxies: 0,
         ...overrides,
     });
 
@@ -67,8 +70,8 @@ describe("deck page procedures", () => {
             expect(prismaMock.cardsOnDecks.update).not.toHaveBeenCalled();
             expect(prismaMock.cardsOnDecks.upsert).toHaveBeenCalledWith({
                 where: key("side"),
-                create: { deckId, cardId: "bolt", board: "side", count: 4, finish: "nonfoil" },
-                update: { count: { increment: 4 } },
+                create: { deckId, cardId: "bolt", board: "side", count: 4, finish: "nonfoil", proxies: 0 },
+                update: { count: { increment: 4 }, proxies: { increment: 0 } },
             });
         });
 
@@ -107,7 +110,7 @@ describe("deck page procedures", () => {
                 data: { count: { decrement: 1 } },
             });
             expect(prismaMock.cardsOnDecks.upsert).toHaveBeenCalledWith(
-                expect.objectContaining({ update: { count: { increment: 1 } } })
+                expect.objectContaining({ update: { count: { increment: 1 }, proxies: { increment: 0 } } })
             );
         });
 
@@ -119,7 +122,24 @@ describe("deck page procedures", () => {
 
             expect(prismaMock.cardsOnDecks.delete).toHaveBeenCalledWith({ where: key("main") });
             expect(prismaMock.cardsOnDecks.upsert).toHaveBeenCalledWith(
-                expect.objectContaining({ create: { deckId, cardId: "bolt", board: "commander", count: 2, finish: "nonfoil" } })
+                expect.objectContaining({ create: { deckId, cardId: "bolt", board: "commander", count: 2, finish: "nonfoil", proxies: 0 } })
+            );
+        });
+
+        test("proxies go with the card when all of it moves, and stay put on a split", async () => {
+            prismaMock.cardsOnDecks.findUnique.mockResolvedValue(buildEntry({ count: 2, proxies: 1 }));
+            prismaMock.cardsOnDecks.upsert.mockResolvedValue(buildEntry({ board: "side", count: 2, proxies: 1 }));
+
+            await authedCaller().deck.moveCard({ deckId, cardId: "bolt", from: "main", to: "side" });
+            expect(prismaMock.cardsOnDecks.upsert).toHaveBeenCalledWith(
+                expect.objectContaining({ update: { count: { increment: 2 }, proxies: { increment: 1 } } })
+            );
+
+            jest.clearAllMocks();
+            prismaMock.cardsOnDecks.findUnique.mockResolvedValue(buildEntry({ count: 2, proxies: 1 }));
+            await authedCaller().deck.moveCard({ deckId, cardId: "bolt", from: "main", to: "side", count: 1 });
+            expect(prismaMock.cardsOnDecks.upsert).toHaveBeenCalledWith(
+                expect.objectContaining({ update: { count: { increment: 1 }, proxies: { increment: 0 } } })
             );
         });
 
@@ -151,6 +171,73 @@ describe("deck page procedures", () => {
             ).rejects.toStrictEqual(forbidden);
 
             expect(prismaMock.$transaction).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("switchPrinting", () => {
+        const printingKey = (cardId: string) => ({ deckId_cardId_board: { deckId, cardId, board: "main" } });
+        const printings = (finishes: string[] = ["nonfoil", "foil"]) => [
+            buildCard({ id: "bolt-m10", name: "Lightning Bolt", oracle_id: "bolt", finishes: ["nonfoil", "foil"] }),
+            buildCard({ id: "bolt-a25", name: "Lightning Bolt", oracle_id: "bolt", finishes }),
+        ];
+
+        test("moves the entry to the printing you own, keeping count, proxies, finish and place", async () => {
+            // Arrange
+            const placed = new Date("2026-12-01T00:00:00Z");
+            prismaMock.card.findMany.mockResolvedValue(printings());
+            prismaMock.cardsOnDecks.findUnique.mockResolvedValue(
+                buildEntry({ cardId: "bolt-m10", count: 3, proxies: 1, finish: "foil", createdAt: placed })
+            );
+            prismaMock.cardsOnDecks.upsert.mockResolvedValue(buildEntry({ cardId: "bolt-a25", count: 3 }));
+
+            // Act
+            await authedCaller().deck.switchPrinting({ deckId, fromCardId: "bolt-m10", toCardId: "bolt-a25" });
+
+            // Assert
+            expect(prismaMock.cardsOnDecks.delete).toHaveBeenCalledWith({ where: printingKey("bolt-m10") });
+            expect(prismaMock.cardsOnDecks.upsert).toHaveBeenCalledWith({
+                where: printingKey("bolt-a25"),
+                create: {
+                    deckId,
+                    cardId: "bolt-a25",
+                    board: "main",
+                    count: 3,
+                    proxies: 1,
+                    finish: "foil",
+                    createdAt: placed,
+                },
+                update: { count: { increment: 3 }, proxies: { increment: 1 } },
+            });
+        });
+
+        test("drops a finish the new printing doesn't come in", async () => {
+            prismaMock.card.findMany.mockResolvedValue(printings(["nonfoil"]));
+            prismaMock.cardsOnDecks.findUnique.mockResolvedValue(buildEntry({ cardId: "bolt-m10", finish: "foil" }));
+
+            await authedCaller().deck.switchPrinting({ deckId, fromCardId: "bolt-m10", toCardId: "bolt-a25" });
+
+            expect(prismaMock.cardsOnDecks.upsert.mock.calls[0]?.[0].create.finish).toBe("nonfoil");
+        });
+
+        test("refuses a different card", async () => {
+            prismaMock.card.findMany.mockResolvedValue([
+                buildCard({ id: "bolt-m10", oracle_id: "bolt" }),
+                buildCard({ id: "ring", oracle_id: "sol" }),
+            ]);
+
+            await expect(
+                authedCaller().deck.switchPrinting({ deckId, fromCardId: "bolt-m10", toCardId: "ring" })
+            ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+            expect(prismaMock.cardsOnDecks.delete).not.toHaveBeenCalled();
+        });
+
+        test("throws FORBIDDEN for someone else's deck", async () => {
+            prismaMock.deck.findUnique.mockResolvedValue(buildDeck({ userId: "someone-else" }));
+
+            await expect(
+                authedCaller().deck.switchPrinting({ deckId, fromCardId: "bolt-m10", toCardId: "bolt-a25" })
+            ).rejects.toStrictEqual(forbidden);
+            expect(prismaMock.cardsOnDecks.delete).not.toHaveBeenCalled();
         });
     });
 
