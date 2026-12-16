@@ -11,8 +11,8 @@ class FakeResizeObserver {
   constructor(callback: () => void) {
     resize = callback;
   }
-  observe() {}
-  disconnect() {}
+  observe = jest.fn();
+  disconnect = jest.fn();
 }
 
 function List({ enabled = true }: { enabled?: boolean }) {
