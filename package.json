@@ -19,6 +19,7 @@
     "vercel:link": "vercel link",
     "embed:cards": "ts-node --transpile-only --compiler-options '{\"module\":\"CommonJS\"}' scripts/embed-cards.ts",
     "scan:fit": "ts-node --transpile-only --compiler-options '{\"module\":\"CommonJS\"}' scripts/fit-scorecard.ts",
+    "scan:add-card": "ts-node --transpile-only --compiler-options '{\"module\":\"CommonJS\"}' scripts/add-real-card.ts",
     "embed:calibrate": "ts-node --transpile-only --compiler-options '{\"module\":\"CommonJS\"}' scripts/calibrate-embedder.ts",
     "db:gen": "prisma generate",
     "db:seed": "prisma db seed",
