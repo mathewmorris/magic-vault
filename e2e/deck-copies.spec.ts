@@ -117,7 +117,8 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
 
     await page.reload();
     await expect(page.getByText("but 1 is a proxy and 2 are in another deck")).toBeVisible();
-    await expect(page.getByText("proxy", { exact: true }).first()).toBeVisible();
+    // The tag says how many, so one proxy doesn't read as all of them (Mat, PR 172).
+    await expect(page.getByText("1 proxy", { exact: true }).first()).toBeVisible();
     await shot(page, "deck-copies-header");
 
     // The asterisk names the built deck and links to it.
@@ -128,6 +129,20 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
     await expect(where.getByRole("link", { name: new RegExp(builtName) })).toHaveAttribute("href", `/deck/${built.id}`);
     await shot(page, "deck-copies-asterisk");
     await page.keyboard.press("Escape");
+
+    // On a phone, in Stacked view too (Mat couldn't find the asterisk there).
+    const desktop = page.viewportSize();
+    await page.setViewportSize({ width: 412, height: 915 });
+    await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Stacked", exact: true }).click();
+    const phoneMark = page.getByRole("button", { name: `Shivan Dragon is in ${builtName}` }).first();
+    await expect(phoneMark).toBeVisible();
+    await expect(page.getByText("1 proxy", { exact: true }).first()).toBeVisible();
+    await phoneMark.click();
+    await expect(page.getByRole("dialog", { name: "Where your Shivan Dragon copies are" })).toBeVisible();
+    await shot(page, "deck-copies-phone-stacked");
+    await page.keyboard.press("Escape");
+    await page.getByRole("group", { name: "View" }).getByRole("button", { name: "List", exact: true }).click();
+    if (desktop) await page.setViewportSize(desktop);
 
     // The deck's add-cards panel says how many you own and where.
     await page.getByRole("button", { name: "Add cards", exact: true }).first().click();

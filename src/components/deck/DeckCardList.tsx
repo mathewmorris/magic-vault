@@ -202,7 +202,18 @@ function elsewhereFor(row: Row, entry: OwnershipEntry, count: number) {
  * deck (Reid's ask). Tap it for the decks, each a link, so you know where to
  * pull it from. Unbuilt decks that list the card show in the list too.
  */
-function ElsewhereMark({ row, entry, count }: { row: Row; entry: OwnershipEntry; count: number }) {
+function ElsewhereMark({
+  row,
+  entry,
+  count,
+  onCard = false,
+}: {
+  row: Row;
+  entry: OwnershipEntry;
+  count: number;
+  /** On a card picture (Stacked view): a filled pill that stands out on the art. */
+  onCard?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -228,7 +239,11 @@ function ElsewhereMark({ row, entry, count }: { row: Row; entry: OwnershipEntry;
     <span ref={ref} className="relative inline-flex">
       <button
         type="button"
-        className="rounded-full px-1 text-lg font-bold leading-none text-amber-600 hover:text-pink-600 dark:text-amber-400 dark:hover:text-pink-300"
+        className={
+          onCard
+            ? "rounded-full bg-amber-500 px-2 text-sm font-bold leading-5 text-white shadow hover:bg-pink-600"
+            : "rounded-full px-1 text-lg font-bold leading-none text-amber-600 hover:text-pink-600 dark:text-amber-400 dark:hover:text-pink-300"
+        }
         aria-label={`${name} is in ${where}`}
         aria-expanded={open}
         title={taken > 0 ? `${taken} of your copies ${taken === 1 ? "is" : "are"} in another deck` : `Also in ${where}`}
@@ -240,7 +255,7 @@ function ElsewhereMark({ row, entry, count }: { row: Row; entry: OwnershipEntry;
         <span
           role="dialog"
           aria-label={`Where your ${name} copies are`}
-          className="absolute left-0 top-full z-30 mt-1 flex w-56 flex-col gap-1 rounded-xl border border-gray-200 bg-white p-2 text-left text-xs shadow-lg dark:border-gray-800 dark:bg-gray-950"
+          className={`absolute ${onCard ? "right-0" : "left-0"} top-full z-30 mt-1 flex w-56 flex-col gap-1 rounded-xl border border-gray-200 bg-white p-2 text-left text-xs shadow-lg dark:border-gray-800 dark:bg-gray-950`}
         >
           <span className={mutedText}>
             You own {entry.owned}.{" "}
@@ -266,15 +281,22 @@ function ElsewhereMark({ row, entry, count }: { row: Row; entry: OwnershipEntry;
   );
 }
 
-/** "proxy" or "2 proxies" for stand-ins in this entry; nothing when there are none. */
-function ProxyMark({ proxies }: { proxies: number }) {
+/**
+ * "1 proxy" or "2 proxies" for stand-ins in this entry; nothing when there are
+ * none. Always with the number, so one proxy doesn't read as all of them.
+ */
+function ProxyMark({ proxies, onCard = false }: { proxies: number; onCard?: boolean }) {
   if (proxies <= 0) return null;
   return (
     <span
-      className="shrink-0 rounded-full border border-dashed border-gray-400 px-1.5 text-[0.65rem] font-semibold uppercase leading-4 tracking-wide text-gray-600 dark:border-gray-600 dark:text-gray-300"
+      className={
+        onCard
+          ? "shrink-0 rounded-full border border-dashed border-gray-500 bg-white/90 px-1.5 text-xs font-semibold leading-5 text-gray-800 shadow dark:bg-gray-950/90 dark:text-gray-100"
+          : "shrink-0 rounded-full border border-dashed border-gray-400 px-1.5 text-[0.65rem] font-semibold uppercase leading-4 tracking-wide text-gray-600 dark:border-gray-600 dark:text-gray-300"
+      }
       title="Proxies stand in for a card and don't use one you own"
     >
-      {proxies === 1 ? "proxy" : `${proxies} proxies`}
+      {proxies} {proxies === 1 ? "proxy" : "proxies"}
     </span>
   );
 }
@@ -885,6 +907,8 @@ function StackedCard({
   const { view, count } = row;
   const proxies = Math.min(row.proxies, count);
   const need = owned ? count - proxies - Math.min(owned.owned, count - proxies) : 0;
+  // Where your copies are and how many are proxies (Reid's ask), on the card's strip too.
+  const copies = isFeatureEnabled("deckCopies");
   const src = view.cardImages[0] ?? null;
   return (
     // Each card after the first slides up over the one before, leaving that one's
@@ -918,17 +942,21 @@ function StackedCard({
           x{count}
         </span>
       )}
-      {need > 0 && handlers?.onAddMissing && (
-        <span className="absolute -right-1.5 top-[3%]">
-          <AddMissingButton
-            row={row}
-            need={need}
-            handlers={handlers}
-            className={`rounded-full bg-red-600 px-1.5 text-xs font-bold tabular-nums text-white shadow ${addable}`}
-            compact
-          >
-            +{need}
-          </AddMissingButton>
+      {(copies || (need > 0 && handlers?.onAddMissing)) && (
+        <span className="absolute -right-1.5 top-[3%] flex items-center gap-1">
+          {copies && owned && <ElsewhereMark row={row} entry={owned} count={count} onCard />}
+          {copies && <ProxyMark proxies={proxies} onCard />}
+          {need > 0 && handlers?.onAddMissing && (
+            <AddMissingButton
+              row={row}
+              need={need}
+              handlers={handlers}
+              className={`rounded-full bg-red-600 px-1.5 text-xs font-bold tabular-nums text-white shadow ${addable}`}
+              compact
+            >
+              +{need}
+            </AddMissingButton>
+          )}
         </span>
       )}
     </li>
