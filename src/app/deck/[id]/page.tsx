@@ -207,6 +207,14 @@ export default function DeckPage() {
   const deckCopies = isFeatureEnabled("deckCopies");
   // Taps in the card list stay put on a phone while the counts above them change.
   const [cardsSection, setCardsSection] = useState<HTMLElement | null>(null);
+  // The missing-cards bar stays once it's shown on this deck, so getting the
+  // last missing card doesn't pull the list up on a phone (Mat, PR 172).
+  const [missingBarFor, setMissingBarFor] = useState<string | null>(null);
+  const missingNow = ownershipQuery.data?.totals.missing ?? 0;
+  useEffect(() => {
+    if (missingNow > 0) setMissingBarFor(id);
+  }, [missingNow, id]);
+  const missingBarShown = missingBarFor === id;
   useKeepTappedInPlace(cardsSection, deckCopies);
   // Foil marks are behind a flag until Mat turns them on in production.
   const deckFoil = isFeatureEnabled("deckFoil");
@@ -711,7 +719,7 @@ export default function DeckPage() {
 
               <section ref={setCardsSection} aria-label="Cards" className="flex flex-col gap-4">
                 <h2 className="sr-only">Cards</h2>
-                {canAddToCollection && owned && owned.missing > 0 && (
+                {canAddToCollection && owned && (owned.missing > 0 || (deckCopies && missingBarShown)) && (
                   <MissingCardsBar missing={owned.missing} collection={collectionTarget} />
                 )}
                 <DeckCardList
