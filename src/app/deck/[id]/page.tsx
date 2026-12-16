@@ -30,6 +30,7 @@ import {
 import { addTargetsFor, boardsFor, deckCardView, deckSummary } from "~/utils/deck/deckCardView";
 import { copiesCaveat, type OwnershipEntry } from "~/utils/deck/ownership";
 import { isFeatureEnabled } from "~/utils/featureFlags";
+import { useKeepTappedInPlace } from "~/utils/useKeepTappedInPlace";
 import { formatUsd, type Finish } from "~/utils/price";
 import { mutationErrorMessage } from "~/utils/toastMessages";
 
@@ -198,6 +199,9 @@ export default function DeckPage() {
   // Copies you own and where they are (built decks, proxies): behind a flag
   // until Mat turns it on in production.
   const deckCopies = isFeatureEnabled("deckCopies");
+  // Taps in the card list stay put on a phone while the counts above them change.
+  const [cardsSection, setCardsSection] = useState<HTMLElement | null>(null);
+  useKeepTappedInPlace(cardsSection, deckCopies);
   // Foil marks are behind a flag until Mat turns them on in production.
   const deckFoil = isFeatureEnabled("deckFoil");
   // Adding the deck's cards to a collection (issue 157), same deal.
@@ -419,8 +423,13 @@ export default function DeckPage() {
               </label>
             )}
           </div>
+          {/* Each line keeps one height as counts change, so adding a card or a proxy on a phone
+              doesn't push the page under your thumb. A long line scrolls sideways instead of wrapping. */}
           {!empty && (
-            <p className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-sm ${mutedText}`}>
+            <p
+              data-testid="deck-stats"
+              className={`flex flex-nowrap items-center gap-x-2 overflow-x-auto whitespace-nowrap text-sm tabular-nums [scrollbar-width:none] ${mutedText}`}
+            >
               <span>
                 {summary.cards.toLocaleString("en-US")} {summary.cards === 1 ? "card" : "cards"}
                 {summary.sideboard > 0 &&
@@ -455,9 +464,9 @@ export default function DeckPage() {
                   ? "Legal"
                   : `${problems.length} ${problems.length === 1 ? "problem" : "problems"}`}
               </button>
-              {owned && owned.needed > 0 && (
+              {!deckCopies && owned && owned.needed > 0 && (
                 <span
-                  className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${
                     owned.missing === 0
                       ? "bg-green-50 text-green-700 dark:bg-green-950/50 dark:text-green-400"
                       : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
@@ -466,8 +475,29 @@ export default function DeckPage() {
                   Own {owned.owned} of {owned.needed}
                 </span>
               )}
-              {deckCopies && owned && (owned.proxies > 0 || owned.inOtherDecks > 0) && (
-                <span className="text-xs">{copiesCaveat(owned.proxies, owned.inOtherDecks)}</span>
+            </p>
+          )}
+          {!empty && deckCopies && (
+            // Always there, even before counts load, so it never appears under the stats and shoves the cards down.
+            <p
+              data-testid="deck-copies-line"
+              className={`flex min-h-[1.5rem] min-w-0 flex-nowrap items-center gap-x-2 text-sm tabular-nums ${mutedText}`}
+            >
+              {owned && owned.needed > 0 && (
+                <span
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${
+                    owned.missing === 0
+                      ? "bg-green-50 text-green-700 dark:bg-green-950/50 dark:text-green-400"
+                      : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                  }`}
+                >
+                  Own {owned.owned} of {owned.needed}
+                </span>
+              )}
+              {owned && (owned.proxies > 0 || owned.inOtherDecks > 0) && (
+                <span className="min-w-0 truncate text-xs" title={copiesCaveat(owned.proxies, owned.inOtherDecks)}>
+                  {copiesCaveat(owned.proxies, owned.inOtherDecks)}
+                </span>
               )}
             </p>
           )}
@@ -673,7 +703,7 @@ export default function DeckPage() {
                 />
               </div>
 
-              <section aria-label="Cards" className="flex flex-col gap-4">
+              <section ref={setCardsSection} aria-label="Cards" className="flex flex-col gap-4">
                 <h2 className="sr-only">Cards</h2>
                 {canAddToCollection && owned && owned.missing > 0 && (
                   <MissingCardsBar missing={owned.missing} collection={collectionTarget} />

@@ -90,7 +90,7 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
   return (
     <aside
       aria-label="Add cards"
-      className="fixed inset-x-0 bottom-0 z-40 flex max-h-[75vh] flex-col gap-3 rounded-t-2xl border-t border-gray-200 bg-white p-4 shadow-2xl lg:sticky lg:top-36 lg:z-0 lg:max-h-[calc(100vh-10rem)] lg:rounded-2xl lg:border lg:shadow-sm dark:border-gray-800 dark:bg-gray-950"
+      className="fixed inset-x-0 bottom-0 z-40 flex h-[75vh] flex-col gap-3 rounded-t-2xl border-t border-gray-200 bg-white p-4 shadow-2xl lg:sticky lg:top-36 lg:z-0 lg:h-auto lg:max-h-[calc(100vh-10rem)] lg:rounded-2xl lg:border lg:shadow-sm dark:border-gray-800 dark:bg-gray-950"
     >
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">Add cards</h2>
