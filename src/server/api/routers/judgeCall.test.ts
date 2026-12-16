@@ -140,6 +140,30 @@ describe("judgeCall.send", () => {
     expect(prismaMock.judgeCall.update).not.toHaveBeenCalled();
   });
 
+  test("refuses once the whole site has saved a day's worth of reports", async () => {
+    // Per-user counts are fine; the site-wide count is full.
+    prismaMock.judgeCall.count.mockImplementation(((args: { where: { userId?: string } }) =>
+      Promise.resolve(args.where.userId ? 0 : 100)) as never);
+
+    await expect(authedCaller().judgeCall.send(input)).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
+    expect(prismaMock.judgeCall.create).not.toHaveBeenCalled();
+  });
+
+  test("saves but doesn't file once today's issue cap is reached", async () => {
+    process.env.JUDGE_CALL_GITHUB_TOKEN = "secret";
+    prismaMock.judgeCall.count.mockImplementation(((args: { where: { issueNumber?: unknown } }) =>
+      Promise.resolve(args.where.issueNumber ? 25 : 0)) as never);
+    prismaMock.judgeCall.create.mockResolvedValue(savedRow());
+    global.fetch = jest.fn();
+    jest.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const result = await authedCaller().judgeCall.send(input);
+
+    expect(result).toEqual({ id: "jc_1", filed: false, issueNumber: null, issueUrl: null });
+    expect(prismaMock.judgeCall.create).toHaveBeenCalled();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   test("refuses past the hourly limit", async () => {
     prismaMock.judgeCall.count.mockResolvedValue(5);
 
