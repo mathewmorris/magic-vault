@@ -6,6 +6,9 @@ import AddCardPicker, { type PickedName } from "~/components/AddCardPicker";
 import { mutedText } from "~/components/home/styles";
 import { iconButton, textInput } from "./ui";
 import { searchInputProps } from "~/components/searchInputProps";
+import { isFeatureEnabled } from "~/utils/featureFlags";
+import { useLockPageScroll } from "~/utils/useLockPageScroll";
+import { useSwipeDownToClose } from "~/utils/useSwipeDownToClose";
 
 type AddCardsPanelProps = {
   collectionId: string;
@@ -28,6 +31,11 @@ export default function AddCardsPanel({ collectionId, owned, onAdd, onClose }: A
   // How many copies were added since the panel opened; the collection lists them.
   const [added, setAdded] = useState(0);
 
+  // On a phone the page behind the panel stays put; bigger screens can still scroll it.
+  useLockPageScroll();
+  // On a phone or tablet the panel is a sheet: swipe it down to close it.
+  const swipeRef = useSwipeDownToClose(onClose);
+
   useEffect(() => {
     const timer = setTimeout(() => setName(input.trim()), SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
@@ -35,9 +43,12 @@ export default function AddCardsPanel({ collectionId, owned, onAdd, onClose }: A
 
   return (
     <aside
+      ref={swipeRef}
       aria-label="Add cards"
-      className="fixed inset-x-0 bottom-0 z-40 flex max-h-[75vh] flex-col gap-3 rounded-t-2xl border-t border-gray-200 bg-white p-4 shadow-2xl lg:sticky lg:top-36 lg:z-0 lg:max-h-[calc(100vh-10rem)] lg:rounded-2xl lg:border lg:shadow-sm dark:border-gray-800 dark:bg-gray-950"
+      className="fixed inset-x-0 bottom-0 z-40 flex h-[75vh] flex-col gap-3 rounded-t-2xl border-t border-gray-200 bg-white p-4 shadow-2xl lg:sticky lg:top-36 lg:z-0 lg:h-auto lg:max-h-[calc(100vh-10rem)] lg:rounded-2xl lg:border lg:shadow-sm dark:border-gray-800 dark:bg-gray-950"
     >
+      {/* The sheet's handle: a hint that it swipes down. */}
+      <span aria-hidden className="-mb-1 -mt-2 block h-1 w-10 self-center rounded-full bg-gray-300 lg:hidden dark:bg-gray-700" />
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">Add cards</h2>
         <button type="button" className={iconButton} aria-label="Close add cards" onClick={onClose}>
@@ -71,7 +82,7 @@ export default function AddCardsPanel({ collectionId, owned, onAdd, onClose }: A
         )}
       </div>
 
-      <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+      <div className="-mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1">
         {/* Adding keeps the printing list up, so + again adds another copy. */}
         <AddCardPicker
           query={name}
@@ -87,6 +98,7 @@ export default function AddCardsPanel({ collectionId, owned, onAdd, onClose }: A
             onAdd(card.id);
             setAdded((current) => current + 1);
           }}
+          elsewhere={isFeatureEnabled("deckCopies") ? {} : undefined}
         />
       </div>
     </aside>

@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { chip, iconButton, selectInput, textInput } from "~/components/collection/ui";
 import { mutedText } from "~/components/home/styles";
 import ManaSymbols from "~/components/ManaSymbols";
@@ -25,7 +25,7 @@ import {
   type DeckCardView,
   type DeckSort,
 } from "~/utils/deck/deckCardView";
-import { type OwnershipEntry } from "~/utils/deck/ownership";
+import { copiesInOtherDecks, ownedOtherPrinting, printingLabel, type OwnershipEntry } from "~/utils/deck/ownership";
 import { isFeatureEnabled } from "~/utils/featureFlags";
 import { cardFinishes, defaultFinish, formatUsd, isFinish, type Finish } from "~/utils/price";
 import { useStoredState } from "~/utils/useStoredState";
@@ -86,6 +86,8 @@ type Handlers = {
   onMove: (cardId: string, from: DeckBoard, to: DeckBoard) => void;
   /** Marks the entry foil, etched or not. Left out, the row menu has no finish buttons. */
   onSetFinish?: (cardId: string, board: DeckBoard, finish: Finish) => void;
+  /** Sets how many of the entry's copies are proxies. Left out, there's no proxy control. */
+  onSetProxies?: (cardId: string, board: DeckBoard, proxies: number) => void;
   /**
    * Adds the copies you're short of to a collection in one tap (issue 157).
    * Left out, the need counts are plain text.
@@ -95,6 +97,11 @@ type Handlers = {
   addMissingTo?: string;
   /** Card ids being added right now. */
   addingMissing?: ReadonlySet<string>;
+  /**
+   * Swaps the entry to another printing you own (Mat, PR 172). Left out, the
+   * other-printing note has no switch button.
+   */
+  onSwitchPrinting?: (fromCardId: string, board: DeckBoard, toCardId: string) => void;
 };
 
 type DeckCardListProps = Handlers & {
@@ -113,6 +120,8 @@ type Row = {
   finish: Finish;
   /** Finishes the card is printed in; empty when the card has no list stored. */
   printed: Finish[];
+  /** How many of count are proxies (at most count). */
+  proxies: number;
 };
 
 type RowProps = {
@@ -149,7 +158,8 @@ function OwnedBadge({
   handlers: Handlers;
 }) {
   if (!entry) return null;
-  const covered = Math.min(entry.owned, count);
+  const proxies = Math.min(row.proxies, count);
+  const covered = proxies + Math.min(entry.owned, count - proxies);
   const className = `shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${
     covered === count
       ? "bg-green-50 text-green-700 dark:bg-green-950/50 dark:text-green-400"
@@ -157,17 +167,269 @@ function OwnedBadge({
   }`;
   const title = `You own ${entry.owned} in your collections, in any printing`;
   const text = `own ${covered} of ${count}`;
-  if (covered < count && handlers.onAddMissing) {
-    return (
+  const badge =
+    covered < count && handlers.onAddMissing ? (
       <AddMissingButton row={row} need={count - covered} handlers={handlers} className={`${className} ${addable}`}>
         {text}
       </AddMissingButton>
+    ) : (
+      <span className={className} title={title}>
+        {text}
+      </span>
     );
-  }
+  if (!isFeatureEnabled("deckCopies")) return badge;
   return (
-    <span className={className} title={title}>
-      {text}
+    <span className="inline-flex shrink-0 items-center gap-1">
+      {badge}
+      <PrintingMark row={row} entry={entry} count={count} handlers={handlers} />
+      <ElsewhereMark row={row} entry={entry} count={count} />
+      <ProxyMark proxies={proxies} />
     </span>
+  );
+}
+
+/** The other decks a card's copies are in, for the mark and its list. */
+function elsewhereFor(row: Row, entry: OwnershipEntry, count: number) {
+  // Older cached data has no list.
+  const decks = entry.otherDecks ?? [];
+  return {
+    decks,
+    built: decks.filter((deck) => deck.built),
+    taken: copiesInOtherDecks(
+      { needed: count, proxies: row.proxies, owned: entry.owned, inBuiltDecks: entry.inBuiltDecks ?? 0 },
+      count,
+      Math.min(row.proxies, count),
+    ),
+  };
+}
+
+/**
+ * A "*" after the owned count when a copy you own is sitting in another built
+ * deck (Reid's ask). Tap it for the decks, each a link, so you know where to
+ * pull it from. Unbuilt decks that list the card show in the list too.
+ */
+function ElsewhereMark({
+  row,
+  entry,
+  count,
+  onCard = false,
+}: {
+  row: Row;
+  entry: OwnershipEntry;
+  count: number;
+  /** On a card picture (Stacked view): a filled pill that stands out on the art. */
+  onCard?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  const { decks, built, taken } = elsewhereFor(row, entry, count);
+  if (built.length === 0) return null;
+  const name = row.view.name;
+  const where = built.map((deck) => deck.name).join(", ");
+  return (
+    // On a card the list hangs from the card-wide strip of marks, so it stays
+    // on screen on a phone; elsewhere it hangs from the mark.
+    <span ref={ref} className={onCard ? "inline-flex" : "relative inline-flex"}>
+      <button
+        type="button"
+        className={
+          onCard
+            ? "min-w-[1.75rem] rounded-full bg-amber-500 px-2 text-sm font-bold leading-5 text-white shadow"
+            : "min-w-[1.5rem] rounded-full bg-amber-500 px-1.5 text-sm font-bold leading-4 text-white"
+        }
+        aria-label={`${name} is in ${where}`}
+        aria-expanded={open}
+        title={taken > 0 ? `${taken} of your copies ${taken === 1 ? "is" : "are"} in another deck` : `Also in ${where}`}
+        onClick={() => setOpen(!open)}
+      >
+        {/* A heavy star: the font's own "*" sits high and tiny. */}
+        ✱
+      </button>
+      {open && (
+        <span
+          role="dialog"
+          aria-label={`Where your ${name} copies are`}
+          className={`absolute ${onCard ? "inset-x-0 top-full mt-1" : "left-0 top-full mt-1 w-56"} z-30 flex flex-col gap-1 rounded-xl border border-gray-200 bg-white p-2 text-left text-xs shadow-lg dark:border-gray-800 dark:bg-gray-950`}
+        >
+          <span className={mutedText}>
+            You own {entry.owned}.{" "}
+            {taken > 0
+              ? `${taken} ${taken === 1 ? "is" : "are"} in another deck.`
+              : "Enough are free for this deck."}
+          </span>
+          {decks.map((deck) => (
+            <Link
+              key={deck.deckId}
+              href={`/deck/${deck.deckId}`}
+              className="flex items-center justify-between gap-2 rounded-lg px-1.5 py-1 font-semibold hover:bg-gray-100 hover:text-pink-600 dark:hover:bg-gray-900 dark:hover:text-pink-300"
+            >
+              <span className="min-w-0 truncate">{deck.name}</span>
+              <span className={`shrink-0 font-normal ${mutedText}`}>
+                {deck.count} {deck.built ? "· built" : "· listed"}
+              </span>
+            </Link>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Closes a little popover on a tap outside it or Escape. */
+function useDismiss(open: boolean, setOpen: (open: boolean) => void, ref: RefObject<HTMLElement>) {
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open, setOpen, ref]);
+}
+
+/**
+ * When the copies you own are another printing than the one in the deck,
+ * they still count (Mat's pick, PR 172), and this says so. Tap it for which
+ * printing you own and a switch to it.
+ */
+function PrintingMark({
+  row,
+  entry,
+  count,
+  handlers,
+  onCard = false,
+}: {
+  row: Row;
+  entry: OwnershipEntry;
+  count: number;
+  handlers?: Handlers;
+  onCard?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useDismiss(open, setOpen, ref);
+  const real = count - Math.min(row.proxies, count);
+  const other = ownedOtherPrinting(entry, row.view.id, real);
+  if (!other) return null;
+  const name = row.view.name;
+  const where = printingLabel(other);
+  const switchTo = handlers?.onSwitchPrinting;
+  return (
+    <span ref={ref} className={onCard ? "inline-flex" : "relative inline-flex"}>
+      <button
+        type="button"
+        className={
+          onCard
+            ? "rounded-full bg-sky-600 px-1.5 text-xs font-semibold leading-5 text-white shadow"
+            : "shrink-0 rounded-full border border-sky-500 px-1.5 text-[0.65rem] font-semibold uppercase leading-4 tracking-wide text-sky-700 dark:border-sky-400 dark:text-sky-300"
+        }
+        aria-label={`${name}: yours is another printing`}
+        aria-expanded={open}
+        title={`Yours is ${where}`}
+        onClick={() => setOpen(!open)}
+      >
+        {onCard ? "⇄" : "other printing"}
+      </button>
+      {open && (
+        <span
+          role="dialog"
+          aria-label={`Your printing of ${name}`}
+          className={`absolute ${onCard ? "inset-x-0 top-full mt-1" : "left-0 top-full mt-1 w-56"} z-30 flex flex-col gap-1.5 rounded-xl border border-gray-200 bg-white p-2 text-left text-xs shadow-lg dark:border-gray-800 dark:bg-gray-950`}
+        >
+          <span className={mutedText}>
+            You own {other.count} from {where}, not this printing. {other.count === 1 ? "It counts" : "They count"} here.
+          </span>
+          {switchTo && (
+            <button
+              type="button"
+              className="self-start rounded-full bg-pink-600 px-2.5 py-1 font-semibold text-white hover:bg-pink-700 disabled:opacity-60"
+              disabled={handlers?.disabled}
+              onClick={() => {
+                setOpen(false);
+                switchTo(row.view.id, row.board, other.cardId);
+              }}
+            >
+              Switch to yours
+            </button>
+          )}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * "1 proxy" or "2 proxies" for stand-ins in this entry; nothing when there are
+ * none. Always with the number, so one proxy doesn't read as all of them.
+ */
+function ProxyMark({ proxies, onCard = false }: { proxies: number; onCard?: boolean }) {
+  if (proxies <= 0) return null;
+  return (
+    <span
+      className={
+        onCard
+          ? "shrink-0 rounded-full border border-dashed border-gray-500 bg-white/90 px-1.5 text-xs font-semibold leading-5 text-gray-800 shadow dark:bg-gray-950/90 dark:text-gray-100"
+          : "shrink-0 rounded-full border border-dashed border-gray-400 px-1.5 text-[0.65rem] font-semibold uppercase leading-4 tracking-wide text-gray-600 dark:border-gray-600 dark:text-gray-300"
+      }
+      title="Proxies stand in for a card and don't use one you own"
+    >
+      {proxies} {proxies === 1 ? "proxy" : "proxies"}
+    </span>
+  );
+}
+
+/** How many of the entry's copies are proxies, 0 up to the count. */
+function ProxyPicker({ row, label, handlers }: Pick<RowProps, "row" | "label" | "handlers">) {
+  const { view, board, count, proxies } = row;
+  const set = handlers.onSetProxies;
+  if (!set) return null;
+  return (
+    <div role="group" aria-label={`${label} proxies`} className="flex items-center gap-1.5 text-xs">
+      <span className={mutedText}>Proxies</span>
+      <button
+        type="button"
+        className={`${iconButton} h-6 w-6 text-xs`}
+        aria-label={`One fewer proxy ${label}`}
+        disabled={handlers.disabled === true || proxies <= 0}
+        onClick={() => set(view.id, board, proxies - 1)}
+      >
+        -
+      </button>
+      <span className="min-w-[2ch] text-center font-semibold tabular-nums" aria-label={`${label} proxy count`}>
+        {proxies}
+      </span>
+      <button
+        type="button"
+        className={`${iconButton} h-6 w-6 text-xs`}
+        aria-label={`One more proxy ${label}`}
+        disabled={handlers.disabled === true || proxies >= count}
+        onClick={() => set(view.id, board, proxies + 1)}
+      >
+        +
+      </button>
+    </div>
   );
 }
 
@@ -297,6 +559,7 @@ function Controls({ row, label, moveTargets, format, handlers }: Omit<RowProps, 
           ))}
         </select>
       )}
+      <ProxyPicker row={row} label={label} handlers={handlers} />
     </div>
   );
 }
@@ -513,11 +776,21 @@ function NeedBadge({
   handlers: Handlers;
 }) {
   if (!entry) return null;
-  const need = count - Math.min(entry.owned, count);
-  if (need <= 0) return null;
-  const className = "shrink-0 text-xs font-semibold text-red-600 dark:text-red-400";
-  if (handlers.onAddMissing) {
+  const proxies = Math.min(row.proxies, count);
+  const need = count - proxies - Math.min(entry.owned, count - proxies);
+  const copies = isFeatureEnabled("deckCopies");
+  if (need <= 0) {
+    if (!copies) return null;
     return (
+      <>
+        <PrintingMark row={row} entry={entry} count={count} handlers={handlers} />
+        <ElsewhereMark row={row} entry={entry} count={count} />
+        <ProxyMark proxies={proxies} />
+      </>
+    );
+  }
+  const className = "shrink-0 text-xs font-semibold text-red-600 dark:text-red-400";
+  const badge = handlers.onAddMissing ? (
       <AddMissingButton
         row={row}
         need={need}
@@ -526,12 +799,19 @@ function NeedBadge({
       >
         need {need}
       </AddMissingButton>
+    ) : (
+      <span className={className} title={`You own ${entry.owned} in your collections, in any printing`}>
+        need {need}
+      </span>
     );
-  }
+  if (!copies) return badge;
   return (
-    <span className={className} title={`You own ${entry.owned} in your collections, in any printing`}>
-      need {need}
-    </span>
+    <>
+      {badge}
+      <PrintingMark row={row} entry={entry} count={count} handlers={handlers} />
+      <ElsewhereMark row={row} entry={entry} count={count} />
+      <ProxyMark proxies={proxies} />
+    </>
   );
 }
 
@@ -638,6 +918,7 @@ function RowMenu({ row, label, moveTargets, format, handlers }: Omit<RowProps, "
               disabled={handlers.disabled}
             />
           )}
+          <ProxyPicker row={row} label={label} handlers={handlers} />
           {moveTargets.map((target) => (
             <button
               key={target}
@@ -725,7 +1006,10 @@ function StackedCard({
   handlers?: Handlers;
 }) {
   const { view, count } = row;
-  const need = owned ? count - Math.min(owned.owned, count) : 0;
+  const proxies = Math.min(row.proxies, count);
+  const need = owned ? count - proxies - Math.min(owned.owned, count - proxies) : 0;
+  // Where your copies are and how many are proxies (Reid's ask), on the card's strip too.
+  const copies = isFeatureEnabled("deckCopies");
   const src = view.cardImages[0] ?? null;
   return (
     // Each card after the first slides up over the one before, leaving that one's
@@ -759,17 +1043,24 @@ function StackedCard({
           x{count}
         </span>
       )}
-      {need > 0 && handlers?.onAddMissing && (
-        <span className="absolute -right-1.5 top-[3%]">
-          <AddMissingButton
-            row={row}
-            need={need}
-            handlers={handlers}
-            className={`rounded-full bg-red-600 px-1.5 text-xs font-bold tabular-nums text-white shadow ${addable}`}
-            compact
-          >
-            +{need}
-          </AddMissingButton>
+      {(copies || (need > 0 && handlers?.onAddMissing)) && (
+        // Card-wide (taps pass through to the card), so the asterisk's list can
+        // be card-wide too and stay on a phone's screen.
+        <span className="pointer-events-none absolute -right-1.5 left-0 top-[3%] flex items-center justify-end gap-1 [&>*]:pointer-events-auto">
+          {copies && owned && <PrintingMark row={row} entry={owned} count={count} handlers={handlers} onCard />}
+          {copies && owned && <ElsewhereMark row={row} entry={owned} count={count} onCard />}
+          {copies && <ProxyMark proxies={proxies} onCard />}
+          {need > 0 && handlers?.onAddMissing && (
+            <AddMissingButton
+              row={row}
+              need={need}
+              handlers={handlers}
+              className={`rounded-full bg-red-600 px-1.5 text-xs font-bold tabular-nums text-white shadow ${addable}`}
+              compact
+            >
+              +{need}
+            </AddMissingButton>
+          )}
         </span>
       )}
     </li>
@@ -1070,12 +1361,13 @@ export default function DeckCardList({ cards, format, ownership, editable = true
 
   const rows = useMemo<Row[]>(
     () =>
-      cards.map(({ card, count, board, finish }) => ({
+      cards.map(({ card, count, board, finish, proxies }) => ({
         view: deckCardView(card),
         count,
         board,
         finish: isFinish(finish) ? finish : "nonfoil",
         printed: cardFinishes(card.finishes),
+        proxies: Math.min(proxies ?? 0, count),
       })),
     [cards],
   );

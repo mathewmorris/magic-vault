@@ -7,6 +7,9 @@ import { mutedText } from "~/components/home/styles";
 import { type DeckBoard } from "~/utils/deck/checkDeck";
 import { boardLabel } from "~/utils/deck/deckCardView";
 import { searchInputProps } from "~/components/searchInputProps";
+import { isFeatureEnabled } from "~/utils/featureFlags";
+import { useLockPageScroll } from "~/utils/useLockPageScroll";
+import { useSwipeDownToClose } from "~/utils/useSwipeDownToClose";
 
 type DeckAddPanelProps = {
   /** The deck's format, for board names. */
@@ -20,6 +23,8 @@ type DeckAddPanelProps = {
   /** Takes back one copy added from this panel. */
   onUndo: (cardId: string, board: DeckBoard) => void;
   onClose: () => void;
+  /** This deck's id, so the "which decks hold it" line can leave it out. */
+  deckId?: string;
 };
 
 type LastAdded = { key: number; cardId: string; label: string; board: DeckBoard };
@@ -35,7 +40,7 @@ function printingLabel(card: PrintingRow) {
  * Card search that stays beside the deck (a bottom sheet on a phone): pick a
  * card name, then the printing, and it goes on whichever board you picked.
  */
-export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, onClose }: DeckAddPanelProps) {
+export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, onClose, deckId }: DeckAddPanelProps) {
   const [input, setInput] = useState("");
   const [name, setName] = useState("");
   const [picked, setPicked] = useState<PickedName | null>(null);
@@ -49,6 +54,11 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
   useEffect(() => {
     inputNow.current = input;
   }, [input]);
+
+  // On a phone the page behind the panel stays put; bigger screens can still scroll it.
+  useLockPageScroll();
+  // On a phone or tablet the panel is a sheet: swipe it down to close it.
+  const swipeRef = useSwipeDownToClose(onClose);
 
   useEffect(() => {
     const timer = setTimeout(() => setName(input.trim()), SEARCH_DELAY_MS);
@@ -86,9 +96,12 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
 
   return (
     <aside
+      ref={swipeRef}
       aria-label="Add cards"
-      className="fixed inset-x-0 bottom-0 z-40 flex max-h-[75vh] flex-col gap-3 rounded-t-2xl border-t border-gray-200 bg-white p-4 shadow-2xl lg:sticky lg:top-36 lg:z-0 lg:max-h-[calc(100vh-10rem)] lg:rounded-2xl lg:border lg:shadow-sm dark:border-gray-800 dark:bg-gray-950"
+      className="fixed inset-x-0 bottom-0 z-40 flex h-[75vh] flex-col gap-3 rounded-t-2xl border-t border-gray-200 bg-white p-4 shadow-2xl lg:sticky lg:top-36 lg:z-0 lg:h-auto lg:max-h-[calc(100vh-10rem)] lg:rounded-2xl lg:border lg:shadow-sm dark:border-gray-800 dark:bg-gray-950"
     >
+      {/* The sheet's handle: a hint that it swipes down. */}
+      <span aria-hidden className="-mb-1 -mt-2 block h-1 w-10 self-center rounded-full bg-gray-300 lg:hidden dark:bg-gray-700" />
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">Add cards</h2>
         <button type="button" className={iconButton} aria-label="Close add cards" onClick={onClose}>
@@ -144,7 +157,7 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
         )}
       </p>
 
-      <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+      <div className="-mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1">
         <AddCardPicker
           query={name}
           picked={picked}
@@ -156,6 +169,7 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
           }}
           addLabel={(card) => `Add ${printingLabel(card)} to ${boardLabel(target, format)}`}
           onAdd={add}
+          elsewhere={isFeatureEnabled("deckCopies") ? { skipDeckId: deckId } : undefined}
         />
       </div>
     </aside>

@@ -13,7 +13,8 @@ export type OwnedPlace = {
 };
 
 export type OwnedCollection = OwnedPlace & { collectionId: string; name: string };
-export type OwnedDeck = OwnedPlace & { deckId: string; name: string };
+/** built: the deck is put together with real cards, so its copies are sitting in it. */
+export type OwnedDeck = OwnedPlace & { deckId: string; name: string; built: boolean };
 
 export type CardOwnership = {
   /** Copies of exactly this printing across the user's collections. */
@@ -26,7 +27,7 @@ export type CardOwnership = {
   inDecks: OwnedDeck[];
 };
 
-type Entry = { cardId: string; count: number; placeId: string; name: string };
+type Entry = { cardId: string; count: number; placeId: string; name: string; built?: boolean };
 
 function addTo<T extends OwnedPlace>(
   places: Map<string, T>,
@@ -74,7 +75,13 @@ export function summarizeOwnership(
     }
     for (const entry of deckEntries) {
       if (keyOf(entry.cardId) !== key) continue;
-      addTo(decks, entry.placeId, () => ({ deckId: entry.placeId, name: entry.name, count: 0, thisPrinting: 0 }), entry.count, entry.cardId === cardId);
+      addTo(
+        decks,
+        entry.placeId,
+        () => ({ deckId: entry.placeId, name: entry.name, built: entry.built ?? false, count: 0, thisPrinting: 0 }),
+        entry.count,
+        entry.cardId === cardId,
+      );
     }
 
     result[cardId] = {
@@ -121,7 +128,7 @@ export const ownedProcedures = {
         }),
         ctx.prisma.cardsOnDecks.findMany({
           where: { cardId: { in: lookFor }, deck: { userId, deletedAt: null } },
-          select: { cardId: true, count: true, deckId: true, deck: { select: { name: true } } },
+          select: { cardId: true, count: true, deckId: true, deck: { select: { name: true, built: true } } },
         }),
       ]);
 
@@ -134,7 +141,13 @@ export const ownedProcedures = {
           placeId: row.collectionId,
           name: row.collection.name ?? "Untitled collection",
         })),
-        deckRows.map((row) => ({ cardId: row.cardId, count: row.count, placeId: row.deckId, name: row.deck.name })),
+        deckRows.map((row) => ({
+          cardId: row.cardId,
+          count: row.count,
+          placeId: row.deckId,
+          name: row.deck.name,
+          built: row.deck.built,
+        })),
       );
     }),
 };

@@ -28,8 +28,9 @@ import {
   type DeckFormat,
 } from "~/utils/deck/checkDeck";
 import { addTargetsFor, boardsFor, deckCardView, deckSummary } from "~/utils/deck/deckCardView";
-import { type OwnershipEntry } from "~/utils/deck/ownership";
+import { copiesCaveat, type OwnershipEntry } from "~/utils/deck/ownership";
 import { isFeatureEnabled } from "~/utils/featureFlags";
+import { useKeepTappedInPlace } from "~/utils/useKeepTappedInPlace";
 import { formatUsd, type Finish } from "~/utils/price";
 import { mutationErrorMessage } from "~/utils/toastMessages";
 
@@ -48,6 +49,7 @@ function deckLabel(name: string | null | undefined) {
 }
 
 const PROBLEMS_ID = "deck-problems";
+
 
 export default function DeckPage() {
   const router = useRouter();
@@ -122,6 +124,17 @@ export default function DeckPage() {
     });
   }
 
+  function setCachedProxies(cardId: string, board: DeckBoard, proxies: number) {
+    return changeCache((deck) => ({
+      ...deck,
+      cards: deck.cards.map((entry) =>
+        entry.card.id === cardId && entry.board === board
+          ? { ...entry, proxies: Math.max(0, Math.min(proxies, entry.count)) }
+          : entry,
+      ),
+    }));
+  }
+
   function setCachedFinish(cardId: string, board: DeckBoard, finish: Finish) {
     return changeCache((deck) => ({
       ...deck,
@@ -173,6 +186,36 @@ export default function DeckPage() {
     onError: (_error, _input, context) => rollback(context),
     onSettled: () => utils.deck.getById.invalidate({ id }),
   });
+  const setProxies = api.deck.setProxies.useMutation({
+    onMutate: ({ cardId, board, proxies }) => setCachedProxies(cardId, board ?? "main", proxies),
+    onError: (_error, _input, context) => rollback(context),
+    onSettled: () => refreshDeck(),
+  });
+  // Swaps a card to the printing you own (Mat, PR 172).
+  const switchPrinting = api.deck.switchPrinting.useMutation({
+    onSuccess: () => toast.success("Switched to your printing"),
+    onError: (error) => toast.error(mutationErrorMessage("switch that card's printing", error)),
+    onSettled: () => refreshDeck(),
+  });
+  const setBuilt = api.deck.setBuilt.useMutation({
+    onMutate: async ({ built }) => changeCache((deck) => ({ ...deck, built })),
+    onError: (_error, _input, context) => rollback(context),
+    onSettled: () => Promise.all([utils.deck.getById.invalidate({ id }), utils.deck.getAll.invalidate()]),
+  });
+  // Copies you own and where they are (built decks, proxies): behind a flag
+  // until Mat turns it on in production.
+  const deckCopies = isFeatureEnabled("deckCopies");
+  // Taps in the card list stay put on a phone while the counts above them change.
+  const [cardsSection, setCardsSection] = useState<HTMLElement | null>(null);
+  // The missing-cards bar stays once it's shown on this deck, so getting the
+  // last missing card doesn't pull the list up on a phone (Mat, PR 172).
+  const [missingBarFor, setMissingBarFor] = useState<string | null>(null);
+  const missingNow = ownershipQuery.data?.totals.missing ?? 0;
+  useEffect(() => {
+    if (missingNow > 0) setMissingBarFor(id);
+  }, [missingNow, id]);
+  const missingBarShown = missingBarFor === id;
+  useKeepTappedInPlace(cardsSection, deckCopies);
   // Foil marks are behind a flag until Mat turns them on in production.
   const deckFoil = isFeatureEnabled("deckFoil");
   // Adding the deck's cards to a collection (issue 157), same deal.
@@ -323,7 +366,8 @@ export default function DeckPage() {
   const owned = ownershipQuery.data?.totals;
   // Name and notes errors show next to their fields, and delete, recover and
   // permanent delete errors show as toasts, so they aren't repeated here.
-  const actionError = addCard.error ?? removeCard.error ?? moveCard.error ?? setFinish.error ?? setFormat.error;
+  const actionError =
+    addCard.error ?? removeCard.error ?? moveCard.error ?? setFinish.error ?? setProxies.error ?? setBuilt.error ?? setFormat.error;
 
   function openImport() {
     setImporting(true);
@@ -377,9 +421,29 @@ export default function DeckPage() {
               disabled={!editable || setFormat.isLoading}
               onChange={(format: DeckFormat) => setFormat.mutate({ id: deck.id, format })}
             />
+            {deckCopies && (
+              <label
+                className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-semibold"
+                title="Put together with real cards. Its copies show as taken on your other decks."
+              >
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-pink-600"
+                  checked={deck.built}
+                  disabled={!editable || setBuilt.isLoading}
+                  onChange={(e) => setBuilt.mutate({ id: deck.id, built: e.target.checked })}
+                />
+                Built
+              </label>
+            )}
           </div>
+          {/* Each line keeps one height as counts change, so adding a card or a proxy on a phone
+              doesn't push the page under your thumb. A long line scrolls sideways instead of wrapping. */}
           {!empty && (
-            <p className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-sm ${mutedText}`}>
+            <p
+              data-testid="deck-stats"
+              className={`flex flex-nowrap items-center gap-x-2 overflow-x-auto whitespace-nowrap text-sm tabular-nums [scrollbar-width:none] ${mutedText}`}
+            >
               <span>
                 {summary.cards.toLocaleString("en-US")} {summary.cards === 1 ? "card" : "cards"}
                 {summary.sideboard > 0 &&
@@ -414,15 +478,39 @@ export default function DeckPage() {
                   ? "Legal"
                   : `${problems.length} ${problems.length === 1 ? "problem" : "problems"}`}
               </button>
-              {owned && owned.needed > 0 && (
+              {!deckCopies && owned && owned.needed > 0 && (
                 <span
-                  className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${
                     owned.missing === 0
                       ? "bg-green-50 text-green-700 dark:bg-green-950/50 dark:text-green-400"
                       : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
                   }`}
                 >
                   Own {owned.owned} of {owned.needed}
+                </span>
+              )}
+            </p>
+          )}
+          {!empty && deckCopies && (
+            // Always there, even before counts load, so it never appears under the stats and shoves the cards down.
+            <p
+              data-testid="deck-copies-line"
+              className={`flex min-h-[1.5rem] min-w-0 flex-nowrap items-center gap-x-2 text-sm tabular-nums ${mutedText}`}
+            >
+              {owned && owned.needed > 0 && (
+                <span
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${
+                    owned.missing === 0
+                      ? "bg-green-50 text-green-700 dark:bg-green-950/50 dark:text-green-400"
+                      : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                  }`}
+                >
+                  Own {owned.owned} of {owned.needed}
+                </span>
+              )}
+              {owned && (owned.proxies > 0 || owned.inOtherDecks > 0) && (
+                <span className="min-w-0 truncate text-xs" title={copiesCaveat(owned.proxies, owned.inOtherDecks)}>
+                  {copiesCaveat(owned.proxies, owned.inOtherDecks)}
                 </span>
               )}
             </p>
@@ -629,9 +717,9 @@ export default function DeckPage() {
                 />
               </div>
 
-              <section aria-label="Cards" className="flex flex-col gap-4">
+              <section ref={setCardsSection} aria-label="Cards" className="flex flex-col gap-4">
                 <h2 className="sr-only">Cards</h2>
-                {canAddToCollection && owned && owned.missing > 0 && (
+                {canAddToCollection && owned && (owned.missing > 0 || (deckCopies && missingBarShown)) && (
                   <MissingCardsBar missing={owned.missing} collection={collectionTarget} />
                 )}
                 <DeckCardList
@@ -639,13 +727,24 @@ export default function DeckPage() {
                   format={deck.format}
                   ownership={ownershipByCardId}
                   editable={editable}
-                  disabled={moveCard.isLoading}
+                  disabled={moveCard.isLoading || switchPrinting.isLoading}
                   onIncrement={(cardId, board) => addCard.mutate({ deckId: deck.id, cardId, board })}
                   onDecrement={(cardId, board) => removeCard.mutate({ deckId: deck.id, cardId, board })}
                   onMove={(cardId, from, to) => moveCard.mutate({ deckId: deck.id, cardId, from, to })}
+                  onSetProxies={
+                    deckCopies
+                      ? (cardId, board, proxies) => setProxies.mutate({ deckId: deck.id, cardId, board, proxies })
+                      : undefined
+                  }
                   onSetFinish={
                     deckFoil && editable
                       ? (cardId, board, finish) => setFinish.mutate({ deckId: deck.id, cardId, board, finish })
+                      : undefined
+                  }
+                  onSwitchPrinting={
+                    deckCopies && editable
+                      ? (fromCardId, board, toCardId) =>
+                          switchPrinting.mutate({ deckId: deck.id, board, fromCardId, toCardId })
                       : undefined
                   }
                   onAddMissing={canAddToCollection && collectionTarget.target ? (card) => void addMissing(card) : undefined}
@@ -678,6 +777,7 @@ export default function DeckPage() {
             format={deck.format}
             boards={addTargetsFor(boards, deck.format)}
             inDeck={inDeck}
+            deckId={deck.id}
             onAdd={(cardId, board) => addCard.mutateAsync({ deckId: deck.id, cardId, board })}
             onUndo={(cardId, board) => removeCard.mutate({ deckId: deck.id, cardId, board })}
             onClose={() => setAdding(false)}

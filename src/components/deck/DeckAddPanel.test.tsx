@@ -39,6 +39,9 @@ jest.mock("~/utils/api", () => ({
       printings: {
         useInfiniteQuery: () => page(cards),
       },
+      owned: {
+        useQuery: () => ({ data: undefined }),
+      },
     },
   },
 }));

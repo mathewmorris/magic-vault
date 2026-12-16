@@ -45,7 +45,7 @@ describe("summarizeOwnership", () => {
           { collectionId: "c1", name: "Trade binder", count: 2, thisPrinting: 2 },
           { collectionId: "c2", name: "Elves", count: 1, thisPrinting: 0 },
         ],
-        inDecks: [{ deckId: "d1", name: "Burn", count: 4, thisPrinting: 3 }],
+        inDecks: [{ deckId: "d1", name: "Burn", built: false, count: 4, thisPrinting: 3 }],
       },
     });
   });
@@ -98,7 +98,7 @@ describe("card.owned", () => {
       { cardId: "bolt-lea", count: 2, collectionId: "c1", collection: { name: null } },
     ] as never);
     prismaMock.cardsOnDecks.findMany.mockResolvedValue([
-      { cardId: "bolt-a25", count: 4, deckId: "d1", deck: { name: "Burn" } },
+      { cardId: "bolt-a25", count: 4, deckId: "d1", deck: { name: "Burn", built: false } },
     ] as never);
 
     const result = await callerFor("me").card.owned({ cardIds: ["bolt-a25", "bolt-a25"] });
@@ -108,7 +108,7 @@ describe("card.owned", () => {
         thisPrinting: 0,
         anyPrinting: 2,
         inCollections: [{ collectionId: "c1", name: "Untitled collection", count: 2, thisPrinting: 0 }],
-        inDecks: [{ deckId: "d1", name: "Burn", count: 4, thisPrinting: 4 }],
+        inDecks: [{ deckId: "d1", name: "Burn", built: false, count: 4, thisPrinting: 4 }],
       },
     });
     expect(prismaMock.card.findMany).toHaveBeenLastCalledWith(
