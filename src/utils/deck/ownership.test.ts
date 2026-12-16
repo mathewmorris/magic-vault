@@ -1,4 +1,13 @@
-import { computeOwnership, copiesCaveat, copiesInOtherDecks, entryProxies, formatMissingList, ownershipKey } from "./ownership";
+import {
+  computeOwnership,
+  copiesCaveat,
+  copiesInOtherDecks,
+  entryProxies,
+  formatMissingList,
+  ownedOtherPrinting,
+  ownershipKey,
+  printingLabel,
+} from "./ownership";
 
 const deckCard = (id: string, name: string, oracle_id: string | null) => ({ id, name, oracle_id });
 
@@ -18,7 +27,21 @@ describe("computeOwnership", () => {
     );
 
     expect(result).toStrictEqual({
-      cards: [{ key: "oracle:bolt", name: "Lightning Bolt", cardIds: ["bolt-m10"], needed: 4, owned: 3, missing: 1, proxies: 0, otherDecks: [], inBuiltDecks: 0 }],
+      cards: [
+        {
+          key: "oracle:bolt",
+          name: "Lightning Bolt",
+          cardIds: ["bolt-m10"],
+          needed: 4,
+          owned: 3,
+          missing: 1,
+          proxies: 0,
+          otherDecks: [],
+          inBuiltDecks: 0,
+          otherPrintings: [{ cardId: "bolt-a25", count: 2, set: null, setName: null, collectorNumber: null }],
+          ownedByPrinting: { "bolt-m10": 1 },
+        },
+      ],
       totals: { needed: 4, owned: 3, missing: 1, proxies: 0, inOtherDecks: 0 },
     });
   });
@@ -245,5 +268,67 @@ describe("copiesCaveat", () => {
     expect(copiesCaveat(1, 0)).toBe("but 1 is a proxy");
     expect(copiesCaveat(0, 3)).toBe("but 3 are in another deck");
     expect(copiesCaveat(50, 1)).toBe("but 50 are proxies and 1 is in another deck");
+  });
+});
+
+describe("other printings you own (Mat, PR 172)", () => {
+  const printed = (id: string, set: string, set_name: string, collector_number: string) => ({
+    id,
+    oracle_id: "bolt",
+    set,
+    set_name,
+    collector_number,
+  });
+
+  test("lists printings the deck doesn't use, most copies first", () => {
+    // Arrange
+    const deck = [{ cardId: "bolt-m10", count: 2 }];
+
+    // Act
+    const [bolt] = computeOwnership(
+      deck,
+      [deckCard("bolt-m10", "Lightning Bolt", "bolt")],
+      [
+        { cardId: "bolt-a25", count: 1 },
+        { cardId: "bolt-2x2", count: 2 },
+      ],
+      [printed("bolt-a25", "a25", "Masters 25", "141"), printed("bolt-2x2", "2x2", "Double Masters 2022", "117")],
+    ).cards;
+
+    // Assert
+    expect(bolt?.owned).toBe(3);
+    expect(bolt?.missing).toBe(0);
+    expect(bolt?.otherPrintings?.map((p) => p.cardId)).toStrictEqual(["bolt-2x2", "bolt-a25"]);
+    expect(bolt?.ownedByPrinting).toStrictEqual({});
+  });
+
+  test("leaves the fields off when you only own the deck's own printing", () => {
+    const [bolt] = computeOwnership(
+      [{ cardId: "bolt-m10", count: 1 }],
+      [deckCard("bolt-m10", "Lightning Bolt", "bolt")],
+      [{ cardId: "bolt-m10", count: 1 }],
+      [{ id: "bolt-m10", oracle_id: "bolt" }],
+    ).cards;
+
+    expect(bolt).not.toHaveProperty("otherPrintings");
+    expect(bolt).not.toHaveProperty("ownedByPrinting");
+  });
+
+  test("offers a switch only when the row's own printing falls short", () => {
+    const entry = {
+      otherPrintings: [{ cardId: "bolt-a25", count: 2, set: "a25", setName: "Masters 25", collectorNumber: "141" }],
+      ownedByPrinting: { "bolt-m10": 1 },
+    };
+
+    expect(ownedOtherPrinting(entry, "bolt-m10", 2)?.cardId).toBe("bolt-a25");
+    expect(ownedOtherPrinting(entry, "bolt-m10", 1)).toBeUndefined();
+    expect(ownedOtherPrinting(entry, "bolt-m10", 0)).toBeUndefined();
+    expect(ownedOtherPrinting({}, "bolt-m10", 2)).toBeUndefined();
+  });
+
+  test("names a printing by set and number", () => {
+    expect(printingLabel({ set: "a25", setName: "Masters 25", collectorNumber: "141" })).toBe("Masters 25 (A25) #141");
+    expect(printingLabel({ set: "a25", setName: null, collectorNumber: null })).toBe("A25");
+    expect(printingLabel({ set: null, setName: null, collectorNumber: null })).toBe("another set");
   });
 });

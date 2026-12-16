@@ -658,7 +658,19 @@ describe("deck procedures", () => {
 
             await expect(authedCaller().deck.ownership({ deckId })).resolves.toStrictEqual({
                 cards: [
-                    { key: "oracle:bolt", name: "Lightning Bolt", cardIds: ["bolt-m10"], needed: 4, owned: 3, missing: 1, proxies: 0, otherDecks: [], inBuiltDecks: 0 },
+                    {
+                        key: "oracle:bolt",
+                        name: "Lightning Bolt",
+                        cardIds: ["bolt-m10"],
+                        needed: 4,
+                        owned: 3,
+                        missing: 1,
+                        proxies: 0,
+                        otherDecks: [],
+                        inBuiltDecks: 0,
+                        otherPrintings: [{ cardId: "bolt-a25", count: 3, set: null, setName: null, collectorNumber: null }],
+                        ownedByPrinting: {},
+                    },
                     { key: "card:old", name: "Old Card", cardIds: ["old"], needed: 1, owned: 1, missing: 0, proxies: 0, otherDecks: [], inBuiltDecks: 0 },
                 ],
                 totals: { needed: 5, owned: 4, missing: 1, proxies: 0, inOtherDecks: 0 },

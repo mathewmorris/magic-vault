@@ -33,6 +33,22 @@ export type OwnershipEntry = {
   otherDecks: OtherDeck[];
   /** Real copies sitting in other built decks. */
   inBuiltDecks: number;
+  /**
+   * Printings you own that the deck doesn't list, most copies first. Only
+   * there when you own one, with ownedByPrinting beside it.
+   */
+  otherPrintings?: OwnedPrinting[];
+  /** Copies you own of each of the deck's own printings, by card id (0 left out). */
+  ownedByPrinting?: Record<string, number>;
+};
+
+/** A printing you own: which set, and how many copies. */
+export type OwnedPrinting = {
+  cardId: string;
+  count: number;
+  set: string | null;
+  setName: string | null;
+  collectorNumber: string | null;
 };
 
 export type OtherDeck = { deckId: string; name: string; built: boolean; count: number };
@@ -74,6 +90,7 @@ export function copiesInOtherDecks(entry: Pick<OwnershipEntry, "needed" | "proxi
 }
 
 type KeyedCard = { id: string; oracle_id: string | null };
+type PrintedCard = KeyedCard & { set?: string | null; set_name?: string | null; collector_number?: string | null };
 
 export function ownershipKey(card: KeyedCard): string {
   return card.oracle_id ? `oracle:${card.oracle_id}` : `card:${card.id}`;
@@ -92,7 +109,7 @@ export function computeOwnership(
   deckEntries: { cardId: string; count: number; board?: string; proxies?: number | null }[],
   deckCards: (KeyedCard & { name: string })[],
   collectionEntries: { cardId: string; count: number }[],
-  collectionCards: KeyedCard[],
+  collectionCards: PrintedCard[],
   otherDeckEntries: OtherDeckEntry[] = [],
 ): DeckOwnership {
   const deckCardsById = new Map(deckCards.map((card) => [card.id, card]));
@@ -126,10 +143,41 @@ export function computeOwnership(
   }
 
   const collectionKeys = new Map(collectionCards.map((card) => [card.id, ownershipKey(card)]));
+  const collectionCardsById = new Map(collectionCards.map((card) => [card.id, card]));
+  // Copies owned per printing, to tell the deck's printing from another one.
+  const byPrinting = new Map<string, Map<string, number>>();
   for (const entry of collectionEntries) {
     const key = collectionKeys.get(entry.cardId);
     const owned = key ? byKey.get(key) : undefined;
-    if (owned) owned.owned += entry.count;
+    if (!key || !owned) continue;
+    owned.owned += entry.count;
+    const printings = byPrinting.get(key) ?? new Map<string, number>();
+    printings.set(entry.cardId, (printings.get(entry.cardId) ?? 0) + entry.count);
+    byPrinting.set(key, printings);
+  }
+  for (const [key, printings] of byPrinting) {
+    const card = byKey.get(key);
+    if (!card) continue;
+    const others: OwnedPrinting[] = [];
+    const here: Record<string, number> = {};
+    for (const [cardId, count] of printings) {
+      if (count <= 0) continue;
+      if (card.cardIds.includes(cardId)) {
+        here[cardId] = count;
+        continue;
+      }
+      const printed = collectionCardsById.get(cardId);
+      others.push({
+        cardId,
+        count,
+        set: printed?.set ?? null,
+        setName: printed?.set_name ?? null,
+        collectorNumber: printed?.collector_number ?? null,
+      });
+    }
+    if (others.length === 0) continue;
+    card.otherPrintings = others.sort((a, b) => b.count - a.count || a.cardId.localeCompare(b.cardId));
+    card.ownedByPrinting = here;
   }
 
   const elsewhere = new Map<string, Map<string, OtherDeck>>();
@@ -177,4 +225,27 @@ export function copiesCaveat(proxies: number, inOtherDecks: number): string {
   if (proxies > 0) parts.push(`${proxies} ${proxies === 1 ? "is a proxy" : "are proxies"}`);
   if (inOtherDecks > 0) parts.push(`${inOtherDecks} ${inOtherDecks === 1 ? "is" : "are"} in another deck`);
   return parts.length === 0 ? "" : `but ${parts.join(" and ")}`;
+}
+
+/**
+ * Another printing you own that would cover this row's real copies, when the
+ * row's own printing doesn't: the one to offer a switch to. Undefined when
+ * the row's printing is fine or you own no other printing.
+ */
+export function ownedOtherPrinting(
+  entry: Pick<OwnershipEntry, "otherPrintings" | "ownedByPrinting"> | undefined,
+  cardId: string,
+  realCopies: number,
+): OwnedPrinting | undefined {
+  const others = entry?.otherPrintings;
+  if (!others || others.length === 0 || realCopies <= 0) return undefined;
+  const here = entry?.ownedByPrinting?.[cardId] ?? 0;
+  return here >= realCopies ? undefined : others[0];
+}
+
+/** "Masters 25 (A25) #141", or as much of it as the printing has. */
+export function printingLabel(printing: Pick<OwnedPrinting, "set" | "setName" | "collectorNumber">): string {
+  const set = printing.set ? printing.set.toUpperCase() : null;
+  const name = printing.setName ? (set ? `${printing.setName} (${set})` : printing.setName) : set ?? "another set";
+  return printing.collectorNumber ? `${name} #${printing.collectorNumber}` : name;
 }

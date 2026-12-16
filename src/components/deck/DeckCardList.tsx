@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { chip, iconButton, selectInput, textInput } from "~/components/collection/ui";
 import { mutedText } from "~/components/home/styles";
 import ManaSymbols from "~/components/ManaSymbols";
@@ -25,7 +25,7 @@ import {
   type DeckCardView,
   type DeckSort,
 } from "~/utils/deck/deckCardView";
-import { copiesInOtherDecks, type OwnershipEntry } from "~/utils/deck/ownership";
+import { copiesInOtherDecks, ownedOtherPrinting, printingLabel, type OwnershipEntry } from "~/utils/deck/ownership";
 import { isFeatureEnabled } from "~/utils/featureFlags";
 import { cardFinishes, defaultFinish, formatUsd, isFinish, type Finish } from "~/utils/price";
 import { useStoredState } from "~/utils/useStoredState";
@@ -97,6 +97,11 @@ type Handlers = {
   addMissingTo?: string;
   /** Card ids being added right now. */
   addingMissing?: ReadonlySet<string>;
+  /**
+   * Swaps the entry to another printing you own (Mat, PR 172). Left out, the
+   * other-printing note has no switch button.
+   */
+  onSwitchPrinting?: (fromCardId: string, board: DeckBoard, toCardId: string) => void;
 };
 
 type DeckCardListProps = Handlers & {
@@ -176,6 +181,7 @@ function OwnedBadge({
   return (
     <span className="inline-flex shrink-0 items-center gap-1">
       {badge}
+      <PrintingMark row={row} entry={entry} count={count} handlers={handlers} />
       <ElsewhereMark row={row} entry={entry} count={count} />
       <ProxyMark proxies={proxies} />
     </span>
@@ -278,6 +284,96 @@ function ElsewhereMark({
               </span>
             </Link>
           ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Closes a little popover on a tap outside it or Escape. */
+function useDismiss(open: boolean, setOpen: (open: boolean) => void, ref: RefObject<HTMLElement>) {
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open, setOpen, ref]);
+}
+
+/**
+ * When the copies you own are another printing than the one in the deck,
+ * they still count (Mat's pick, PR 172), and this says so. Tap it for which
+ * printing you own and a switch to it.
+ */
+function PrintingMark({
+  row,
+  entry,
+  count,
+  handlers,
+  onCard = false,
+}: {
+  row: Row;
+  entry: OwnershipEntry;
+  count: number;
+  handlers?: Handlers;
+  onCard?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useDismiss(open, setOpen, ref);
+  const real = count - Math.min(row.proxies, count);
+  const other = ownedOtherPrinting(entry, row.view.id, real);
+  if (!other) return null;
+  const name = row.view.name;
+  const where = printingLabel(other);
+  const switchTo = handlers?.onSwitchPrinting;
+  return (
+    <span ref={ref} className={onCard ? "inline-flex" : "relative inline-flex"}>
+      <button
+        type="button"
+        className={
+          onCard
+            ? "rounded-full bg-sky-600 px-1.5 text-xs font-semibold leading-5 text-white shadow"
+            : "shrink-0 rounded-full border border-sky-500 px-1.5 text-[0.65rem] font-semibold uppercase leading-4 tracking-wide text-sky-700 dark:border-sky-400 dark:text-sky-300"
+        }
+        aria-label={`${name}: yours is another printing`}
+        aria-expanded={open}
+        title={`Yours is ${where}`}
+        onClick={() => setOpen(!open)}
+      >
+        {onCard ? "⇄" : "other printing"}
+      </button>
+      {open && (
+        <span
+          role="dialog"
+          aria-label={`Your printing of ${name}`}
+          className={`absolute ${onCard ? "inset-x-0 top-full mt-1" : "left-0 top-full mt-1 w-56"} z-30 flex flex-col gap-1.5 rounded-xl border border-gray-200 bg-white p-2 text-left text-xs shadow-lg dark:border-gray-800 dark:bg-gray-950`}
+        >
+          <span className={mutedText}>
+            You own {other.count} from {where}, not this printing. {other.count === 1 ? "It counts" : "They count"} here.
+          </span>
+          {switchTo && (
+            <button
+              type="button"
+              className="self-start rounded-full bg-pink-600 px-2.5 py-1 font-semibold text-white hover:bg-pink-700 disabled:opacity-60"
+              disabled={handlers?.disabled}
+              onClick={() => {
+                setOpen(false);
+                switchTo(row.view.id, row.board, other.cardId);
+              }}
+            >
+              Switch to yours
+            </button>
+          )}
         </span>
       )}
     </span>
@@ -687,6 +783,7 @@ function NeedBadge({
     if (!copies) return null;
     return (
       <>
+        <PrintingMark row={row} entry={entry} count={count} handlers={handlers} />
         <ElsewhereMark row={row} entry={entry} count={count} />
         <ProxyMark proxies={proxies} />
       </>
@@ -711,6 +808,7 @@ function NeedBadge({
   return (
     <>
       {badge}
+      <PrintingMark row={row} entry={entry} count={count} handlers={handlers} />
       <ElsewhereMark row={row} entry={entry} count={count} />
       <ProxyMark proxies={proxies} />
     </>
@@ -949,6 +1047,7 @@ function StackedCard({
         // Card-wide (taps pass through to the card), so the asterisk's list can
         // be card-wide too and stay on a phone's screen.
         <span className="pointer-events-none absolute -right-1.5 left-0 top-[3%] flex items-center justify-end gap-1 [&>*]:pointer-events-auto">
+          {copies && owned && <PrintingMark row={row} entry={owned} count={count} handlers={handlers} onCard />}
           {copies && owned && <ElsewhereMark row={row} entry={owned} count={count} onCard />}
           {copies && <ProxyMark proxies={proxies} onCard />}
           {need > 0 && handlers?.onAddMissing && (

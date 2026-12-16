@@ -221,3 +221,69 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
     await mutate(request, "collection.softDelete", { collectionId: collection.id });
   }
 });
+
+/** Cards with many printings, so the deck can list one and the collection hold another. */
+const REPRINTED = ["Llanowar Elves", "Giant Growth", "Dark Ritual", "Counterspell", "Shock"];
+
+type PrintingOwnership = { totals: Ownership["totals"]; cards: { cardIds: string[]; otherPrintings?: { cardId: string }[] }[] };
+
+test("another printing you own counts, and the deck can switch to it", async ({ page }) => {
+  const problems = watchPage(page);
+  const realProblems = skipOptionsProbes(page, problems);
+  await signIn(page, USER);
+  const request = page.request;
+
+  // A card the test user owns no printing of, with two printings to tell apart.
+  let cardName = "";
+  let inDeck = "";
+  let yours = "";
+  for (const candidate of REPRINTED) {
+    const { items } = await query<{ items: { id: string }[] }>(request, "card.printings", { name: candidate });
+    if (items.length < 2) continue;
+    const already = await query<Record<string, { anyPrinting: number }>>(request, "card.owned", { cardIds: [items[0]!.id] });
+    if ((already[items[0]!.id]?.anyPrinting ?? 0) > 0) continue;
+    cardName = candidate;
+    inDeck = items[0]!.id;
+    yours = items[1]!.id;
+    break;
+  }
+  test.skip(!inDeck, `${USER} already owns every card this test can use`);
+
+  const stamp = Date.now().toString(36);
+  const collection = await mutate<{ id: string }>(request, "collection.create", { name: `E2E Printing ${stamp}`, cards: [yours] });
+  const deck = await mutate<{ id: string }>(request, "deck.create", { name: `E2E Printing deck ${stamp}`, format: "modern" });
+
+  try {
+    await mutate(request, "deck.addCard", { deckId: deck.id, cardId: inDeck, board: "main" });
+
+    // Your copy counts toward the deck (Mat's pick), with a note.
+    const before = await query<PrintingOwnership>(request, "deck.ownership", { deckId: deck.id });
+    expect(before.totals).toMatchObject({ needed: 1, owned: 1, missing: 0 });
+    expect(before.cards[0]?.otherPrintings?.[0]?.cardId).toBe(yours);
+
+    await page.goto(`/deck/${deck.id}`);
+    await page.getByRole("group", { name: "View" }).getByRole("button", { name: "List", exact: true }).click();
+    const mark = page.getByRole("button", { name: `${cardName}: yours is another printing` }).first();
+    await expect(mark).toBeVisible();
+    await mark.click();
+    const note = page.getByRole("dialog", { name: `Your printing of ${cardName}` });
+    await expect(note).toContainText("not this printing");
+    await shot(page, "deck-copies-other-printing");
+
+    // One tap swaps the deck to the printing you own, and the note goes.
+    await note.getByRole("button", { name: "Switch to yours" }).click();
+    await expect
+      .poll(async () => (await query<PrintingOwnership>(request, "deck.ownership", { deckId: deck.id })).cards[0]?.cardIds)
+      .toStrictEqual([yours]);
+    await expect(page.getByRole("button", { name: `${cardName}: yours is another printing` })).toHaveCount(0);
+    const after = await query<PrintingOwnership>(request, "deck.ownership", { deckId: deck.id });
+    expect(after.totals).toMatchObject({ needed: 1, owned: 1, missing: 0 });
+    expect(after.cards[0]?.otherPrintings).toBeUndefined();
+
+    await page.waitForLoadState("networkidle");
+    expect(realProblems()).toEqual([]);
+  } finally {
+    await mutate(request, "deck.softDelete", { deckId: deck.id });
+    await mutate(request, "collection.softDelete", { collectionId: collection.id });
+  }
+});

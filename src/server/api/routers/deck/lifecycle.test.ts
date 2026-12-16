@@ -2,6 +2,7 @@ import prismaMock from "singleton";
 import { TRPCError } from "@trpc/server";
 import { type CardsOnDecks, type Deck } from "@prisma/client";
 import { createInnerTRPCContext } from "../../trpc";
+import { buildCard } from "../../../testing/cardFixture";
 import { appRouter } from "../../root";
 
 describe("deck page procedures", () => {
@@ -170,6 +171,75 @@ describe("deck page procedures", () => {
             ).rejects.toStrictEqual(forbidden);
 
             expect(prismaMock.$transaction).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("switchPrinting", () => {
+        const printingKey = (cardId: string) => ({ deckId_cardId_board: { deckId, cardId, board: "main" } });
+        const printings = (finishes: string[] = ["nonfoil", "foil"]) => [
+            buildCard({ id: "bolt-m10", name: "Lightning Bolt", oracle_id: "bolt", finishes: ["nonfoil", "foil"] }),
+            buildCard({ id: "bolt-a25", name: "Lightning Bolt", oracle_id: "bolt", finishes }),
+        ];
+
+        test("moves the entry to the printing you own, keeping count, proxies, finish and place", async () => {
+            // Arrange
+            const placed = new Date("2026-12-01T00:00:00Z");
+            prismaMock.card.findMany.mockResolvedValue(printings());
+            prismaMock.cardsOnDecks.findUnique.mockResolvedValue(
+                buildEntry({ cardId: "bolt-m10", count: 3, proxies: 1, finish: "foil", createdAt: placed })
+            );
+            prismaMock.cardsOnDecks.upsert.mockResolvedValue(buildEntry({ cardId: "bolt-a25", count: 3 }));
+
+            // Act
+            await authedCaller().deck.switchPrinting({ deckId, fromCardId: "bolt-m10", toCardId: "bolt-a25" });
+
+            // Assert
+            expect(prismaMock.cardsOnDecks.delete).toHaveBeenCalledWith({ where: printingKey("bolt-m10") });
+            expect(prismaMock.cardsOnDecks.upsert).toHaveBeenCalledWith({
+                where: printingKey("bolt-a25"),
+                create: {
+                    deckId,
+                    cardId: "bolt-a25",
+                    board: "main",
+                    count: 3,
+                    proxies: 1,
+                    finish: "foil",
+                    createdAt: placed,
+                },
+                update: { count: { increment: 3 }, proxies: { increment: 1 } },
+            });
+        });
+
+        test("drops a finish the new printing doesn't come in", async () => {
+            prismaMock.card.findMany.mockResolvedValue(printings(["nonfoil"]));
+            prismaMock.cardsOnDecks.findUnique.mockResolvedValue(buildEntry({ cardId: "bolt-m10", finish: "foil" }));
+
+            await authedCaller().deck.switchPrinting({ deckId, fromCardId: "bolt-m10", toCardId: "bolt-a25" });
+
+            expect(prismaMock.cardsOnDecks.upsert).toHaveBeenCalledWith(
+                expect.objectContaining({ create: expect.objectContaining({ finish: "nonfoil" }) })
+            );
+        });
+
+        test("refuses a different card", async () => {
+            prismaMock.card.findMany.mockResolvedValue([
+                buildCard({ id: "bolt-m10", oracle_id: "bolt" }),
+                buildCard({ id: "ring", oracle_id: "sol" }),
+            ]);
+
+            await expect(
+                authedCaller().deck.switchPrinting({ deckId, fromCardId: "bolt-m10", toCardId: "ring" })
+            ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+            expect(prismaMock.cardsOnDecks.delete).not.toHaveBeenCalled();
+        });
+
+        test("throws FORBIDDEN for someone else's deck", async () => {
+            prismaMock.deck.findUnique.mockResolvedValue(buildDeck({ userId: "someone-else" }));
+
+            await expect(
+                authedCaller().deck.switchPrinting({ deckId, fromCardId: "bolt-m10", toCardId: "bolt-a25" })
+            ).rejects.toStrictEqual(forbidden);
+            expect(prismaMock.cardsOnDecks.delete).not.toHaveBeenCalled();
         });
     });
 

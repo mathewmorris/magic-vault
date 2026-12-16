@@ -191,6 +191,12 @@ export default function DeckPage() {
     onError: (_error, _input, context) => rollback(context),
     onSettled: () => refreshDeck(),
   });
+  // Swaps a card to the printing you own (Mat, PR 172).
+  const switchPrinting = api.deck.switchPrinting.useMutation({
+    onSuccess: () => toast.success("Switched to your printing"),
+    onError: (error) => toast.error(mutationErrorMessage("switch that card's printing", error)),
+    onSettled: () => refreshDeck(),
+  });
   const setBuilt = api.deck.setBuilt.useMutation({
     onMutate: async ({ built }) => changeCache((deck) => ({ ...deck, built })),
     onError: (_error, _input, context) => rollback(context),
@@ -713,7 +719,7 @@ export default function DeckPage() {
                   format={deck.format}
                   ownership={ownershipByCardId}
                   editable={editable}
-                  disabled={moveCard.isLoading}
+                  disabled={moveCard.isLoading || switchPrinting.isLoading}
                   onIncrement={(cardId, board) => addCard.mutate({ deckId: deck.id, cardId, board })}
                   onDecrement={(cardId, board) => removeCard.mutate({ deckId: deck.id, cardId, board })}
                   onMove={(cardId, from, to) => moveCard.mutate({ deckId: deck.id, cardId, from, to })}
@@ -725,6 +731,12 @@ export default function DeckPage() {
                   onSetFinish={
                     deckFoil && editable
                       ? (cardId, board, finish) => setFinish.mutate({ deckId: deck.id, cardId, board, finish })
+                      : undefined
+                  }
+                  onSwitchPrinting={
+                    deckCopies && editable
+                      ? (fromCardId, board, toCardId) =>
+                          switchPrinting.mutate({ deckId: deck.id, board, fromCardId, toCardId })
                       : undefined
                   }
                   onAddMissing={canAddToCollection && collectionTarget.target ? (card) => void addMissing(card) : undefined}
