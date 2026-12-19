@@ -8,6 +8,7 @@ import {
   PASS_MAX_AGE_SECONDS,
   closedDoorHtml,
   isPreviewGateOn,
+  isVercelSystemPath,
   keyOwner,
   parseAccessKeys,
   passFor,
@@ -22,6 +23,8 @@ import { isProductionHost, isSameOriginPost } from "~/server/previewLogin/enable
  */
 export async function middleware(req: NextRequest) {
   if (!isPreviewGateOn() || isProductionHost(req.nextUrl.hostname)) return NextResponse.next();
+  // The Vercel toolbar (comments) needs these on previews.
+  if (isVercelSystemPath(req.nextUrl.pathname)) return NextResponse.next();
 
   const keys = parseAccessKeys(process.env.PREVIEW_ACCESS_KEYS);
 

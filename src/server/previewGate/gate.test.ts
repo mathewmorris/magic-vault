@@ -2,6 +2,7 @@ import {
   MIN_KEY_LENGTH,
   closedDoorHtml,
   isPreviewGateOn,
+  isVercelSystemPath,
   keyOwner,
   parseAccessKeys,
   passFor,
@@ -90,5 +91,18 @@ describe("passes", () => {
 describe("closedDoorHtml", () => {
   test("escapes the message", () => {
     expect(closedDoorHtml("<b>hi</b>")).not.toContain("<b>hi</b>");
+  });
+});
+
+describe("isVercelSystemPath", () => {
+  test("lets Vercel's own toolbar and analytics paths through", () => {
+    expect(isVercelSystemPath("/.well-known/vercel-user-meta")).toBe(true);
+    expect(isVercelSystemPath("/_vercel/insights/view")).toBe(true);
+  });
+
+  test("never matches the app's pages or API", () => {
+    for (const path of ["/", "/preview-login", "/api/preview-login", "/api/trpc/x", "/_next/static/a.js", "/_vercelx", "/.well-known/other"]) {
+      expect(isVercelSystemPath(path)).toBe(false);
+    }
   });
 });

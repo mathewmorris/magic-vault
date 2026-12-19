@@ -26,6 +26,15 @@ export const MIN_KEY_LENGTH = 24;
 type Env = Record<string, string | undefined>;
 
 /**
+ * Vercel's own paths on every deployment (the toolbar and comments check who
+ * you are through them, and analytics posts to them). Vercel answers these,
+ * not the app, so letting them through opens nothing of Magic Vault's.
+ */
+export function isVercelSystemPath(pathname: string): boolean {
+  return pathname.startsWith("/_vercel/") || pathname.startsWith("/.well-known/vercel");
+}
+
+/**
  * On for every deploy Vercel builds as a preview. Local dev and the CI jobs
  * that fake a preview (VERCEL_ENV=preview without VERCEL=1) stay open unless
  * PREVIEW_GATE=on, which the gate's own tests use.
