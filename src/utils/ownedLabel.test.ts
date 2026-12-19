@@ -1,4 +1,4 @@
-import { inDecksLabel, ownedElsewhereLabel, ownedLabel } from "./ownedLabel";
+import { inDecksLabel, ownedElsewhereLabel, ownedLabel, printingCopiesLabel, printingName } from "./ownedLabel";
 
 const owned = (thisPrinting: number, anyPrinting: number, decks = 0) => ({
   thisPrinting,
@@ -53,5 +53,23 @@ describe("ownedElsewhereLabel", () => {
   test("names two decks and counts the rest", () => {
     const counts = { ...owned(1, 1), inDecks: [deck("a", "A"), deck("b", "B"), deck("c", "C"), deck("d", "D")] };
     expect(ownedElsewhereLabel(counts)).toBe("Own 1 · in A, B +2");
+  });
+});
+
+describe("printingName", () => {
+  test("set name and number, or the set code, or unknown", () => {
+    const row = { setName: "Zendikar", setCode: "zen", collectorNumber: "214", owned: 0, inDecks: 0 };
+    expect(printingName(row)).toBe("Zendikar #214");
+    expect(printingName({ ...row, setName: null })).toBe("ZEN #214");
+    expect(printingName({ ...row, setName: null, setCode: null, collectorNumber: null })).toBe("Unknown set");
+  });
+});
+
+describe("printingCopiesLabel", () => {
+  const row = (owned: number, inDecks: number) => ({ setName: null, setCode: null, collectorNumber: null, owned, inDecks });
+  test("owned copies, then how many sit in decks", () => {
+    expect(printingCopiesLabel(row(2, 0))).toBe("Own 2");
+    expect(printingCopiesLabel(row(1, 1))).toBe("Own 1 · 1 in a deck");
+    expect(printingCopiesLabel(row(0, 2))).toBe("None owned · 2 in decks");
   });
 });
