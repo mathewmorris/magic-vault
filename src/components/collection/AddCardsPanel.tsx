@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import AddCardPicker, { type PickedName } from "~/components/AddCardPicker";
 import { mutedText } from "~/components/home/styles";
 import { iconButton, textInput } from "./ui";
@@ -36,10 +36,27 @@ export default function AddCardsPanel({ collectionId, owned, onAdd, onClose }: A
   // On a phone or tablet the panel is a sheet: swipe it down to close it.
   const swipeRef = useSwipeDownToClose(onClose);
 
+  // Read by the search delay without re-running it when a printing is picked.
+  const pickedNow = useRef(picked);
   useEffect(() => {
-    const timer = setTimeout(() => setName(input.trim()), SEARCH_DELAY_MS);
+    pickedNow.current = picked;
+  }, [picked]);
+
+  useEffect(() => {
+    const typed = input.trim();
+    // A box emptied by an add (below) keeps the last search, so "All names"
+    // still goes back to it.
+    if (typed === "" && pickedNow.current) return;
+    const timer = setTimeout(() => setName(typed), SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
   }, [input]);
+
+  // Each add empties the box, on every device, ready for the next name, while
+  // the printings stay up so + again adds another copy (Mat, Dec 19: "the
+  // search staying is fine, but the input not clearing is a bummer").
+  useEffect(() => {
+    if (added > 0) setInput("");
+  }, [added]);
 
   return (
     <aside
