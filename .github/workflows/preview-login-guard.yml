@@ -1,6 +1,6 @@
 name: Preview login guard
 # Proves the pick-a-test-user login can't be reached outside a real preview.
-# One build, started three ways: production (with the flag set, to show the
+# One build, started four ways (the fourth with the preview gate on): production (with the flag set, to show the
 # flag alone isn't enough), a preview without the flag, and a real preview.
 # e2e/preview-login-guard.spec.ts drives each over HTTP in Chromium.
 on:
@@ -71,6 +71,18 @@ jobs:
           VERCEL_ENV: "preview"
           PREVIEW_LOGIN: "on"
           E2E_EXPECT_PREVIEW_LOGIN: "on"
+        run: bash .github/scripts/guard-run.sh
+
+      # The preview gate (src/middleware.ts) with made-up keys: strangers get
+      # the closed door everywhere, listed keys get in by link, form or header.
+      - name: Preview gate
+        env:
+          VERCEL_ENV: "preview"
+          PREVIEW_LOGIN: "on"
+          PREVIEW_GATE: "on"
+          PREVIEW_ACCESS_KEYS: "mat=guard-key-mat-0123456789abcdef,ci=guard-key-ci-0123456789abcdef"
+          E2E_GATE_KEY: "guard-key-mat-0123456789abcdef"
+          GUARD_SPEC: "e2e/preview-gate.spec.ts"
         run: bash .github/scripts/guard-run.sh
 
       - name: No test users made outside the real preview
