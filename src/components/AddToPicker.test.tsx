@@ -19,7 +19,7 @@ let decks: { id: string; name: string; format: string }[] = [];
 jest.mock("~/utils/api", () => ({
   api: {
     useUtils: () => ({
-      card: { owned: { invalidate } },
+      card: { owned: { invalidate }, copiesByPrinting: { invalidate } },
       collection: { invalidate },
       deck: { invalidate },
     }),

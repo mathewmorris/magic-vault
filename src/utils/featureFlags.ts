@@ -117,6 +117,13 @@ const FLAG_ENV = {
    * in previews and off in production until it's turned on there.
    */
   deckSharing: "NEXT_PUBLIC_FEATURE_DECK_SHARING",
+  /**
+   * The card page's Your copies panel goes printing by printing (Reid,
+   * issue 181): how many of each printing you have and which collections and
+   * decks hold it. Follows aiScanDebug while unset, so it's on in previews
+   * and off in production until it's turned on there.
+   */
+  cardCopiesByPrinting: "NEXT_PUBLIC_FEATURE_CARD_COPIES_BY_PRINTING",
 } as const;
 
 export type FeatureFlag = keyof typeof FLAG_ENV;
@@ -147,6 +154,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     scanNameFirst: process.env.NEXT_PUBLIC_FEATURE_SCAN_NAME_FIRST,
     scanSymbolSized: process.env.NEXT_PUBLIC_FEATURE_SCAN_SYMBOL_SIZED,
     deckSharing: process.env.NEXT_PUBLIC_FEATURE_DECK_SHARING,
+    cardCopiesByPrinting: process.env.NEXT_PUBLIC_FEATURE_CARD_COPIES_BY_PRINTING,
   };
 }
 
@@ -165,6 +173,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   scanNameFirst: "aiScanDebug",
   scanSymbolSized: "aiScanDebug",
   deckSharing: "aiScanDebug",
+  cardCopiesByPrinting: "aiScanDebug",
 };
 
 /** Flags that are on while their own variable is unset (or blank). */
