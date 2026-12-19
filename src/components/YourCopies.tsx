@@ -7,11 +7,15 @@ import { useSession } from "next-auth/react";
 import AddToPicker from "~/components/AddToPicker";
 import { mutedText, panel, secondaryAction } from "~/components/home/styles";
 import { api } from "~/utils/api";
-import { ownedLabel } from "~/utils/ownedLabel";
+import { isFeatureEnabled } from "~/utils/featureFlags";
+import { ownedLabel, printingCopiesLabel, printingName } from "~/utils/ownedLabel";
 import { signInHref } from "~/utils/signInHref";
 
 const linkClass = "font-semibold text-pink-600 underline hover:text-pink-500 dark:text-pink-300";
 const actionClass = `${secondaryAction} px-4 py-2 text-sm`;
+
+/** One collection or deck holding copies of a printing (card.copiesByPrinting). */
+type PrintingPlace = { kind: "collection" | "deck"; id: string; name: string; count: number; built?: boolean };
 
 /** "Trade binder, Elves" as links, each with its count when there's more than one. */
 function PlaceLinks({ places }: { places: { href: string; name: string; count: number }[] }) {
@@ -30,14 +34,104 @@ function PlaceLinks({ places }: { places: { href: string; name: string; count: n
   );
 }
 
+/** "Trade binder (2), Elves" for collections and "Turtle (built)" for decks. */
+function PrintingPlaces({ places }: { places: PrintingPlace[] }) {
+  const collections = places.filter((place) => place.kind === "collection");
+  const decks = places.filter((place) => place.kind === "deck");
+  return (
+    <>
+      {collections.length > 0 && (
+        <span className="block">
+          In{" "}
+          <PlaceLinks
+            places={collections.map((c) => ({ href: `/collection/${c.id}`, name: c.name, count: c.count }))}
+          />
+        </span>
+      )}
+      {decks.length > 0 && (
+        <span className="block">
+          {decks.length === 1 ? "Deck: " : "Decks: "}
+          <PlaceLinks
+            places={decks.map((d) => ({
+              href: `/deck/${d.id}`,
+              name: d.built ? `${d.name} (built)` : d.name,
+              count: d.count,
+            }))}
+          />
+        </span>
+      )}
+    </>
+  );
+}
+
+/**
+ * Your copies printing by printing (Reid, issue 181): how many of each
+ * printing you own and which collections and decks hold it, so a copy of
+ * another printing isn't counted as this one.
+ */
+function CopiesByPrinting({ cardId }: { cardId: string }) {
+  const copies = api.card.copiesByPrinting.useQuery({ cardId }, { staleTime: 30_000 });
+
+  if (copies.isLoading) return <p className={`text-sm ${mutedText}`}>Checking your collections...</p>;
+  if (copies.isError) {
+    return (
+      <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+        Couldn&apos;t check your collections right now.
+      </p>
+    );
+  }
+
+  const rows = copies.data ?? [];
+  const current = rows.find((row) => row.cardId === cardId);
+  const others = rows.filter((row) => row.cardId !== cardId);
+  const otherOwned = others.reduce((sum, row) => sum + row.owned, 0);
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p data-testid="this-printing-count">
+        {current && current.owned > 0
+          ? `You have ${current.owned} of this printing`
+          : "You have none of this printing"}
+        {otherOwned > 0 && <span className={mutedText}>{` · ${otherOwned} in other printings`}</span>}
+      </p>
+      {rows.length > 0 && (
+        <ul className="flex flex-col gap-2" aria-label="Your copies by printing">
+          {rows.map((row) => {
+            const isCurrent = row.cardId === cardId;
+            return (
+              <li key={row.cardId} className="flex flex-col text-sm" data-testid="printing-copies">
+                <span>
+                  {isCurrent ? (
+                    <span className="font-semibold">This printing</span>
+                  ) : (
+                    <Link href={`/card/${row.cardId}`} className={linkClass}>
+                      {printingName(row)}
+                    </Link>
+                  )}
+                  {isCurrent && <span className={mutedText}>{` (${printingName(row)})`}</span>}
+                  <span className={mutedText}>{` · ${printingCopiesLabel(row)}`}</span>
+                </span>
+                <PrintingPlaces places={row.places} />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function Copies({ cardId, cardName }: { cardId: string; cardName: string }) {
-  const owned = api.card.owned.useQuery({ cardIds: [cardId] }, { staleTime: 30_000 });
+  const byPrinting = isFeatureEnabled("cardCopiesByPrinting");
+  const owned = api.card.owned.useQuery({ cardIds: [cardId] }, { staleTime: 30_000, enabled: !byPrinting });
   const mine = owned.data?.[cardId];
   const label = ownedLabel(mine);
 
   return (
     <>
-      {owned.isLoading ? (
+      {byPrinting ? (
+        <CopiesByPrinting cardId={cardId} />
+      ) : owned.isLoading ? (
         <p className={`text-sm ${mutedText}`}>Checking your collections...</p>
       ) : owned.isError ? (
         <p role="alert" className="text-sm text-red-600 dark:text-red-400">
