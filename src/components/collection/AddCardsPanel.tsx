@@ -7,6 +7,7 @@ import { mutedText } from "~/components/home/styles";
 import { iconButton, textInput } from "./ui";
 import { searchInputProps } from "~/components/searchInputProps";
 import { isFeatureEnabled } from "~/utils/featureFlags";
+import { type Finish } from "~/utils/price";
 import { useLockPageScroll } from "~/utils/useLockPageScroll";
 import { useSwipeDownToClose } from "~/utils/useSwipeDownToClose";
 
@@ -14,7 +15,8 @@ type AddCardsPanelProps = {
   collectionId: string;
   /** Copies of each card already in the collection, by card id. */
   owned: Map<string, number>;
-  onAdd: (cardId: string) => void;
+  /** Without a finish the server adds the card's usual one. */
+  onAdd: (cardId: string, finish?: Finish) => void;
   onClose: () => void;
 };
 
@@ -99,6 +101,14 @@ export default function AddCardsPanel({ collectionId, owned, onAdd, onClose }: A
             setAdded((current) => current + 1);
           }}
           elsewhere={isFeatureEnabled("deckCopies") ? {} : undefined}
+          onAddFinish={
+            isFeatureEnabled("splitFinishes")
+              ? (card, finish) => {
+                  onAdd(card.id, finish);
+                  setAdded((current) => current + 1);
+                }
+              : undefined
+          }
         />
       </div>
     </aside>

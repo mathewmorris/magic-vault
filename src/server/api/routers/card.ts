@@ -45,6 +45,8 @@ const addRowSelect = {
     released_at: true,
     image_uris: true,
     card_faces: true,
+    // So the collection's add panel can offer "+ Foil" (issue 182).
+    finishes: true,
 } as const;
 
 /** The columns the card page's printings list reads. */

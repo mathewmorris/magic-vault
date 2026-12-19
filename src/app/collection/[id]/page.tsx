@@ -31,6 +31,7 @@ import {
   type Filters,
   type Sort,
 } from "~/utils/collectionView";
+import { isFeatureEnabled } from "~/utils/featureFlags";
 import { formatUsd, type Finish } from "~/utils/price";
 import { collectionLabel, mutationErrorMessage } from "~/utils/toastMessages";
 import { COLLECTION_STALE_TIME } from "~/utils/usePrefetchCollection";
@@ -45,6 +46,9 @@ function shouldRetry(failureCount: number, error: { data?: { code?: string } | n
 }
 
 const isView = (value: unknown): value is View => value === "art" || value === "cards";
+
+/** Foil and non-foil copies of one card side by side (issue 182). */
+const splitFinishes = isFeatureEnabled("splitFinishes");
 
 export default function Page() {
   const router = useRouter();
@@ -431,6 +435,12 @@ export default function Page() {
                     onChangeFinish={(cardId, from, to) =>
                       setFinish.mutate({ collectionId: collection.id, cardId, from, to })
                     }
+                    {...(splitFinishes ? {
+                      onAddFinish: (cardId: string, finish: Finish) =>
+                        addCard.mutate({ collectionId: collection.id, cardId, finish, keepPlace: true }),
+                      onSplitOne: (cardId: string, from: Finish, to: Finish) =>
+                        setFinish.mutate({ collectionId: collection.id, cardId, from, to, count: 1 }),
+                    } : {})}
                   />
                 </section>
               </>
@@ -440,7 +450,7 @@ export default function Page() {
             <AddCardsPanel
               collectionId={collection.id}
               owned={owned}
-              onAdd={(cardId) => addCard.mutate({ collectionId: collection.id, cardId })}
+              onAdd={(cardId, finish) => addCard.mutate({ collectionId: collection.id, cardId, finish })}
               onClose={() => setAdding(false)}
             />
           )}

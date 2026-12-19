@@ -210,6 +210,35 @@ describe("collection card procedures", () => {
             }));
         });
 
+        test("keepPlace gives a new finish the date of the card's oldest entry (issue 182)", async () => {
+            const createdAt = new Date("2026-01-01T00:00:00.000Z");
+            prismaMock.card.findUnique.mockResolvedValue(
+                buildCard({ id: "lotus", finishes: ["nonfoil", "foil"] })
+            );
+            prismaMock.cardsOnCollections.findFirst.mockResolvedValue(buildEntry({ cardId: "lotus", createdAt }));
+            prismaMock.cardsOnCollections.upsert.mockResolvedValue(buildEntry({ finish: "foil" }));
+
+            await authedCaller().collection.addCard({ collectionId, cardId: "lotus", finish: "foil", keepPlace: true });
+
+            expect(prismaMock.cardsOnCollections.findFirst).toHaveBeenCalledWith({
+                where: { collectionId, cardId: "lotus" },
+                orderBy: { createdAt: "asc" },
+                select: { createdAt: true },
+            });
+            expect(prismaMock.cardsOnCollections.upsert).toHaveBeenCalledWith(expect.objectContaining({
+                create: { collectionId, cardId: "lotus", finish: "foil", count: 1, createdAt },
+            }));
+        });
+
+        test("without keepPlace it doesn't look up a date", async () => {
+            prismaMock.card.findUnique.mockResolvedValue(buildCard({ id: "lotus" }));
+            prismaMock.cardsOnCollections.upsert.mockResolvedValue(buildEntry());
+
+            await authedCaller().collection.addCard({ collectionId, cardId: "lotus" });
+
+            expect(prismaMock.cardsOnCollections.findFirst).not.toHaveBeenCalled();
+        });
+
         test("defaults to the card's own finish when it has no non-foil printing", async () => {
             prismaMock.card.findUnique.mockResolvedValue(buildCard({ id: "promo", finishes: ["foil"] }));
             prismaMock.cardsOnCollections.upsert.mockResolvedValue(buildEntry({ finish: "foil" }));
@@ -344,6 +373,42 @@ describe("collection card procedures", () => {
                 create: { collectionId, cardId: "lotus", finish: "foil", count: 3, condition: "HP", language: "de", createdAt },
                 update: { count: { increment: 3 } },
             });
+        });
+
+        test("with a count, moves only that many copies and leaves the rest (issue 182)", async () => {
+            const createdAt = new Date("2026-01-01T00:00:00.000Z");
+            const source = buildEntry({ cardId: "lotus", count: 2, condition: "LP", language: "en", createdAt });
+            const moved = buildEntry({ cardId: "lotus", finish: "foil", count: 1, createdAt });
+            prismaMock.cardsOnCollections.findUnique.mockResolvedValue(source);
+            prismaMock.cardsOnCollections.updateMany.mockResolvedValue({ count: 1 });
+            prismaMock.cardsOnCollections.upsert.mockResolvedValue(moved);
+
+            await expect(
+                authedCaller().collection.setFinish({ collectionId, cardId: "lotus", from: "nonfoil", to: "foil", count: 1 })
+            ).resolves.toStrictEqual(moved);
+
+            expect(prismaMock.cardsOnCollections.updateMany).toHaveBeenCalledWith({
+                where: { collectionId, cardId: "lotus", finish: "nonfoil", count: { gt: 1 } },
+                data: { count: { decrement: 1 } },
+            });
+            expect(prismaMock.cardsOnCollections.delete).not.toHaveBeenCalled();
+            expect(prismaMock.cardsOnCollections.upsert).toHaveBeenCalledWith({
+                where: key("foil"),
+                create: { collectionId, cardId: "lotus", finish: "foil", count: 1, condition: "LP", language: "en", createdAt },
+                update: { count: { increment: 1 } },
+            });
+        });
+
+        test("with a count as big as the entry, moves the whole entry", async () => {
+            const source = buildEntry({ cardId: "lotus", count: 1 });
+            prismaMock.cardsOnCollections.findUnique.mockResolvedValue(source);
+            prismaMock.cardsOnCollections.delete.mockResolvedValue(source);
+            prismaMock.cardsOnCollections.upsert.mockResolvedValue(buildEntry({ finish: "foil" }));
+
+            await authedCaller().collection.setFinish({ collectionId, cardId: "lotus", from: "nonfoil", to: "foil", count: 1 });
+
+            expect(prismaMock.cardsOnCollections.updateMany).not.toHaveBeenCalled();
+            expect(prismaMock.cardsOnCollections.delete).toHaveBeenCalledWith({ where: key("nonfoil") });
         });
 
         test("throws NOT_FOUND when there's no entry in the old finish", async () => {

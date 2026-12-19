@@ -117,6 +117,14 @@ const FLAG_ENV = {
    * in previews and off in production until it's turned on there.
    */
   deckSharing: "NEXT_PUBLIC_FEATURE_DECK_SHARING",
+  /**
+   * Foil and non-foil copies of one card side by side in a collection
+   * (issue 182, Reid): "+ Foil" on a card adds a foil copy next to the
+   * non-foil one, "1 to Foil" splits one copy off, and the add panel can add
+   * a printing as foil. Follows aiScanDebug while unset, so it's on in
+   * previews and off in production until it's turned on there.
+   */
+  splitFinishes: "NEXT_PUBLIC_FEATURE_SPLIT_FINISHES",
 } as const;
 
 export type FeatureFlag = keyof typeof FLAG_ENV;
@@ -147,6 +155,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     scanNameFirst: process.env.NEXT_PUBLIC_FEATURE_SCAN_NAME_FIRST,
     scanSymbolSized: process.env.NEXT_PUBLIC_FEATURE_SCAN_SYMBOL_SIZED,
     deckSharing: process.env.NEXT_PUBLIC_FEATURE_DECK_SHARING,
+    splitFinishes: process.env.NEXT_PUBLIC_FEATURE_SPLIT_FINISHES,
   };
 }
 
@@ -165,6 +174,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   scanNameFirst: "aiScanDebug",
   scanSymbolSized: "aiScanDebug",
   deckSharing: "aiScanDebug",
+  splitFinishes: "aiScanDebug",
 };
 
 /** Flags that are on while their own variable is unset (or blank). */
