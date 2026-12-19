@@ -89,7 +89,7 @@ test.describe("preview gate", () => {
 
     // Past the gate, the test-user picker works as before.
     await page.goto("/preview-login");
-    await expect(page.getByText("Pick a test user")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Pick a test user" })).toBeVisible();
     await context.close();
   });
 
