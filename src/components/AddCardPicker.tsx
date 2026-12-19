@@ -39,7 +39,7 @@ type AddCardPickerProps = {
   /**
    * When set, a printing that comes in more than one finish also gets a
    * button for each finish past the usual one ("Foil"), to add it in that
-   * finish (issue 182). The + adds the usual finish.
+   * finish (issue 182). The + adds the usual finish, and comes first.
    */
   onAddFinish?: (card: PrintingRow, finish: Finish) => void;
 };
@@ -257,6 +257,14 @@ function Printings({
                     </span>
                   )}
                 </div>
+                <button
+                  type="button"
+                  className={`${iconButton} shrink-0`}
+                  aria-label={addLabel(card)}
+                  onClick={() => onAdd(card)}
+                >
+                  +
+                </button>
                 {onAddFinish &&
                   cardFinishes(card.finishes)
                     .filter((finish) => finish !== defaultFinish(card.finishes))
@@ -271,14 +279,6 @@ function Printings({
                         + {finishLabel(finish)}
                       </button>
                     ))}
-                <button
-                  type="button"
-                  className={`${iconButton} shrink-0`}
-                  aria-label={addLabel(card)}
-                  onClick={() => onAdd(card)}
-                >
-                  +
-                </button>
               </li>
             );
           })}
