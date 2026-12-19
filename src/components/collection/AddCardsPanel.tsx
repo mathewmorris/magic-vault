@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import AddCardPicker, { type PickedName } from "~/components/AddCardPicker";
+import AddCardPicker, { type NameKeys, type PickedName } from "~/components/AddCardPicker";
 import { mutedText } from "~/components/home/styles";
 import { iconButton, textInput } from "./ui";
 import { searchInputProps } from "~/components/searchInputProps";
@@ -30,6 +30,9 @@ export default function AddCardsPanel({ collectionId, owned, onAdd, onClose }: A
   const [picked, setPicked] = useState<PickedName | null>(null);
   // How many copies were added since the panel opened; the collection lists them.
   const [added, setAdded] = useState(0);
+  // Arrow keys and Enter in the box move through the names (forgiving search).
+  const keys = useRef<NameKeys | null>(null);
+  const suggest = isFeatureEnabled("addSuggest");
 
   // On a phone the page behind the panel stays put; bigger screens can still scroll it.
   useLockPageScroll();
@@ -84,6 +87,9 @@ export default function AddCardsPanel({ collectionId, owned, onAdd, onClose }: A
           setInput(e.target.value);
           setPicked(null);
         }}
+        onKeyDown={(e) => {
+          if (suggest && keys.current?.(e.key)) e.preventDefault();
+        }}
       />
       <div className="flex items-center justify-between gap-2 text-sm">
         <Link
@@ -116,6 +122,8 @@ export default function AddCardsPanel({ collectionId, owned, onAdd, onClose }: A
             setAdded((current) => current + 1);
           }}
           elsewhere={isFeatureEnabled("deckCopies") ? {} : undefined}
+          suggest={suggest ? {} : undefined}
+          keys={keys}
         />
       </div>
     </aside>

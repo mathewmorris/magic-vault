@@ -99,3 +99,109 @@ export function buildNameSearch(query: AddQuery, options: { limit: number; offse
              name
     LIMIT ${options.limit} OFFSET ${options.offset}`;
 }
+
+/**
+ * Formats whose legality the forgiving search can rank by. Kept to Scryfall's
+ * legalities keys so a format name can't be anything else in the SQL.
+ */
+const LEGALITY_KEY = /^[a-z]{3,20}$/;
+
+/** One name in the forgiving search, with whether it's legal in the deck's format. */
+export type SuggestRow = NameRow & {
+  /** Legal (or restricted) in the format asked for; null when no format was asked for or no printing knows. */
+  legal: boolean | null;
+};
+
+/**
+ * Ranks names for the forgiving search: the exact name first, then (in a
+ * deck) names legal in its format, then names that start with what was
+ * typed, then names containing it, then the closest spellings.
+ */
+function suggestOrder(typed: string, format: string | null): Prisma.Sql {
+  const legal = format
+    ? Prisma.sql`bool_or(legalities ->> ${format} IN ('legal', 'restricted')) DESC NULLS LAST,`
+    : Prisma.empty;
+  return Prisma.sql`
+    ORDER BY (lower(name) = ${typed}) DESC,
+             ${legal}
+             (lower(name) LIKE ${`${likeEscape(typed)}%`}) DESC,
+             (name ILIKE ${`%${likeEscape(typed)}%`}) DESC,
+             similarity(name, ${typed}) DESC,
+             word_similarity(${typed}, name) DESC,
+             length(name),
+             name`;
+}
+
+function legalColumn(format: string | null): Prisma.Sql {
+  return format
+    ? Prisma.sql`bool_or(legalities ->> ${format} IN ('legal', 'restricted')) AS legal`
+    : Prisma.sql`NULL::boolean AS legal`;
+}
+
+/** The deck's format if it's one the search can rank by, else null. */
+export function legalityFormat(format: string | null | undefined): string | null {
+  return format && LEGALITY_KEY.test(format) ? format : null;
+}
+
+/**
+ * The forgiving version of buildNameSearch (Mat, Dec 19): also finds names
+ * spelled a bit off ("lightening bolt", "llanowar elfs", "sol rng") with
+ * pg_trgm's word similarity, which the trigram index on Card.name serves.
+ */
+export function buildSuggestSearch(
+  name: string,
+  options: { limit: number; offset: number; format?: string | null },
+): Prisma.Sql {
+  const typed = name.trim().toLowerCase();
+  const format = legalityFormat(options.format);
+  return Prisma.sql`
+    SELECT name,
+           count(*)::int AS printings,
+           (array_agg(id ORDER BY released_at DESC NULLS LAST, id))[1] AS id,
+           ${legalColumn(format)}
+    FROM "Card"
+    WHERE name ILIKE ${`%${likeEscape(typed)}%`} OR ${typed} <% name
+    GROUP BY name
+    ${suggestOrder(typed, format)}
+    LIMIT ${options.limit} OFFSET ${options.offset}`;
+}
+
+/**
+ * The same search over only the cards someone has in their collections or
+ * decks (deleted ones left out), so their own cards come first.
+ */
+export function buildHistorySearch(
+  userId: string,
+  name: string,
+  options: { limit: number; format?: string | null },
+): Prisma.Sql {
+  const typed = name.trim().toLowerCase();
+  const format = legalityFormat(options.format);
+  return Prisma.sql`
+    WITH mine AS (
+      SELECT cc."cardId" AS id
+      FROM "CardsOnCollections" cc
+      JOIN "Collection" c ON c.id = cc."collectionId"
+      WHERE c."userId" = ${userId} AND c."deletedAt" IS NULL
+      UNION
+      SELECT dc."cardId" AS id
+      FROM "CardsOnDecks" dc
+      JOIN "Deck" d ON d.id = dc."deckId"
+      WHERE d."userId" = ${userId} AND d."deletedAt" IS NULL
+    ),
+    names AS (
+      SELECT DISTINCT card.name
+      FROM mine
+      JOIN "Card" card ON card.id = mine.id
+      WHERE card.name ILIKE ${`%${likeEscape(typed)}%`} OR ${typed} <% card.name
+    )
+    SELECT name,
+           count(*)::int AS printings,
+           (array_agg(id ORDER BY released_at DESC NULLS LAST, id))[1] AS id,
+           ${legalColumn(format)}
+    FROM "Card"
+    WHERE name IN (SELECT name FROM names)
+    GROUP BY name
+    ${suggestOrder(typed, format)}
+    LIMIT ${options.limit}`;
+}
