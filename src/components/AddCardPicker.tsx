@@ -257,28 +257,31 @@ function Printings({
                     </span>
                   )}
                 </div>
-                <button
-                  type="button"
-                  className={`${iconButton} shrink-0`}
-                  aria-label={addLabel(card)}
-                  onClick={() => onAdd(card)}
-                >
-                  +
-                </button>
-                {onAddFinish &&
-                  cardFinishes(card.finishes)
-                    .filter((finish) => finish !== defaultFinish(card.finishes))
-                    .map((finish) => (
-                      <button
-                        key={finish}
-                        type="button"
-                        className="shrink-0 rounded-full border border-pink-300 px-2.5 py-1 text-xs font-semibold text-pink-700 hover:bg-pink-50 dark:border-pink-800 dark:text-pink-300 dark:hover:bg-pink-950"
-                        aria-label={`${addLabel(card)} as ${finishLabel(finish).toLowerCase()}`}
-                        onClick={() => onAddFinish(card, finish)}
-                      >
-                        + {finishLabel(finish)}
-                      </button>
-                    ))}
+                {/* + Foil sits under the +, so every row's + lines up on a phone. */}
+                <div className="flex shrink-0 flex-col items-end gap-1.5">
+                  <button
+                    type="button"
+                    className={`${iconButton} shrink-0`}
+                    aria-label={addLabel(card)}
+                    onClick={() => onAdd(card)}
+                  >
+                    +
+                  </button>
+                  {onAddFinish &&
+                    cardFinishes(card.finishes)
+                      .filter((finish) => finish !== defaultFinish(card.finishes))
+                      .map((finish) => (
+                        <button
+                          key={finish}
+                          type="button"
+                          className="shrink-0 whitespace-nowrap rounded-full border border-pink-300 px-2 py-0.5 text-xs font-semibold text-pink-700 hover:bg-pink-50 dark:border-pink-800 dark:text-pink-300 dark:hover:bg-pink-950"
+                          aria-label={`${addLabel(card)} as ${finishLabel(finish).toLowerCase()}`}
+                          onClick={() => onAddFinish(card, finish)}
+                        >
+                          + {finishLabel(finish)}
+                        </button>
+                      ))}
+                </div>
               </li>
             );
           })}
