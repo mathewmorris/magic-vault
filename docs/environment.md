@@ -29,12 +29,15 @@ Every setting the app reads. For local dev, copy `.env.example` to `.env.local` 
 |---|---|---|
 | `VERCEL_ENV` | No | Set by Vercel (`preview` or `production`). Unset locally. |
 | `PREVIEW_LOGIN` | No | `on` turns on the pick-a-test-user sign-in at `/preview-login`, but only together with `VERCEL_ENV=preview`, and never on a production host. Set on Vercel's Preview environment and in the CI browser tests. Locally, set both to sign in as a test user. |
-| `PREVIEW_ACCESS_KEYS` | On Vercel Preview | Who gets past the preview gate (`src/middleware.ts`): `name=key` pairs, comma separated, like `mat=...,reid=...,ci=...`. Keys under 24 characters are ignored. Unset means nobody gets in. Every Vercel preview is closed without a listed key; listed people get a ready-made link (any preview link plus `?preview_key=<their key>`) and tap it; the key drops out of the address bar and the pass lasts 30 days (a key can also be typed under "Have a key?" on the closed-door page), and automation sends it in the `x-preview-key` header. Changes apply to new deploys. |
+| `PREVIEW_ALLOWED_EMAILS` | On Vercel Preview | Who gets past the preview gate (`src/middleware.ts`): Magic Vault sign-in emails, comma separated. Every Vercel preview shows a closed-door page with a Sign in button; that signs you in on production as usual and, if your email is on this list, gives you a 30-day pass on that preview. Unset means nobody gets in. Changes apply to new deploys. |
+| `PREVIEW_AUTOMATION_KEY` | On Vercel Preview | Lets automation (the look check) past the preview gate when sent in the `x-preview-key` header. Never put it in a link. Keys under 24 characters are ignored. |
+| `PREVIEW_PASS_ISSUER` | No | Where previews send people to sign in. Defaults to production. CI's gate test points it at the local build. |
+| `PREVIEW_PASS_ISSUER_LOCAL` | No | `on` lets a local build stand in for production when issuing and checking sign-in tickets, for the gate's CI test. Never set on Vercel. |
 | `PREVIEW_GATE` | No | `on` turns the preview gate on outside Vercel, for the gate's own CI test. |
 | `SCRYFALL_FALLBACK` | No | `off` keeps card search local. On by default (off under Jest): a search with no local match asks Scryfall and saves the cards it finds. |
 | `E2E_BASE_URL` | No | Where Playwright points. Defaults to `http://localhost:3000`. |
 | `E2E_PREVIEW_LOGIN` | No | `on` runs the e2e specs that sign in as test users. |
-| `E2E_PREVIEW_KEY` | No | A listed preview key. Playwright sends it as `x-preview-key` on every request, so specs can run against a real preview. |
+| `E2E_PREVIEW_KEY` | No | The preview automation key. Playwright sends it as `x-preview-key` on every request, so specs can run against a real preview. |
 
 ## Optional extras
 
@@ -89,7 +92,7 @@ Set in the repo's Actions settings, not in `.env`. Only maintainers need these.
 |---|---|---|
 | `DATABASE_URL` | Secret | Migrate database (on merge to `main`) and the nightly Scryfall card sync. |
 | `PREVIEW_DATABASE_URL` | Secret | Card image embeddings, when it targets the preview database. |
-| `PREVIEW_ACCESS_KEY_CI` | Secret | The look check's key past the preview gate; the same key as `ci=` in `PREVIEW_ACCESS_KEYS` on Vercel Preview. |
+| `PREVIEW_AUTOMATION_KEY` | Secret | The look check's way past the preview gate; the same value as `PREVIEW_AUTOMATION_KEY` on Vercel Preview. |
 | `AI_SCAN_INDEX_ENABLED` | Variable | `true` lets the nightly Card image embeddings job run against production. |
 
 Self-hosting with `compose.homelab.yaml` has its own env file, `.env.homelab.example`. See [homelab.md](homelab.md).

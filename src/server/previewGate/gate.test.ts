@@ -1,22 +1,20 @@
 import {
-  MIN_KEY_LENGTH,
   closedDoorHtml,
+  isAutomation,
+  isOpenPath,
   isPreviewGateOn,
-  isVercelSystemPath,
-  keyOwner,
-  parseAccessKeys,
+  issuerOrigin,
+  parseAllowlist,
   passFor,
   passOwner,
 } from "./gate";
 
-const MAT = "mat-key-0123456789abcdefghij";
-const REID = "reid-key-0123456789abcdefghij";
-const keys = parseAccessKeys(`mat=${MAT}, reid=${REID}`);
+const SECRET = "preview-secret";
+const list = parseAllowlist("Mat@Example.com, reid@example.com");
 
 describe("isPreviewGateOn", () => {
   test("is on for every Vercel preview deploy", () => {
     expect(isPreviewGateOn({ VERCEL: "1", VERCEL_ENV: "preview" })).toBe(true);
-    expect(isPreviewGateOn({ VERCEL: "1", VERCEL_ENV: "preview", PREVIEW_LOGIN: "on" })).toBe(true);
   });
 
   test("is off for production, local dev and CI's fake previews", () => {
@@ -30,79 +28,77 @@ describe("isPreviewGateOn", () => {
   });
 });
 
-describe("parseAccessKeys", () => {
-  test("reads name=key pairs", () => {
-    expect([...keys.entries()]).toEqual([
-      ["mat", MAT],
-      ["reid", REID],
-    ]);
+describe("isOpenPath", () => {
+  test("lets Vercel's own paths and the sign-in hand-off through", () => {
+    for (const path of ["/.well-known/vercel-user-meta", "/_vercel/insights/view", "/api/preview-pass", "/api/preview-pass/callback", "/api/preview-pass/verify"]) {
+      expect(isOpenPath(path)).toBe(true);
+    }
   });
 
-  test("skips short keys, bad names and junk", () => {
-    const parsed = parseAccessKeys(`ci=short,=${MAT},bad name=${MAT},junk,ok=${"x".repeat(MIN_KEY_LENGTH)}`);
-    expect([...parsed.keys()]).toEqual(["ok"]);
-  });
-
-  test("is empty when unset, so nobody gets in", () => {
-    expect(parseAccessKeys(undefined).size).toBe(0);
-    expect(keyOwner(MAT, parseAccessKeys(undefined))).toBeNull();
+  test("never matches the app's pages or API", () => {
+    for (const path of ["/", "/preview-login", "/api/preview-login", "/api/preview-passx", "/api/trpc/x", "/_next/static/a.js", "/_vercelx", "/api/preview-pass/callbackx"]) {
+      expect(isOpenPath(path)).toBe(false);
+    }
   });
 });
 
-describe("keyOwner", () => {
-  test("names whose key it is", () => {
-    expect(keyOwner(MAT, keys)).toBe("mat");
-    expect(keyOwner(REID, keys)).toBe("reid");
+describe("parseAllowlist", () => {
+  test("reads emails, lowercased", () => {
+    expect([...list]).toEqual(["mat@example.com", "reid@example.com"]);
   });
 
-  test("refuses anything else", () => {
-    expect(keyOwner(null, keys)).toBeNull();
-    expect(keyOwner("", keys)).toBeNull();
-    expect(keyOwner(MAT.slice(0, -1), keys)).toBeNull();
-    expect(keyOwner(`${MAT}x`, keys)).toBeNull();
-    expect(keyOwner(MAT.toUpperCase(), keys)).toBeNull();
+  test("skips junk and is empty when unset", () => {
+    expect([...parseAllowlist("nope, a@b, ,x@y.z")]).toEqual(["x@y.z"]);
+    expect(parseAllowlist(undefined).size).toBe(0);
+  });
+});
+
+describe("issuerOrigin", () => {
+  test("defaults to production and drops a trailing slash", () => {
+    expect(issuerOrigin({})).toBe("https://magic-vault.mathewmorris.com");
+    expect(issuerOrigin({ PREVIEW_PASS_ISSUER: "http://localhost:3000/" })).toBe("http://localhost:3000");
+  });
+});
+
+describe("isAutomation", () => {
+  const key = "k".repeat(32);
+  test("matches only the full key", () => {
+    expect(isAutomation(key, { PREVIEW_AUTOMATION_KEY: key })).toBe(true);
+    expect(isAutomation(key.slice(1), { PREVIEW_AUTOMATION_KEY: key })).toBe(false);
+    expect(isAutomation(null, { PREVIEW_AUTOMATION_KEY: key })).toBe(false);
+  });
+
+  test("a short or missing key opens nothing", () => {
+    expect(isAutomation("short", { PREVIEW_AUTOMATION_KEY: "short" })).toBe(false);
+    expect(isAutomation("", {})).toBe(false);
   });
 });
 
 describe("passes", () => {
-  test("a pass made for someone checks out as theirs", async () => {
-    const pass = await passFor("reid", keys);
-    expect(pass).toMatch(/^reid\./);
-    expect(await passOwner(pass!, keys)).toBe("reid");
+  test("a pass for a listed person checks out", async () => {
+    const pass = await passFor("reid@example.com", SECRET);
+    expect(await passOwner(pass, SECRET, list)).toBe("reid@example.com");
   });
 
-  test("no pass for people not on the list", async () => {
-    expect(await passFor("stranger", keys)).toBeNull();
-  });
-
-  test("forged, swapped and stale passes fail", async () => {
-    const reidPass = (await passFor("reid", keys))!;
-    expect(await passOwner(undefined, keys)).toBeNull();
-    expect(await passOwner("reid", keys)).toBeNull();
-    expect(await passOwner(`reid.${"A".repeat(43)}`, keys)).toBeNull();
-    expect(await passOwner(reidPass.replace(/^reid/, "mat"), keys)).toBeNull();
-    // Reid taken off the list: his old pass stops working.
-    expect(await passOwner(reidPass, parseAccessKeys(`mat=${MAT}`))).toBeNull();
-    // Reid's key changed: same.
-    expect(await passOwner(reidPass, parseAccessKeys(`reid=${REID}-new`))).toBeNull();
+  test("forged, expired, wrong-secret and off-list passes fail", async () => {
+    const pass = await passFor("reid@example.com", SECRET);
+    expect(await passOwner(undefined, SECRET, list)).toBeNull();
+    expect(await passOwner(pass, undefined, list)).toBeNull();
+    expect(await passOwner(pass, "other-secret", list)).toBeNull();
+    expect(await passOwner(`${pass}x`, SECRET, list)).toBeNull();
+    const [, exp, sig] = pass.split(".");
+    const mat = btoa("mat@example.com").replace(/=+$/, "");
+    expect(await passOwner(`${mat}.${exp}.${sig}`, SECRET, list)).toBeNull();
+    expect(await passOwner(pass, SECRET, list, Date.now() + 31 * 24 * 60 * 60 * 1000)).toBeNull();
+    expect(await passOwner(pass, SECRET, parseAllowlist("mat@example.com"))).toBeNull();
   });
 });
 
 describe("closedDoorHtml", () => {
-  test("escapes the message", () => {
-    expect(closedDoorHtml("<b>hi</b>")).not.toContain("<b>hi</b>");
-  });
-});
-
-describe("isVercelSystemPath", () => {
-  test("lets Vercel's own toolbar and analytics paths through", () => {
-    expect(isVercelSystemPath("/.well-known/vercel-user-meta")).toBe(true);
-    expect(isVercelSystemPath("/_vercel/insights/view")).toBe(true);
-  });
-
-  test("never matches the app's pages or API", () => {
-    for (const path of ["/", "/preview-login", "/api/preview-login", "/api/trpc/x", "/_next/static/a.js", "/_vercelx", "/.well-known/other"]) {
-      expect(isVercelSystemPath(path)).toBe(false);
-    }
+  test("has a Sign in link and escapes what it shows", () => {
+    const html = closedDoorHtml('https://x.test/?to="<b>"', "not-listed", "<b>@x.y");
+    expect(html).toContain("Sign in");
+    expect(html).not.toContain("<b>");
+    expect(html).toContain("Ask Mat to add you");
   });
 });

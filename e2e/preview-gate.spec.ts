@@ -1,19 +1,27 @@
+import { createHmac, randomUUID } from "node:crypto";
+
 import { expect, request as playwrightRequest, test, type APIRequestContext } from "@playwright/test";
 
 /**
  * The preview gate (src/middleware.ts): strangers get a closed door on every
- * path, people on PREVIEW_ACCESS_KEYS get in with their key.
+ * path; listed people sign in with their Magic Vault account.
  *
  * Runs two places:
- * - preview-login-guard.yml, against a local build with PREVIEW_GATE=on and
- *   made-up keys (E2E_GATE_KEY is one of them).
- * - look-check.yml, against the real preview (E2E_PREVIEW_KEY is CI's key).
+ * - preview-login-guard.yml, against a local build that is both the preview
+ *   (PREVIEW_GATE=on) and production's stand-in for tickets
+ *   (PREVIEW_PASS_ISSUER_LOCAL=on). E2E_GATE_SECRET is that build's
+ *   NEXTAUTH_SECRET, so the spec can write tickets the way production does,
+ *   and E2E_GATE_EMAIL is on its PREVIEW_ALLOWED_EMAILS.
+ * - look-check.yml, against the real preview, with only CI's automation key
+ *   (E2E_PREVIEW_KEY): strangers are turned away, the key gets in.
  *
  * Every request here goes through a fresh context with no key header, so the
  * config's x-preview-key never leaks in.
  */
 const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
-const key = process.env.E2E_GATE_KEY ?? process.env.E2E_PREVIEW_KEY;
+const automationKey = process.env.E2E_GATE_KEY ?? process.env.E2E_PREVIEW_KEY;
+const secret = process.env.E2E_GATE_SECRET;
+const listedEmail = process.env.E2E_GATE_EMAIL;
 
 const HTML = { accept: "text/html,application/xhtml+xml" };
 
@@ -21,99 +29,127 @@ async function stranger(): Promise<APIRequestContext> {
   return playwrightRequest.newContext({ baseURL, extraHTTPHeaders: {} });
 }
 
-test.describe("preview gate", () => {
-  test.skip(!key, "needs a listed key (E2E_GATE_KEY or E2E_PREVIEW_KEY)");
+const b64url = (data: string | Buffer) => Buffer.from(data).toString("base64url");
 
-  test("tapping a ready-made link gets you in and hides the key", async ({ browser }) => {
-    const context = await browser.newContext({ baseURL, extraHTTPHeaders: {} });
-    const page = await context.newPage();
-    // /about is open to signed-out visitors, so nothing sends us on to sign in.
-    await page.goto(`/about?preview_key=${encodeURIComponent(key!)}`);
-    await page.waitForURL((url) => url.pathname === "/about");
-    expect(page.url()).not.toContain("preview_key");
-    await expect(page.getByRole("heading", { name: "Closed for now" })).toHaveCount(0);
+/** A ticket exactly as production signs one (src/server/previewGate/ticket.ts). */
+function ticketFor(email: string, { host = new URL(baseURL).host, ttl = 60 } = {}) {
+  const body = b64url(JSON.stringify({ email, host, exp: Math.floor(Date.now() / 1000) + ttl, jti: randomUUID() }));
+  const sig = createHmac("sha256", secret!).update(`magic-vault-preview-ticket:${body}`).digest("base64url");
+  return `${body}.${sig}`;
+}
 
-    // The pass sticks: a fresh visit with no key still gets in.
-    await page.goto("/");
-    await expect(page.getByRole("heading", { name: "Closed for now" })).toHaveCount(0);
-    await context.close();
-  });
+const callback = (ticket: string, next = "/about") =>
+  `/api/preview-pass/callback?ticket=${encodeURIComponent(ticket)}&next=${encodeURIComponent(next)}`;
 
-  test("strangers get the closed door on pages, the login and the API", async () => {
+test.describe("preview gate: strangers", () => {
+  test.skip(!automationKey, "needs the automation key (E2E_GATE_KEY or E2E_PREVIEW_KEY)");
+
+  test("get the closed door, with a Sign in button, on pages, the login and the API", async () => {
     const ctx = await stranger();
-    for (const path of ["/", "/preview-login", "/decks", "/card/lightning-bolt", "/settings"]) {
+    for (const path of ["/", "/about", "/preview-login", "/decks", "/settings"]) {
       const res = await ctx.get(path, { headers: HTML, maxRedirects: 0 });
       expect(res.status(), path).toBe(401);
-      expect(await res.text(), path).toContain("Closed for now");
+      const html = await res.text();
+      expect(html, path).toContain("Closed for now");
+      expect(html, path).toContain("/api/preview-pass?to=");
     }
-    const post = await ctx.post("/api/preview-login", {
-      form: { userId: "preview-user-vintage" },
-      maxRedirects: 0,
-    });
+    const post = await ctx.post("/api/preview-login", { form: { userId: "preview-user-vintage" }, maxRedirects: 0 });
     expect(post.status()).toBe(401);
     expect(post.headers()["set-cookie"]).toBeUndefined();
-    for (const path of ["/api/trpc/card.search?input=%7B%7D", "/api/auth/session", "/api/judge-call", "/_next/static/x.js"]) {
-      const res = await ctx.get(path, { maxRedirects: 0 });
-      expect(res.status(), path).toBe(401);
+    for (const path of ["/api/trpc/card.search?input=%7B%7D", "/api/auth/session", "/_next/static/x.js"]) {
+      expect((await ctx.get(path, { maxRedirects: 0 })).status(), path).toBe(401);
     }
     await ctx.dispose();
   });
 
-  test("wrong keys and forged passes don't get in", async () => {
+  test("a forged pass, a made-up ticket or a wrong key gets nothing", async () => {
     const ctx = await stranger();
-    const wrong = await ctx.get("/?preview_key=not-the-key-0123456789abcdef", { headers: HTML, maxRedirects: 0 });
-    expect(wrong.status()).toBe(401);
-    expect(await wrong.text()).toContain("Ask Mat for a fresh one");
-    expect(wrong.headers()["set-cookie"]).toBeUndefined();
-
-    const header = await ctx.get("/", { headers: { ...HTML, "x-preview-key": "nope" }, maxRedirects: 0 });
-    expect(header.status()).toBe(401);
-
     const forged = await ctx.get("/", {
-      headers: { ...HTML, cookie: "mv_preview_pass=mat.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" },
+      headers: { ...HTML, cookie: "mv_preview_pass=bWF0QGV4YW1wbGUuY29t.9999999999.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" },
       maxRedirects: 0,
     });
     expect(forged.status()).toBe(401);
+
+    const fake = await ctx.get(callback("eyJlbWFpbCI6Im1hdEBleGFtcGxlLmNvbSJ9.AAAA"), { headers: HTML, maxRedirects: 0 });
+    expect(fake.status()).toBe(401);
+    expect(fake.headers()["set-cookie"]).toBeUndefined();
+
+    const wrongKey = await ctx.get("/", { headers: { ...HTML, "x-preview-key": "nope-nope-nope-nope-nope-nope" }, maxRedirects: 0 });
+    expect(wrongKey.status()).toBe(401);
     await ctx.dispose();
   });
 
-  test("a link with the key hands out a pass and drops the key from the address", async () => {
+  test("automation gets in with the key header", async () => {
+    const ctx = await playwrightRequest.newContext({ baseURL, extraHTTPHeaders: { "x-preview-key": automationKey! } });
+    expect((await ctx.get("/about", { headers: HTML, maxRedirects: 0 })).status()).toBe(200);
+    await ctx.dispose();
+  });
+});
+
+test.describe("preview gate: signing in", () => {
+  test.skip(!secret || !listedEmail, "needs the local stand-in for production (E2E_GATE_SECRET, E2E_GATE_EMAIL)");
+
+  test("Sign in sends a signed-out visitor to the normal sign-in first", async () => {
     const ctx = await stranger();
-    const link = await ctx.get(`/decks?preview_key=${encodeURIComponent(key!)}`, { headers: HTML, maxRedirects: 0 });
-    expect(link.status()).toBe(303);
-    const location = new URL(link.headers().location ?? "", baseURL);
-    expect(location.pathname).toBe("/decks");
-    expect(location.search).not.toContain("preview_key");
-    expect(link.headers()["set-cookie"]).toContain("mv_preview_pass=");
+    const to = `${baseURL}/decks`;
+    const res = await ctx.get(`/api/preview-pass?to=${encodeURIComponent(to)}`, { maxRedirects: 0 });
+    expect(res.status()).toBe(303);
+    expect(new URL(res.headers().location ?? "", baseURL).pathname).toBe("/api/auth/signin");
 
-    // The context keeps the cookie, so the site opens now.
-    const home = await ctx.get("/", { headers: HTML, maxRedirects: 0 });
-    expect(home.status()).toBe(200);
+    const bounce = await ctx.get(`/api/preview-pass?to=${encodeURIComponent("https://evil.com/")}`, { maxRedirects: 0 });
+    expect(bounce.status()).toBe(400);
     await ctx.dispose();
   });
 
-  test("the closed-door form takes the key", async ({ browser }) => {
+  test("a listed account's ticket gets a pass, once", async () => {
+    const ctx = await stranger();
+    const ticket = ticketFor(listedEmail!);
+    const first = await ctx.get(callback(ticket, "/about"), { headers: HTML, maxRedirects: 0 });
+    expect(first.status()).toBe(303);
+    expect(new URL(first.headers().location ?? "", baseURL).pathname).toBe("/about");
+    expect(first.headers()["set-cookie"]).toContain("mv_preview_pass=");
+    expect((await ctx.get("/", { headers: HTML, maxRedirects: 0 })).status()).toBe(200);
+
+    const again = await (await stranger()).get(callback(ticket), { headers: HTML, maxRedirects: 0 });
+    expect(again.status()).toBe(401);
+    expect(again.headers()["set-cookie"]).toBeUndefined();
+    await ctx.dispose();
+  });
+
+  test("an account not on the list is told so and gets nothing", async () => {
+    const ctx = await stranger();
+    const res = await ctx.get(callback(ticketFor("stranger@example.com")), { headers: HTML, maxRedirects: 0 });
+    expect(res.status()).toBe(401);
+    expect(await res.text()).toContain("Ask Mat to add you");
+    expect(res.headers()["set-cookie"]).toBeUndefined();
+    await ctx.dispose();
+  });
+
+  test("a ticket for another preview or an old one gets nothing", async () => {
+    const ctx = await stranger();
+    for (const ticket of [
+      ticketFor(listedEmail!, { host: "magic-vault-git-other-magicians.vercel.app" }),
+      ticketFor(listedEmail!, { ttl: -5 }),
+    ]) {
+      const res = await ctx.get(callback(ticket), { headers: HTML, maxRedirects: 0 });
+      expect(res.status()).toBe(401);
+      expect(res.headers()["set-cookie"]).toBeUndefined();
+    }
+    await ctx.dispose();
+  });
+
+  test("in a browser the pass sticks, and the picker works past the gate", async ({ browser }) => {
     const context = await browser.newContext({ baseURL, extraHTTPHeaders: {} });
     const page = await context.newPage();
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "Closed for now" })).toBeVisible();
-    await expect(page.getByText(/ask Mat for a fresh one/)).toBeVisible();
-    await page.getByText("Have a key?").click();
-    await page.getByLabel("Your key").fill(key!);
-    await page.getByRole("button", { name: "Go in" }).click();
-    await page.waitForURL((url) => url.pathname === "/");
-    await expect(page.getByRole("heading", { name: "Closed for now" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
 
-    // Past the gate, the test-user picker works as before.
+    await page.goto(callback(ticketFor(listedEmail!), "/about"));
+    await page.waitForURL((url) => url.pathname === "/about");
+    expect(page.url()).not.toContain("ticket");
     await page.goto("/preview-login");
     await expect(page.getByRole("heading", { name: "Pick a test user" })).toBeVisible();
     await context.close();
-  });
-
-  test("automation gets in with the key header", async () => {
-    const ctx = await playwrightRequest.newContext({ baseURL, extraHTTPHeaders: { "x-preview-key": key! } });
-    const res = await ctx.get("/preview-login", { headers: HTML, maxRedirects: 0 });
-    expect(res.status()).toBe(200);
-    await ctx.dispose();
   });
 });
