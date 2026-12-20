@@ -5,9 +5,11 @@ import { useSession } from "next-auth/react";
 import { useEffect, useRef, useState } from "react";
 
 import { mutedText, panel } from "~/components/home/styles";
+import CardBacksSection from "~/components/settings/CardBacksSection";
 import { useToast } from "~/components/toast";
 import { ACHIEVEMENTS, ACHIEVEMENT_KEYS, type AchievementKey } from "~/utils/achievements/achievements";
 import { api } from "~/utils/api";
+import { isFeatureEnabled } from "~/utils/featureFlags";
 import {
   addPendingAchievement,
   clearPendingAchievements,
@@ -15,6 +17,9 @@ import {
   useCardTap,
 } from "~/utils/cardTap";
 import { signInHref } from "~/utils/signInHref";
+
+// Card backs per look need the looks on too (both build-time flags).
+const CARD_BACKS = isFeatureEnabled("themes") && isFeatureEnabled("cardBacks");
 
 function isAchievementKey(key: string): key is AchievementKey {
   return (ACHIEVEMENT_KEYS as readonly string[]).includes(key);
@@ -103,6 +108,8 @@ export default function SettingsPanel() {
           />
         </button>
       </section>
+
+      {CARD_BACKS ? <CardBacksSection /> : null}
 
       <section aria-labelledby="achievements-heading" className="space-y-4">
         <h2 id="achievements-heading" className="text-2xl font-bold">

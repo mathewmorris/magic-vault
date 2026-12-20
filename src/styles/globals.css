@@ -44,6 +44,24 @@
 }
 
 @layer components {
+  /* Card backs (cardBacks flag, src/components/cardBacks): every back has all
+     three looks' versions in it, and only the one for the look that's on
+     shows. Hidden ones don't load their pictures. */
+  .card-back-look {
+    display: none;
+  }
+  [data-theme="open-late"] .card-back-look-open-late,
+  [data-theme="phosphor"] .card-back-look-phosphor,
+  [data-theme="lamplight"] .card-back-look-lamplight {
+    display: block;
+  }
+  /* Settings: a ring around the back of the look that's on. */
+  [data-theme="open-late"] .card-back-pick-open-late,
+  [data-theme="phosphor"] .card-back-pick-phosphor,
+  [data-theme="lamplight"] .card-back-pick-lamplight {
+    box-shadow: 0 0 0 3px var(--ls-bg), 0 0 0 6px var(--ls-primary-400);
+  }
+
   /* Each theme's little sign next to the wordmark; only its own shows. */
   .look-badge {
     display: none;
