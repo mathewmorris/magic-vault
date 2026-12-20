@@ -3,11 +3,20 @@
 import Image, { type ImageProps } from "next/image";
 import { useState } from "react";
 
+import { CurrentLookBack } from "~/components/cardBacks/LookBacks";
+import { isFeatureEnabled } from "~/utils/featureFlags";
+
+// A back per look needs the looks on too. Both are build-time flags.
+const LOOK_BACKS = isFeatureEnabled("themes") && isFeatureEnabled("cardBacks");
+
 /**
- * A plain card back (our own drawing, not Wizards' art) that stands in while
- * a card image loads. Fills its parent, so give the parent the card's shape.
+ * The card back that stands in while a card image loads. Fills its parent, so
+ * give the parent the card's shape. With the cardBacks flag on it's the back
+ * for the look you're in (a Magic Vault sleeve, or the real Magic back);
+ * off, the plain brown back we drew.
  */
 export function CardBack({ className = "" }: { className?: string }) {
+  if (LOOK_BACKS) return <CurrentLookBack animated className={className} />;
   return (
     <span
       aria-hidden="true"
