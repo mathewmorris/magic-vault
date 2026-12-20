@@ -166,11 +166,40 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
     await editRow.scrollIntoViewIfNeeded();
     const heightsBefore = await lineHeights();
     const rowTop = (await editRow.boundingBox())?.y ?? 0;
+    const snap = (tag: string) =>
+      page
+        .evaluate(() => {
+          const box = (el: Element | null) => {
+            if (!el) return "none";
+            const r = el.getBoundingClientRect();
+            return `${Math.round(r.top + window.scrollY)}+${Math.round(r.height)}${(el as HTMLElement).style?.minHeight ? `(min ${(el as HTMLElement).style.minHeight})` : ""}`;
+          };
+          const cards = document.querySelector('section[aria-label="Cards"]');
+          const parts: string[] = [];
+          // Walk up from the Cards section to main, logging each level's siblings.
+          let node: Element | null = cards;
+          let depth = 0;
+          while (node && node.tagName !== "MAIN" && depth < 6) {
+            const parent: Element | null = node.parentElement;
+            if (!parent) break;
+            const sibs = Array.from(parent.children).map((c) => `${c.tagName}${c.getAttribute("aria-label") ? `[${c.getAttribute("aria-label")}]` : ""}${c === node ? "*" : ""}=${box(c)}`);
+            parts.push(`L${depth}: ${sibs.join(" ")}`);
+            node = parent;
+            depth++;
+          }
+          const own = Array.from(document.querySelectorAll("h3")).find((h) => h.textContent === "Ownership")?.parentElement ?? null;
+          return `scrollY=${Math.round(window.scrollY)} innerH=${window.innerHeight} docH=${document.documentElement.scrollHeight} own=${box(own)} bar=${box(document.querySelector('section[aria-label="Cards"] [aria-label="Missing cards"]'))} || ${parts.join(" || ")}`;
+        })
+        .then((line) => console.log(`DIAG ${tag} ${line}`));
+    await snap("before");
     await editRow.click();
     await page.getByRole("button", { name: `One more proxy ${label}` }).click();
     await expect(page.getByLabel(`${label} proxy count`)).toHaveText("2");
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("deck-copies-line")).toContainText("2 are proxies");
+    await page.waitForTimeout(1000);
+    await snap("after");
+    console.log(`DIAG row ${rowTop} -> ${(await editRow.boundingBox())?.y}`);
     expect(await lineHeights()).toEqual(heightsBefore);
     await expect
       .poll(async () => Math.abs(((await editRow.boundingBox())?.y ?? 0) - rowTop), {
