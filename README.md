@@ -107,6 +107,7 @@ docs/                  Deeper docs
 - [docs/environment.md](docs/environment.md): every env var and feature flag
 - [docs/card-recognition.md](docs/card-recognition.md): how the scanner and its picture index work
 - [docs/scanner-scoring.md](docs/scanner-scoring.md): how the scanner decides it's sure
+- [docs/self-hosting.md](docs/self-hosting.md): run your own Magic Vault with Docker Compose
 - [scryfall-data-broker/README.md](scryfall-data-broker/README.md): the card data sync
 - [CLAUDE.md](./CLAUDE.md): notes for AI coding assistants
 

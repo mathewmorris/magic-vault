@@ -1,4 +1,4 @@
-# Production image for self-hosting with compose.homelab.yaml.
+# Production image for self-hosting with compose.homelab.yaml. See docs/self-hosting.md.
 # The plain Dockerfile next to this one is the local dev setup (npm run dev).
 # Debian, not Alpine: the picture indexer (npm run embed:cards) uses
 # onnxruntime-node, which ships glibc builds only.

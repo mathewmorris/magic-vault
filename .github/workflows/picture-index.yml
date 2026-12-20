@@ -121,7 +121,7 @@ jobs:
             echo "- Model: $models"
             echo "- File: picture-index.csv.gz, $size"
             echo ""
-            echo "Load it on the homelab with scripts/homelab/load-picture-index.sh."
+            echo "Load it on the homelab with scripts/homelab/load-picture-index.sh (docs/self-hosting.md)."
           } >> "$GITHUB_STEP_SUMMARY"
           echo "$total pictures, $size"
           test "$total" -gt 0
