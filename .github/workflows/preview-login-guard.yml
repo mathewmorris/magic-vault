@@ -43,7 +43,8 @@ jobs:
       - name: Install
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          # WebKit too: the preview gate run checks the link as an iPhone.
+          npx playwright install --with-deps chromium webkit
 
       - name: Database
         run: npx prisma migrate deploy

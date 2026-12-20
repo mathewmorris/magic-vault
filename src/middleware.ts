@@ -35,7 +35,7 @@ export async function middleware(req: NextRequest) {
   const linkKey = req.nextUrl.searchParams.get(KEY_PARAM);
   if (linkKey !== null) {
     const owner = keyOwner(linkKey, keys);
-    if (!owner) return closedDoor(req, "That key didn't work.");
+    if (!owner) return closedDoor(req, "That link didn't work. Ask Mat for a fresh one.");
     const clean = req.nextUrl.clone();
     clean.searchParams.delete(KEY_PARAM);
     return withPass(req, NextResponse.redirect(clean, 303), owner, keys);

@@ -130,7 +130,9 @@ export function closedDoorHtml(message?: string): string {
   h1 { font-size: 1.6rem; margin: 0 0 .5rem; }
   p { color: #b9aed1; line-height: 1.5; }
   .note { color: #ff9db8; }
-  form { display: flex; gap: .5rem; margin-top: 1.5rem; }
+  details { margin-top: 1.5rem; color: #b9aed1; }
+  summary { cursor: pointer; }
+  form { display: flex; gap: .5rem; margin-top: 1rem; }
   input { flex: 1; min-width: 0; padding: .6rem .75rem; border-radius: .5rem; border: 1px solid #4b3d6b; background: #1f182f; color: inherit; }
   button { padding: .6rem 1rem; border-radius: .5rem; border: 0; background: #ff5fa2; color: #14101f; font-weight: 600; cursor: pointer; }
 </style>
@@ -138,12 +140,16 @@ export function closedDoorHtml(message?: string): string {
 <body>
 <main>
   <h1>Closed for now</h1>
-  <p>This is a private test build of Magic Vault. If you're on the list, use your key.</p>
+  <p>This is a private test build of Magic Vault.</p>
+  <p>Got a link from Mat? Tap it again to get back in. If it's been a while, links run out after 30 days, so just ask Mat for a fresh one.</p>
   ${note}
-  <form method="post" action="${GATE_PATH}">
-    <input type="password" name="key" placeholder="Your key" aria-label="Your key" autocomplete="off" required>
-    <button type="submit">Go in</button>
-  </form>
+  <details>
+    <summary>Have a key?</summary>
+    <form method="post" action="${GATE_PATH}">
+      <input type="password" name="key" placeholder="Your key" aria-label="Your key" autocomplete="off" required>
+      <button type="submit">Go in</button>
+    </form>
+  </details>
 </main>
 </body>
 </html>`;

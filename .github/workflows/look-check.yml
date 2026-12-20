@@ -39,12 +39,13 @@ jobs:
       - name: Install
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium webkit
 
       - name: Walk the preview
         run: |
           mkdir -p e2e-shots
-          # The gate first: strangers get the closed door, CI's key gets in.
+          # The gate first: strangers get the closed door, CI's key gets in,
+          # in Chromium and as an iPhone (WebKit) over the real https preview.
           npx playwright test e2e/preview-gate.spec.ts --workers=1
           npx playwright test e2e/look-check.spec.ts e2e/deck-card-views.spec.ts e2e/deck-to-collection.spec.ts e2e/deck-copies.spec.ts e2e/card-copies.spec.ts e2e/deck-combos.spec.ts e2e/app-icons.spec.ts --workers=2
           # Commander-style decks never offer a sideboard, on the real preview.

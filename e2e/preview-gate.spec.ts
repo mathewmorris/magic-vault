@@ -24,6 +24,20 @@ async function stranger(): Promise<APIRequestContext> {
 test.describe("preview gate", () => {
   test.skip(!key, "needs a listed key (E2E_GATE_KEY or E2E_PREVIEW_KEY)");
 
+  test("tapping a ready-made link gets you in and hides the key", async ({ browser }) => {
+    const context = await browser.newContext({ baseURL, extraHTTPHeaders: {} });
+    const page = await context.newPage();
+    await page.goto(`/decks?preview_key=${encodeURIComponent(key!)}`);
+    await page.waitForURL((url) => url.pathname === "/decks");
+    expect(page.url()).not.toContain("preview_key");
+    await expect(page.getByRole("heading", { name: "Closed for now" })).toHaveCount(0);
+
+    // The pass sticks: a fresh visit with no key still gets in.
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Closed for now" })).toHaveCount(0);
+    await context.close();
+  });
+
   test("strangers get the closed door on pages, the login and the API", async () => {
     const ctx = await stranger();
     for (const path of ["/", "/preview-login", "/decks", "/card/lightning-bolt", "/settings"]) {
@@ -48,7 +62,7 @@ test.describe("preview gate", () => {
     const ctx = await stranger();
     const wrong = await ctx.get("/?preview_key=not-the-key-0123456789abcdef", { headers: HTML, maxRedirects: 0 });
     expect(wrong.status()).toBe(401);
-    expect(await wrong.text()).toContain("didn&#39;t work");
+    expect(await wrong.text()).toContain("Ask Mat for a fresh one");
     expect(wrong.headers()["set-cookie"]).toBeUndefined();
 
     const header = await ctx.get("/", { headers: { ...HTML, "x-preview-key": "nope" }, maxRedirects: 0 });
@@ -82,6 +96,8 @@ test.describe("preview gate", () => {
     const page = await context.newPage();
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "Closed for now" })).toBeVisible();
+    await expect(page.getByText(/ask Mat for a fresh one/)).toBeVisible();
+    await page.getByText("Have a key?").click();
     await page.getByLabel("Your key").fill(key!);
     await page.getByRole("button", { name: "Go in" }).click();
     await page.waitForURL((url) => url.pathname === "/");
