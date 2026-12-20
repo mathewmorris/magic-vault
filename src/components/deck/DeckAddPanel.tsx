@@ -2,10 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import AddCardPicker, { type PickedName, type PrintingRow } from "~/components/AddCardPicker";
+import AddCardPicker, { type NameKeys, type PickedName, type PrintingRow } from "~/components/AddCardPicker";
 import { chip, iconButton, textInput } from "~/components/collection/ui";
 import { mutedText } from "~/components/home/styles";
-import { type DeckBoard } from "~/utils/deck/checkDeck";
+import { FORMAT_LABELS, isDeckFormat, type DeckBoard } from "~/utils/deck/checkDeck";
 import { boardLabel } from "~/utils/deck/deckCardView";
 import { searchInputProps } from "~/components/searchInputProps";
 import { isFeatureEnabled } from "~/utils/featureFlags";
@@ -50,6 +50,9 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
   const [last, setLast] = useState<LastAdded | null>(null);
   const nextKey = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Arrow keys and Enter in the box move through the names (forgiving search).
+  const keys = useRef<NameKeys | null>(null);
+  const suggest = isFeatureEnabled("addSuggest");
   // Mirrors `input` so a failed add can tell whether the box changed meanwhile.
   const inputNow = useRef(input);
   useEffect(() => {
@@ -146,6 +149,9 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
           setInput(e.target.value);
           setPicked(null);
         }}
+        onKeyDown={(e) => {
+          if (suggest && keys.current?.(e.key)) e.preventDefault();
+        }}
       />
 
       <p role="status" className={`flex min-h-[1.25rem] items-baseline gap-1.5 text-sm ${mutedText}`}>
@@ -179,6 +185,8 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
           addLabel={(card) => `Add ${printingLabel(card)} to ${boardLabel(target, format)}`}
           onAdd={add}
           elsewhere={isFeatureEnabled("deckCopies") ? { skipDeckId: deckId } : undefined}
+          suggest={suggest ? { format, formatLabel: isDeckFormat(format) ? FORMAT_LABELS[format] : undefined } : undefined}
+          keys={keys}
         />
       </div>
     </aside>
