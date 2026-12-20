@@ -91,4 +91,4 @@ Set in the repo's Actions settings, not in `.env`. Only maintainers need these.
 | `PREVIEW_DATABASE_URL` | Secret | Card image embeddings, when it targets the preview database. |
 | `AI_SCAN_INDEX_ENABLED` | Variable | `true` lets the nightly Card image embeddings job run against production. |
 
-Self-hosting with `compose.homelab.yaml` has its own env file, `.env.homelab.example`. See [homelab.md](homelab.md).
+Self-hosting with `compose.homelab.yaml` has its own env file, `.env.homelab.example`. See [self-hosting.md](self-hosting.md).
