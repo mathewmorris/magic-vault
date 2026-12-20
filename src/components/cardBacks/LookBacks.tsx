@@ -278,7 +278,8 @@ export function CurrentLookBack({ animated, className = "" }: BackProps & { clas
   return (
     <span aria-hidden="true" className={`${FILL} ${className}`}>
       {THEMES.map((theme) => (
-        <span key={theme.id} className={`card-back-look card-back-look-${theme.id} ${FILL}`}>
+        // No display class here: globals.css shows only the matching one.
+        <span key={theme.id} className={`card-back-look card-back-look-${theme.id} absolute inset-0 overflow-hidden`}>
           <LookBack look={theme.id} animated={animated} />
         </span>
       ))}

@@ -21,16 +21,16 @@ describe("card backs per look", () => {
 
   test("the real back is Scryfall's picture", () => {
     const magic = THEMES.find(({ id }) => LOOK_BACK[id] === "magic");
-    expect(magic).toBeDefined();
-    const { container } = render(<LookBack look={magic!.id} />);
+    if (!magic) throw new Error("no look has the real back");
+    const { container } = render(<LookBack look={magic.id} />);
     const back = container.querySelector<HTMLElement>('[data-card-back="magic"]');
     expect(back?.style.backgroundImage).toContain(MAGIC_BACK_URL);
   });
 
   test("the current-look back holds all three looks for the CSS to pick from", () => {
     const { container } = render(<CurrentLookBack />);
-    const looks = [...container.querySelectorAll(".card-back-look")].map((el) =>
-      [...el.classList].find((name) => name.startsWith("card-back-look-")),
+    const looks = Array.from(container.querySelectorAll(".card-back-look")).map((el) =>
+      Array.from(el.classList).find((name) => name.startsWith("card-back-look-")),
     );
     expect(looks).toEqual(THEMES.map(({ id }) => `card-back-look-${id}`));
     expect(container.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
@@ -43,7 +43,7 @@ describe("card backs per look", () => {
         <CurrentLookBack />
       </>,
     );
-    const ids = [...container.querySelectorAll("[id]")].map((el) => el.id);
+    const ids = Array.from(container.querySelectorAll("[id]")).map((el) => el.id);
     expect(ids.length).toBeGreaterThan(0);
     expect(new Set(ids).size).toBe(ids.length);
   });
