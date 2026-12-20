@@ -149,15 +149,6 @@ export const cardRouter = createTRPCRouter({
                 message: "Couldn't load rulings right now",
             });
         }),
-    findMany: publicProcedure.input(z.object({ cardIds: z.string().array() })).query(async ({ ctx, input }) => {
-        const cards = await ctx.prisma.card.findMany({
-            where: {
-                id: { in: input.cardIds },
-            }
-        })
-
-        return cards;
-    }),
     search: publicProcedure
         .meta({ description: "Searching for card based on name alone.", })
         .input(
@@ -184,6 +175,9 @@ export const cardRouter = createTRPCRouter({
                 orderBy: {
                     id: 'asc',
                 },
+                // Only what the search results and the scanner show. A full
+                // Card row is ~3.8 KB, and this returns up to 101 of them.
+                select: { id: true, name: true, image_uris: true, card_faces: true },
             });
             let items = await findLocal();
 
