@@ -64,16 +64,22 @@ async function cardId(request: APIRequestContext, name: string): Promise<string>
   return card!.id;
 }
 
-async function addFromPanel(page: Page, name: string, board: string) {
+async function addFromPanel(page: Page, name: string, board: string, touch = false) {
   const adder = page.getByRole("complementary", { name: "Add cards" });
-  await adder.getByRole("group", { name: "Add to" }).getByRole("button", { name: board, exact: true }).click();
-  await adder.getByLabel("Card name").fill(name);
+  // On a phone, tap and type key by key like a person (Reid, Dec 19: the box
+  // didn't clear after + on his phone).
+  const press = async (target: ReturnType<Page["getByRole"]>) => (touch ? target.tap() : target.click());
+  await press(adder.getByRole("group", { name: "Add to" }).getByRole("button", { name: board, exact: true }));
+  const box = adder.getByLabel("Card name");
+  if (touch) {
+    await box.tap();
+    await box.pressSequentially(name);
+  } else {
+    await box.fill(name);
+  }
   // First the card name, then the printing.
-  await adder.getByRole("button", { name: `Pick a printing of ${name}`, exact: true }).click();
-  await adder
-    .getByRole("button", { name: new RegExp(`^Add ${name} \\(.*\\) to ${board}$`) })
-    .first()
-    .click();
+  await press(adder.getByRole("button", { name: `Pick a printing of ${name}`, exact: true }));
+  await press(adder.getByRole("button", { name: new RegExp(`^Add ${name} \\(.*\\) to ${board}$`) }).first());
 }
 
 /** Make a deck, fill it, edit it, then delete, recover and destroy it. */
@@ -96,18 +102,18 @@ async function fullRound(page: Page, label: string, problems: string[], touch = 
     // Add from the pinned panel to the main deck and the sideboard.
     const adder = page.getByRole("complementary", { name: "Add cards" });
     await expect(adder).toBeVisible();
-    await addFromPanel(page, "Lightning Bolt", "Main deck");
+    await addFromPanel(page, "Lightning Bolt", "Main deck", touch);
     await expect(page.getByLabel("Lightning Bolt (Main deck) count")).toHaveText("1");
     // The box empties after an add, ready for the next card.
     await expect(adder.getByLabel("Card name")).toHaveValue("");
     await expect(adder.getByText(/Added Lightning Bolt \(.*\) to Main deck/)).toBeVisible();
-    await addFromPanel(page, "Lightning Bolt", "Main deck");
+    await addFromPanel(page, "Lightning Bolt", "Main deck", touch);
     await expect(page.getByLabel("Lightning Bolt (Main deck) count")).toHaveText("2");
-    await addFromPanel(page, "Opt", "Sideboard");
+    await addFromPanel(page, "Opt", "Sideboard", touch);
     await expect(page.getByLabel("Opt (Sideboard) count")).toHaveText("1");
 
     // A mis-tap comes back off with Undo.
-    await addFromPanel(page, "Shock", "Main deck");
+    await addFromPanel(page, "Shock", "Main deck", touch);
     await expect(page.getByLabel("Shock (Main deck) count")).toHaveText("1");
     await adder.getByRole("button", { name: /^Undo adding Shock \(/ }).click();
     await expect(page.getByLabel("Shock (Main deck) count")).toHaveCount(0);
