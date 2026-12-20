@@ -326,3 +326,24 @@
     color: var(--ls-on-primary);
   }
 }
+
+/* Outside @layer on purpose: the per-look class names are built in code
+   (card-back-look-${id}), so Tailwind can't see them and would drop these
+   rules from a layer. */
+/* Card backs (cardBacks flag, src/components/cardBacks): every back has all
+   three looks' versions in it, and only the one for the look that's on
+   shows. Hidden ones don't load their pictures. */
+.card-back-look {
+  display: none;
+}
+[data-theme="open-late"] .card-back-look-open-late,
+[data-theme="phosphor"] .card-back-look-phosphor,
+[data-theme="lamplight"] .card-back-look-lamplight {
+  display: block;
+}
+/* Settings: a ring around the back of the look that's on. */
+[data-theme="open-late"] .card-back-pick-open-late,
+[data-theme="phosphor"] .card-back-pick-phosphor,
+[data-theme="lamplight"] .card-back-pick-lamplight {
+  box-shadow: 0 0 0 3px var(--ls-bg), 0 0 0 6px var(--ls-primary-400);
+}

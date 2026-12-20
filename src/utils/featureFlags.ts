@@ -124,6 +124,15 @@ const FLAG_ENV = {
    * and off in production until it's turned on there.
    */
   cardCopiesByPrinting: "NEXT_PUBLIC_FEATURE_CARD_COPIES_BY_PRINTING",
+  /**
+   * A card back per look (Mat, Dec 20 2026): the back that holds a card's
+   * place while its picture loads is a Magic Vault sleeve drawn for the look
+   * you're in, and one look shows the real Magic back instead
+   * (src/components/cardBacks). Settings shows all three. Needs themes on.
+   * Follows aiScanDebug while unset, so it's on in previews and off in
+   * production until it's turned on there.
+   */
+  cardBacks: "NEXT_PUBLIC_FEATURE_CARD_BACKS",
 } as const;
 
 export type FeatureFlag = keyof typeof FLAG_ENV;
@@ -155,6 +164,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     scanSymbolSized: process.env.NEXT_PUBLIC_FEATURE_SCAN_SYMBOL_SIZED,
     deckSharing: process.env.NEXT_PUBLIC_FEATURE_DECK_SHARING,
     cardCopiesByPrinting: process.env.NEXT_PUBLIC_FEATURE_CARD_COPIES_BY_PRINTING,
+    cardBacks: process.env.NEXT_PUBLIC_FEATURE_CARD_BACKS,
   };
 }
 
@@ -174,6 +184,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   scanSymbolSized: "aiScanDebug",
   deckSharing: "aiScanDebug",
   cardCopiesByPrinting: "aiScanDebug",
+  cardBacks: "aiScanDebug",
 };
 
 /** Flags that are on while their own variable is unset (or blank). */
