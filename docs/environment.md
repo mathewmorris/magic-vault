@@ -68,6 +68,7 @@ A flag is on when its value is `true`, `1`, `on` or `yes` (any case), and off ot
 | `NEXT_PUBLIC_FEATURE_DECK_SHARING` | Follows `AI_SCAN_DEBUG` | Deck sharing (issue 176): the owner turns sharing on for a deck, and anyone signed in with the link sees it read only. Decks stay private until shared. |
 | `NEXT_PUBLIC_FEATURE_CARD_COPIES_BY_PRINTING` | Follows `AI_SCAN_DEBUG` | The card page's Your copies panel goes printing by printing (issue 181): how many of each printing you have and which collections and decks hold it. |
 | `NEXT_PUBLIC_FEATURE_CARD_BACKS` | Follows `AI_SCAN_DEBUG` | A card back per look: the back that shows while a card's picture loads is a Magic Vault sleeve for the look you're in, and Lamplight shows the real Magic back (Scryfall's). Settings shows all three. Needs themes on. |
+| `NEXT_PUBLIC_FEATURE_ADD_SUGGEST` | Follows `AI_SCAN_DEBUG` | Forgiving search in the add-cards panels: names spelled a bit off, your own cards first, cards legal in a deck's format first, arrow keys and Enter move through the names. |
 | `NEXT_PUBLIC_FEATURE_SPLIT_FINISHES` | Follows `AI_SCAN_DEBUG` | Foil and non-foil copies of one card side by side in a collection (issue 182): "+ Foil" on a card, "Make 1 foil" to split one copy off, and Add foil in the add panel. |
 | `NEXT_PUBLIC_FEATURE_THEMES` | On | The three Late Shift looks with the switcher in the nav. `off` keeps the classic look. Tailwind reads it too. |
 

@@ -134,6 +134,14 @@ const FLAG_ENV = {
    */
   cardBacks: "NEXT_PUBLIC_FEATURE_CARD_BACKS",
   /**
+   * Forgiving card search in the add-cards panels (Mat, Dec 19): finds names
+   * spelled a bit off, lists your own cards first, puts cards legal in a
+   * deck's format before the rest, and the arrow keys and Enter move through
+   * the names. Follows aiScanDebug while unset, so it's on in previews and
+   * off in production until it's turned on there.
+   */
+  addSuggest: "NEXT_PUBLIC_FEATURE_ADD_SUGGEST",
+  /**
    * Foil and non-foil copies of one card side by side in a collection
    * (issue 182, Reid): "+ Foil" on a card adds a foil copy next to the
    * non-foil one, "Make 1 foil" splits one copy off, and the add panel can add
@@ -173,6 +181,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     deckSharing: process.env.NEXT_PUBLIC_FEATURE_DECK_SHARING,
     cardCopiesByPrinting: process.env.NEXT_PUBLIC_FEATURE_CARD_COPIES_BY_PRINTING,
     cardBacks: process.env.NEXT_PUBLIC_FEATURE_CARD_BACKS,
+    addSuggest: process.env.NEXT_PUBLIC_FEATURE_ADD_SUGGEST,
     splitFinishes: process.env.NEXT_PUBLIC_FEATURE_SPLIT_FINISHES,
   };
 }
@@ -194,6 +203,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   deckSharing: "aiScanDebug",
   cardCopiesByPrinting: "aiScanDebug",
   cardBacks: "aiScanDebug",
+  addSuggest: "aiScanDebug",
   splitFinishes: "aiScanDebug",
 };
 
