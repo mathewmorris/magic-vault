@@ -133,6 +133,14 @@ const FLAG_ENV = {
    * production until it's turned on there.
    */
   cardBacks: "NEXT_PUBLIC_FEATURE_CARD_BACKS",
+  /**
+   * Forgiving card search in the add-cards panels (Mat, Dec 19): finds names
+   * spelled a bit off, lists your own cards first, puts cards legal in a
+   * deck's format before the rest, and the arrow keys and Enter move through
+   * the names. Follows aiScanDebug while unset, so it's on in previews and
+   * off in production until it's turned on there.
+   */
+  addSuggest: "NEXT_PUBLIC_FEATURE_ADD_SUGGEST",
 } as const;
 
 export type FeatureFlag = keyof typeof FLAG_ENV;
@@ -165,6 +173,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     deckSharing: process.env.NEXT_PUBLIC_FEATURE_DECK_SHARING,
     cardCopiesByPrinting: process.env.NEXT_PUBLIC_FEATURE_CARD_COPIES_BY_PRINTING,
     cardBacks: process.env.NEXT_PUBLIC_FEATURE_CARD_BACKS,
+    addSuggest: process.env.NEXT_PUBLIC_FEATURE_ADD_SUGGEST,
   };
 }
 
@@ -185,6 +194,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   deckSharing: "aiScanDebug",
   cardCopiesByPrinting: "aiScanDebug",
   cardBacks: "aiScanDebug",
+  addSuggest: "aiScanDebug",
 };
 
 /** Flags that are on while their own variable is unset (or blank). */
