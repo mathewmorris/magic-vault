@@ -66,7 +66,8 @@ A flag is on when its value is `true`, `1`, `on` or `yes` (any case), and off ot
 | `NEXT_PUBLIC_FEATURE_SCAN_NAME_FIRST` | Follows `AI_SCAN_DEBUG` | The scanner goes by the name first: a rough name read finds the card, then set code, number, year and symbol pick the printing, and when they can't it asks only which printing. |
 | `NEXT_PUBLIC_FEATURE_SCAN_SYMBOL_SIZED` | Follows `AI_SCAN_DEBUG` | The scanner matches the set symbol at the size it read it, with its outline and holes, and finds wide symbols (M12's box). Off, it compares filled-in outlines as before. |
 | `NEXT_PUBLIC_FEATURE_DECK_SHARING` | Follows `AI_SCAN_DEBUG` | Deck sharing (issue 176): the owner turns sharing on for a deck, and anyone signed in with the link sees it read only. Decks stay private until shared. |
-| `NEXT_PUBLIC_FEATURE_SPLIT_FINISHES` | Follows `AI_SCAN_DEBUG` | Foil and non-foil copies of one card side by side in a collection (issue 182): "+ Foil" on a card, "1 to Foil" to split one copy off, and Add foil in the add panel. |
+| `NEXT_PUBLIC_FEATURE_CARD_COPIES_BY_PRINTING` | Follows `AI_SCAN_DEBUG` | The card page's Your copies panel goes printing by printing (issue 181): how many of each printing you have and which collections and decks hold it. |
+| `NEXT_PUBLIC_FEATURE_SPLIT_FINISHES` | Follows `AI_SCAN_DEBUG` | Foil and non-foil copies of one card side by side in a collection (issue 182): "+ Foil" on a card, "Make 1 foil" to split one copy off, and Add foil in the add panel. |
 | `NEXT_PUBLIC_FEATURE_THEMES` | On | The three Late Shift looks with the switcher in the nav. `off` keeps the classic look. Tailwind reads it too. |
 
 "Follows `AI_SCAN_DEBUG`" means it's on wherever the debug view is on (previews) and off in production, until it gets its own value there.
