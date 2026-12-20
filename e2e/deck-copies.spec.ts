@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
-import { watchPage } from "./pageWatch";
+import { steadyCardArt, watchPage } from "./pageWatch";
 
 // Owned copies while building (Mat and Reid, Dec 6): builds a collection with
 // two copies of an old card (Shivan Dragon unless the test user owns one),
@@ -76,6 +76,8 @@ type Ownership = { totals: { needed: number; owned: number; missing: number; pro
 test("a deck shows proxies and copies sitting in a built deck", async ({ page }) => {
   const problems = watchPage(page);
   const realProblems = skipOptionsProbes(page, problems);
+  // Card art that fails late moves the rows this spec measures.
+  await steadyCardArt(page);
   await signIn(page, USER);
   const request = page.request;
 
@@ -240,6 +242,8 @@ type PrintingOwnership = { totals: Ownership["totals"]; cards: { cardIds: string
 test("another printing you own counts, and the deck can switch to it", async ({ page }) => {
   const problems = watchPage(page);
   const realProblems = skipOptionsProbes(page, problems);
+  // Card art that fails late moves the rows this spec measures.
+  await steadyCardArt(page);
   await signIn(page, USER);
   const request = page.request;
 
