@@ -21,7 +21,36 @@ const deckName = z
 const deckFormat = z.enum(DECK_FORMATS);
 const deckBoard = z.enum(DECK_BOARDS);
 
-type CardWithPrice = Prisma.CardGetPayload<{ include: { price: { select: { prices: true } } } }>;
+/**
+ * The Card columns the deck page reads (deckCardView, deck stats, checkDeck,
+ * ownership, the add-to-collection panel). A full Card row is ~3.8 KB, mostly
+ * purchase_uris, all_parts and other columns the page never shows, and this
+ * query runs on every deck page load, so it asks for only these.
+ */
+export const deckCardSelect = {
+  id: true,
+  name: true,
+  oracle_id: true,
+  set: true,
+  set_name: true,
+  collector_number: true,
+  rarity: true,
+  image_uris: true,
+  card_faces: true,
+  mana_cost: true,
+  cmc: true,
+  type_line: true,
+  oracle_text: true,
+  artist: true,
+  color_identity: true,
+  finishes: true,
+  legalities: true,
+  prices: true,
+  // Prices live in CardPrice; the deck page and stats show values.
+  price: { select: { prices: true } },
+} satisfies Prisma.CardSelect;
+
+type CardWithPrice = Prisma.CardGetPayload<{ select: typeof deckCardSelect }>;
 
 // Stops a typo like 4000 from making a deck nobody can scroll through.
 const MAX_COPIES = 250;
@@ -99,8 +128,7 @@ export const deckRouter = createTRPCRouter({
             where: {
               id: { in: Array.from(new Set(entries.map((entry) => entry.cardId))) },
             },
-            // Prices live in CardPrice; the deck page and stats show values.
-            include: { price: { select: { prices: true } } },
+            select: deckCardSelect,
           });
       const cardsById = new Map(cards.map((card) => [card.id, card]));
 
@@ -404,10 +432,12 @@ export const deckRouter = createTRPCRouter({
         return computeOwnership([], [], [], []);
       }
 
+      // computeOwnership only needs these columns (see ownership.ts).
       const deckCards = await ctx.prisma.card.findMany({
         where: {
           id: { in: Array.from(new Set(deckEntries.map((entry) => entry.cardId))) },
         },
+        select: { id: true, oracle_id: true, name: true },
       });
 
       const collectionEntries = await ctx.prisma.cardsOnCollections.findMany({
@@ -461,6 +491,7 @@ export const deckRouter = createTRPCRouter({
             { id: { in: idsWithoutOracle } },
           ],
         },
+        select: { id: true, oracle_id: true, name: true, set: true, set_name: true, collector_number: true },
       });
 
       return computeOwnership(

@@ -4,6 +4,7 @@ import { appRouter } from "../root";
 import { TRPCError } from "@trpc/server";
 import { type CardsOnCollections, type CardsOnDecks, type Deck } from "@prisma/client";
 import { buildCard } from "../../testing/cardFixture";
+import { deckCardSelect } from "./deck";
 
 describe("deck procedures", () => {
     const userId = "user123";
@@ -139,7 +140,7 @@ describe("deck procedures", () => {
             });
             expect(prismaMock.card.findMany).toHaveBeenCalledWith({
                 where: { id: { in: ["atraxa", "ring", "gone"] } },
-                include: { price: { select: { prices: true } } },
+                select: deckCardSelect,
             });
         });
 
@@ -684,6 +685,7 @@ describe("deck procedures", () => {
                     id: { in: ["bolt-a25", "old", "elf"] },
                     OR: [{ oracle_id: { in: ["bolt"] } }, { id: { in: ["old"] } }],
                 },
+                select: { id: true, oracle_id: true, name: true, set: true, set_name: true, collector_number: true },
             });
         });
 
@@ -728,6 +730,7 @@ describe("deck procedures", () => {
                     id: { in: ["ring-c21", "ring-lea"] },
                     OR: [{ oracle_id: { in: ["sol"] } }, { id: { in: [] } }],
                 },
+                select: { id: true, oracle_id: true, name: true, set: true, set_name: true, collector_number: true },
             });
         });
 
