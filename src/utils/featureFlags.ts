@@ -125,6 +125,15 @@ const FLAG_ENV = {
    */
   cardCopiesByPrinting: "NEXT_PUBLIC_FEATURE_CARD_COPIES_BY_PRINTING",
   /**
+   * A card back per look (Mat, Dec 20 2026): the back that holds a card's
+   * place while its picture loads is a Magic Vault sleeve drawn for the look
+   * you're in, and one look shows the real Magic back instead
+   * (src/components/cardBacks). Settings shows all three. Needs themes on.
+   * Follows aiScanDebug while unset, so it's on in previews and off in
+   * production until it's turned on there.
+   */
+  cardBacks: "NEXT_PUBLIC_FEATURE_CARD_BACKS",
+  /**
    * Forgiving card search in the add-cards panels (Mat, Dec 19): finds names
    * spelled a bit off, lists your own cards first, puts cards legal in a
    * deck's format before the rest, and the arrow keys and Enter move through
@@ -163,6 +172,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     scanSymbolSized: process.env.NEXT_PUBLIC_FEATURE_SCAN_SYMBOL_SIZED,
     deckSharing: process.env.NEXT_PUBLIC_FEATURE_DECK_SHARING,
     cardCopiesByPrinting: process.env.NEXT_PUBLIC_FEATURE_CARD_COPIES_BY_PRINTING,
+    cardBacks: process.env.NEXT_PUBLIC_FEATURE_CARD_BACKS,
     addSuggest: process.env.NEXT_PUBLIC_FEATURE_ADD_SUGGEST,
   };
 }
@@ -183,6 +193,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   scanSymbolSized: "aiScanDebug",
   deckSharing: "aiScanDebug",
   cardCopiesByPrinting: "aiScanDebug",
+  cardBacks: "aiScanDebug",
   addSuggest: "aiScanDebug",
 };
 
