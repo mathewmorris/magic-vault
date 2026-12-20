@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { selectInput } from "~/components/collection/ui";
 import { mutedText } from "~/components/home/styles";
 import { type CollectionTarget, NEW_COLLECTION, NEW_COLLECTION_NAME } from "~/components/deck/useCollectionTarget";
@@ -15,10 +15,21 @@ export default function MissingCardsBar({ missing, collection }: { missing: numb
   // marking the last proxy) doesn't pull the list up under your thumb.
   const ref = useRef<HTMLDivElement>(null);
   const [minHeight, setMinHeight] = useState(0);
-  useLayoutEffect(() => {
+  const keepTallest = useCallback(() => {
     const height = ref.current?.offsetHeight ?? 0;
-    if (height > minHeight) setMinHeight(height);
-  }, [missing, minHeight]);
+    setMinHeight((current) => (height > current ? height : current));
+  }, []);
+  useLayoutEffect(keepTallest, [missing, keepTallest]);
+  // It also grows without a new count: on a phone the collection picker wraps
+  // to a second line once the collections load or the screen narrows. Measure
+  // then too, or the line drops back to one row when nothing's missing.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(keepTallest);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [keepTallest]);
   const done = missing <= 0;
   return (
     <div

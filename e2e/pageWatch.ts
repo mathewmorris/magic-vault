@@ -8,25 +8,6 @@ function isCiImageProxy(url: string) {
   return !!process.env.CI && url.includes("/_next/image");
 }
 
-/** A plain 146 x 204 card back, the size of Scryfall's small art. */
-const CARD_STAND_IN = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAJIAAADMCAIAAAAXnW1eAAABPElEQVR42u3RQQkAAAwDsQrre/4lzcVgEDgFl7Sjd8UCbMImbNiETdiwCZuwCRs2YRM2bMImbNiETdiEDZuwCRs2YRM2bMImbMKGTdiEDZuwCRs2YRM2YcMmbMKGTdiEDZuwCZuwYRM2YcMmbMKGTdiETdiwCZuwYRM2YRM2bMImbNiETdiwCZuwCRs2YRM2bMImbNiETdiEDZuwCRs2YRM2bMImbMKGTdiEDZuwCRs2YRM2YcMmbMKGTdiEDZuwCZuwYRM2YcMmbMKGzQVswiZs2IRN2LAJm7AJGzZhEzZswiZs2IRN2IQNm7AJGzZhEzZswiZswoZN2IQNm7AJGzZhEzZhwyZswoZN2IQNm7AJm7BhEzZhwyZswoZN2IRN2LAJm7BhEzZhw+YCNmETNmzCJmzYhE3YhA2b7loDsF5bAl5XdAAAAABJRU5ErkJggg==",
-  "base64",
-);
-
-/**
- * In CI the image proxy's 400s arrive a moment after the page is up, and a
- * broken card picture changes height as it fails, so rows below it move.
- * Serve a card-sized stand-in there instead, so layout checks see the same
- * page every run. On Vercel and locally the real art loads.
- */
-export async function steadyCardArt(page: Page) {
-  if (!process.env.CI) return;
-  await page.route("**/_next/image?**", (route) =>
-    route.fulfill({ status: 200, contentType: "image/png", body: CARD_STAND_IN }),
-  );
-}
-
 /** Requests that only fail off Vercel: analytics under /_vercel/ and the CI image proxy. */
 export function isOffVercelOnly(url: string) {
   if (isCiImageProxy(url)) return true;
