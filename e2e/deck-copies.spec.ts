@@ -163,7 +163,10 @@ test("a deck shows proxies and copies sitting in a built deck", async ({ page })
     const headerLines = [page.getByTestId("deck-stats"), page.getByTestId("deck-copies-line")];
     const lineHeights = () => Promise.all(headerLines.map(async (line) => (await line.boundingBox())?.height ?? 0));
     const editRow = page.getByRole("button", { name: `Edit ${label}` });
-    await editRow.scrollIntoViewIfNeeded();
+    // Middle of the screen (or as far as the page scrolls), like a thumb would
+    // have it. Right at the bottom edge, opening the row's menu scrolls to show
+    // the menu, and that isn't what this checks.
+    await editRow.evaluate((el) => el.scrollIntoView({ block: "center" }));
     const heightsBefore = await lineHeights();
     const rowTop = (await editRow.boundingBox())?.y ?? 0;
     await editRow.click();
