@@ -1,4 +1,4 @@
-# Magic Vault on the homelab (bananajuice), tailnet only. Setup: docs/homelab.md
+# Magic Vault self-hosted with Docker Compose, private network only.
 #
 #   docker compose -f compose.homelab.yaml up -d --build
 #

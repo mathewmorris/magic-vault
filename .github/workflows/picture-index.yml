@@ -2,7 +2,7 @@ name: Picture index file
 # Builds the AI scanner's whole picture index (CardEmbedding for every card)
 # on GitHub's machines and saves it as one file, picture-index.csv.gz, in
 # the run's "picture-index" artifact. Load it on the homelab with
-# scripts/homelab/load-picture-index.sh (docs/homelab.md), so bananajuice
+# scripts/homelab/load-picture-index.sh, so a self-hosted server
 # doesn't spend a night downloading and reading every card picture.
 #
 # Touches no real database: each job starts its own throwaway Postgres,
@@ -121,7 +121,7 @@ jobs:
             echo "- Model: $models"
             echo "- File: picture-index.csv.gz, $size"
             echo ""
-            echo "Load it on the homelab with scripts/homelab/load-picture-index.sh (docs/homelab.md)."
+            echo "Load it on the homelab with scripts/homelab/load-picture-index.sh."
           } >> "$GITHUB_STEP_SUMMARY"
           echo "$total pictures, $size"
           test "$total" -gt 0

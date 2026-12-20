@@ -280,8 +280,8 @@ jobs:
   homelab:
     # The homelab image (compose.homelab.yaml) end to end: build it, start the
     # stack, add three real cards, run the picture indexer and check the app
-    # matches each picture to its own card. Where Mat dials in the scanner on
-    # his own box (docs/homelab.md).
+    # matches each picture to its own card. Where the scanner gets dialed in
+    # on a self-hosted box.
     name: Homelab picture index
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -331,7 +331,7 @@ jobs:
 
       # The ready-made index file route (picture-index.yml): save the index
       # the way that workflow does, wipe it, load it back with the script
-      # Mat runs on bananajuice, and match again.
+      # a self-hosted box runs, and match again.
       - name: Load an index file
         if: steps.changes.outputs.homelab == 'true'
         run: |

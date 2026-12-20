@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Loads a ready-made picture index into the homelab database, so bananajuice
+# Loads a ready-made picture index into the self-hosted database, so the server
 # doesn't have to download and read every card picture itself.
 #
 #   scripts/homelab/load-picture-index.sh picture-index.zip
 #
 # The file comes from the "Picture index file" workflow on GitHub
 # (.github/workflows/picture-index.yml): download its picture-index artifact
-# (a .zip) or the picture-index.csv.gz inside it. See docs/homelab.md.
+# (a .zip) or the picture-index.csv.gz inside it.
 #
 # Run it from the repo folder with the stack up. Safe to run again: it
 # replaces pictures already loaded. Pictures for cards this database doesn't
