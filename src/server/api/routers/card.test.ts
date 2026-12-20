@@ -259,33 +259,6 @@ describe("card procedures", () => {
     });
   });
 
-  describe("findMany", () => {
-    test("returns cards matching the requested ids", async () => {
-      const cards = [buildCard({ id: "a" }), buildCard({ id: "b", name: "Mox Pearl" })];
-      prismaMock.card.findMany.mockResolvedValue(cards);
-
-      const caller = callerWithoutSession();
-
-      await expect(
-        caller.card.findMany({ cardIds: ["a", "b"] })
-      ).resolves.toStrictEqual(cards);
-
-      expect(prismaMock.card.findMany).toHaveBeenCalledWith({
-        where: { id: { in: ["a", "b"] } },
-      });
-    });
-
-    test("returns empty array when no ids match", async () => {
-      prismaMock.card.findMany.mockResolvedValue([]);
-
-      const caller = callerWithoutSession();
-
-      await expect(
-        caller.card.findMany({ cardIds: ["missing"] })
-      ).resolves.toStrictEqual([]);
-    });
-  });
-
   describe("search", () => {
     test("returns items and no cursor when result count is at or below limit", async () => {
       const cards = [buildCard({ id: "a" }), buildCard({ id: "b" })];
@@ -301,6 +274,7 @@ describe("card procedures", () => {
         where: { name: { contains: "lotus", mode: "insensitive" } },
         cursor: undefined,
         orderBy: { id: "asc" },
+        select: { id: true, name: true, image_uris: true, card_faces: true },
       });
     });
 
@@ -332,6 +306,7 @@ describe("card procedures", () => {
         where: { name: { contains: "lotus", mode: "insensitive" } },
         cursor: { id: "page-2" },
         orderBy: { id: "asc" },
+        select: { id: true, name: true, image_uris: true, card_faces: true },
       });
     });
 

@@ -23,7 +23,15 @@ export function Providers({
   children: React.ReactNode;
   session: Session | null;
 }) {
-  const [queryClient] = useState(() => new QueryClient());
+  // Every refetch is a trip to the database, which bills per byte sent. So
+  // data stays fresh for 30 s and switching back to the tab doesn't refetch;
+  // a change still refetches through its own invalidate.
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: false } },
+      }),
+  );
   const [trpcClient] = useState(() =>
     api.createClient({
       transformer: superjson,
