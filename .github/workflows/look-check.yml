@@ -17,27 +17,52 @@ jobs:
     # Playwright 1.59 has no Chromium build for ubuntu-latest (26.04) yet.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: read
     env:
       E2E_BASE_URL: ${{ github.event.deployment_status.target_url }}
       E2E_PREVIEW_LOGIN: "on"
       E2E_LOOK_SHOTS: "1"
       E2E_SHOTS: e2e-shots
     steps:
+      # Each walk reads the preview database (Neon bills per byte sent out),
+      # so only walk the newest commit on a branch. When several pushes land
+      # close together, the older previews finish deploying after the newer
+      # push and get skipped here instead of walked.
+      - name: Is this still the branch's newest commit?
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.deployment.sha }}
+        run: |
+          heads=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}/branches-where-head" --jq 'map(.name) | join(" ")' || echo "unknown")
+          echo "Branches with ${SHA} at their head: ${heads:-none}"
+          if [ -z "$heads" ]; then
+            echo "A newer commit is on this branch, so its own preview gets the walk. Skipping."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v5
+        if: steps.gate.outputs.current == 'true'
         with:
           ref: ${{ github.event.deployment.sha }}
 
       - uses: actions/setup-node@v5
+        if: steps.gate.outputs.current == 'true'
         with:
           node-version: 24
           cache: npm
 
       - name: Install
+        if: steps.gate.outputs.current == 'true'
         run: |
           npm ci
           npx playwright install --with-deps chromium
 
       - name: Walk the preview
+        if: steps.gate.outputs.current == 'true'
         run: |
           mkdir -p e2e-shots
           npx playwright test e2e/look-check.spec.ts e2e/deck-card-views.spec.ts e2e/deck-to-collection.spec.ts e2e/deck-copies.spec.ts e2e/card-copies.spec.ts e2e/deck-combos.spec.ts e2e/app-icons.spec.ts --workers=2
@@ -45,7 +70,7 @@ jobs:
           npx playwright test e2e/deck-page.spec.ts -g "no sideboard in Commander" --workers=2
 
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.gate.outputs.current == 'true'
         with:
           name: look-shots
           path: e2e-shots
