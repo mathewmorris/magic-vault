@@ -111,6 +111,9 @@ async function fullRound(page: Page, label: string, problems: string[]) {
   await addOpt.click();
   await expect(page.getByLabel("Opt (Non-foil) count")).toHaveText("1");
   await expect(adder.getByText("You have 1").first()).toBeVisible();
+  // The box empties for the next name, while the printings stay up for another copy.
+  await expect(adder.getByLabel("Card name")).toHaveValue("");
+  await expect(addOpt).toBeVisible();
   await shot(page, `${label}-add-panel`);
   await adder.getByRole("button", { name: "Close add cards" }).click();
 
