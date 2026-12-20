@@ -19,6 +19,13 @@ type Handlers = {
   onDecrement: (cardId: string, finish: Finish) => void;
   onRemove: (cardId: string, finish: Finish) => void;
   onChangeFinish: (cardId: string, from: Finish, to: Finish) => void;
+  /**
+   * Foil and non-foil side by side (issue 182). Set, each card shows "+ Foil"
+   * for a finish it comes in that isn't in the collection yet, and "Make 1
+   * foil" when an entry has more than one copy.
+   */
+  onAddFinish?: (cardId: string, finish: Finish) => void;
+  onSplitOne?: (cardId: string, from: Finish, to: Finish) => void;
 };
 
 type CollectionCardsProps = Handlers & {
@@ -30,6 +37,8 @@ type CollectionCardsProps = Handlers & {
 type TileProps = {
   entry: CollectionCard;
   finish: Finish;
+  /** The finishes this card is already in, in this list. */
+  present: ReadonlySet<Finish>;
   label: string;
   editable: boolean;
   handlers: Handlers;
@@ -66,65 +75,111 @@ function CountBadge({ count }: { count: number }) {
   );
 }
 
-function Stepper({ entry, finish, label, handlers }: Omit<TileProps, "editable">) {
+const finishChip =
+  "rounded-full border border-pink-300 px-2.5 py-1 text-xs font-semibold text-pink-700 hover:bg-pink-50 disabled:opacity-40 dark:border-pink-800 dark:text-pink-300 dark:hover:bg-pink-950";
+
+/** "+ Foil" and "Make 1 foil": other finishes of this card, kept as their own entries. */
+function OtherFinishes({ entry, finish, present, handlers }: Omit<TileProps, "editable" | "label">) {
+  const { card, count } = entry;
+  const { disabled, onAddFinish, onSplitOne } = handlers;
+  if (!onAddFinish && !onSplitOne) return null;
+  const others = cardFinishes(card.finishes).filter((option) => option !== finish);
+  const adds = onAddFinish ? others.filter((option) => !present.has(option)) : [];
+  const splits = onSplitOne && count > 1 ? others : [];
+  if (adds.length === 0 && splits.length === 0) return null;
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {adds.map((option) => (
+        <button
+          key={`add-${option}`}
+          type="button"
+          className={finishChip}
+          aria-label={`Add a ${finishLabel(option).toLowerCase()} copy of ${card.name}`}
+          disabled={disabled}
+          onClick={() => onAddFinish?.(card.id, option)}
+        >
+          + {finishLabel(option)}
+        </button>
+      ))}
+      {splits.map((option) => (
+        <button
+          key={`split-${option}`}
+          type="button"
+          className={finishChip}
+          aria-label={`Make one ${card.name} (${finishLabel(finish)}) ${finishLabel(option).toLowerCase()}`}
+          disabled={disabled}
+          onClick={() => onSplitOne?.(card.id, finish, option)}
+        >
+          Make 1 {finishLabel(option).toLowerCase()}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Stepper({ entry, finish, present, label, handlers }: Omit<TileProps, "editable">) {
   const { card, count } = entry;
   const options = cardFinishes(card.finishes);
   const { disabled, onDecrement, onIncrement, onRemove, onChangeFinish } = handlers;
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="flex items-center gap-1.5">
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            className={iconButton}
+            aria-label={`Remove one ${label}`}
+            disabled={disabled}
+            onClick={() => onDecrement(card.id, finish)}
+          >
+            -
+          </button>
+          <span className="min-w-[2ch] text-center font-semibold tabular-nums" aria-label={`${label} count`}>
+            {count}
+          </span>
+          <button
+            type="button"
+            className={iconButton}
+            aria-label={`Add one ${label}`}
+            disabled={disabled}
+            onClick={() => onIncrement(card.id, finish)}
+          >
+            +
+          </button>
+        </div>
+        {options.length > 1 && (
+          <label className="flex items-center">
+            <span className="sr-only">Finish for {label}</span>
+            <select
+              className={`${selectInput} py-1 text-xs`}
+              value={finish}
+              disabled={disabled}
+              onChange={(e) => {
+                const to = options.find((option) => option === e.target.value);
+                if (to && to !== finish) onChangeFinish(card.id, finish, to);
+              }}
+            >
+              {options.map((option) => (
+                <option key={option} value={option}>
+                  {finishLabel(option)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <button
           type="button"
-          className={iconButton}
-          aria-label={`Remove one ${label}`}
+          className="ml-auto text-xs font-semibold text-gray-500 underline hover:text-red-600 disabled:opacity-40 dark:text-gray-400 dark:hover:text-red-400"
+          aria-label={`Remove all ${label}`}
           disabled={disabled}
-          onClick={() => onDecrement(card.id, finish)}
+          onClick={() => onRemove(card.id, finish)}
         >
-          -
-        </button>
-        <span className="min-w-[2ch] text-center font-semibold tabular-nums" aria-label={`${label} count`}>
-          {count}
-        </span>
-        <button
-          type="button"
-          className={iconButton}
-          aria-label={`Add one ${label}`}
-          disabled={disabled}
-          onClick={() => onIncrement(card.id, finish)}
-        >
-          +
+          Remove
         </button>
       </div>
-      {options.length > 1 && (
-        <label className="flex items-center">
-          <span className="sr-only">Finish for {card.name}</span>
-          <select
-            className={`${selectInput} py-1 text-xs`}
-            value={finish}
-            disabled={disabled}
-            onChange={(e) => {
-              const to = options.find((option) => option === e.target.value);
-              if (to && to !== finish) onChangeFinish(card.id, finish, to);
-            }}
-          >
-            {options.map((option) => (
-              <option key={option} value={option}>
-                {finishLabel(option)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <button
-        type="button"
-        className="ml-auto text-xs font-semibold text-gray-500 underline hover:text-red-600 disabled:opacity-40 dark:text-gray-400 dark:hover:text-red-400"
-        aria-label={`Remove all ${label}`}
-        disabled={disabled}
-        onClick={() => onRemove(card.id, finish)}
-      >
-        Remove
-      </button>
+      <OtherFinishes entry={entry} finish={finish} present={present} handlers={handlers} />
     </div>
   );
 }
@@ -160,7 +215,7 @@ function Extras({ entry }: { entry: CollectionCard }) {
 }
 
 /** Art on top, a solid band with everything else under it. */
-function ArtTile({ entry, finish, label, editable, handlers }: TileProps) {
+function ArtTile({ entry, finish, present, label, editable, handlers }: TileProps) {
   const { card, count } = entry;
   return (
     <li className="flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm transition hover:shadow-md dark:border-gray-800 dark:bg-gray-950 dark:hover:border-purple-700">
@@ -219,7 +274,7 @@ function ArtTile({ entry, finish, label, editable, handlers }: TileProps) {
         )}
         <div className="mt-auto flex flex-col gap-2 pt-1">
           {editable ? (
-            <Stepper entry={entry} finish={finish} label={label} handlers={handlers} />
+            <Stepper entry={entry} finish={finish} present={present} label={label} handlers={handlers} />
           ) : (
             <p className="text-sm">x{count}</p>
           )}
@@ -231,7 +286,7 @@ function ArtTile({ entry, finish, label, editable, handlers }: TileProps) {
 }
 
 /** The whole card picture, with the same details under it. */
-function CardTile({ entry, finish, label, editable, handlers }: TileProps) {
+function CardTile({ entry, finish, present, label, editable, handlers }: TileProps) {
   const { card, count } = entry;
   return (
     <li className="flex w-[146px] flex-col gap-2">
@@ -270,7 +325,7 @@ function CardTile({ entry, finish, label, editable, handlers }: TileProps) {
       </div>
       <Extras entry={entry} />
       {editable ? (
-        <Stepper entry={entry} finish={finish} label={label} handlers={handlers} />
+        <Stepper entry={entry} finish={finish} present={present} label={label} handlers={handlers} />
       ) : (
         <p className="text-sm">x{count}</p>
       )}
@@ -292,6 +347,15 @@ export default function CollectionCards({
 
   const Tile = view === "art" ? ArtTile : CardTile;
 
+  // Which finishes each card is in, so "+ Foil" only shows when there's no foil entry yet.
+  const present = new Map<string, Set<Finish>>();
+  for (const entry of cards) {
+    const finish: Finish = isFinish(entry.finish) ? entry.finish : "nonfoil";
+    const set = present.get(entry.card.id) ?? new Set<Finish>();
+    set.add(finish);
+    present.set(entry.card.id, set);
+  }
+
   return (
     <ul
       className={
@@ -308,6 +372,7 @@ export default function CollectionCards({
             key={`${entry.card.id}:${finish}`}
             entry={entry}
             finish={finish}
+            present={present.get(entry.card.id) ?? new Set([finish])}
             label={`${entry.card.name} (${finishLabel(finish)})`}
             editable={editable}
             handlers={handlers}

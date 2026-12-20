@@ -548,8 +548,16 @@ export const collectionRouter = createTRPCRouter({
 
   // Adds one copy in `finish`. Without a finish it's non-foil, or the card's
   // first finish when it has no non-foil printing.
+  // `keepPlace` (adding another finish of a card already in the collection,
+  // issue 182): a new entry takes the date of that card's oldest entry, so
+  // the foil sits next to the non-foil instead of jumping to the top.
   addCard: protectedProcedure
-    .input(z.object({ collectionId: z.string(), cardId: z.string().min(1), finish: cardFinish.optional() }))
+    .input(z.object({
+      collectionId: z.string(),
+      cardId: z.string().min(1),
+      finish: cardFinish.optional(),
+      keepPlace: z.boolean().optional(),
+    }))
     .mutation(async ({ ctx, input }) => {
       const collection = await verifyCollectionOwnership(ctx.prisma, ctx.session.user.id, input.collectionId)
 
@@ -569,6 +577,14 @@ export const collectionRouter = createTRPCRouter({
       const finish = input.finish ?? defaultFinish(card.finishes);
       assertCardHasFinish(card.finishes, finish);
 
+      const sibling = input.keepPlace
+        ? await ctx.prisma.cardsOnCollections.findFirst({
+            where: { collectionId: collection.id, cardId: card.id },
+            orderBy: { createdAt: "asc" },
+            select: { createdAt: true },
+          })
+        : null;
+
       return ctx.prisma.cardsOnCollections.upsert({
         where: {
           collectionId_cardId_finish: {
@@ -582,6 +598,7 @@ export const collectionRouter = createTRPCRouter({
           cardId: card.id,
           finish,
           count: 1,
+          ...(sibling ? { createdAt: sibling.createdAt } : {}),
         },
         update: {
           count: { increment: 1 },
@@ -623,12 +640,15 @@ export const collectionRouter = createTRPCRouter({
   // Moves every copy of a card from one finish to another, in one
   // transaction. If the card is already there in the new finish the counts
   // are added together; otherwise the entry keeps its place in the list.
+  // With `count` (issue 182), only that many copies move and the rest stay,
+  // so 2 non-foil can become 1 non-foil and 1 foil side by side.
   setFinish: protectedProcedure
     .input(z.object({
       collectionId: z.string(),
       cardId: z.string(),
       from: cardFinish,
       to: cardFinish,
+      count: z.number().int().positive().optional(),
     }))
     .mutation(async ({ ctx, input }) => {
       const collection = await verifyCollectionOwnership(ctx.prisma, ctx.session.user.id, input.collectionId)
@@ -668,6 +688,33 @@ export const collectionRouter = createTRPCRouter({
 
         if (input.from === input.to) {
           return source;
+        }
+
+        if (input.count !== undefined && input.count < source.count) {
+          // Only part of the entry moves: the rest stays where it is.
+          const left = await tx.cardsOnCollections.updateMany({
+            where: { ...key(input.from).collectionId_cardId_finish, count: { gt: input.count } },
+            data: { count: { decrement: input.count } },
+          })
+
+          if (left.count > 0) {
+            return tx.cardsOnCollections.upsert({
+              where: key(input.to),
+              create: {
+                collectionId: collection.id,
+                cardId: input.cardId,
+                finish: input.to,
+                count: input.count,
+                condition: source.condition,
+                language: source.language,
+                createdAt: source.createdAt,
+              },
+              update: {
+                count: { increment: input.count },
+              },
+            })
+          }
+          // Copies were taken out a moment ago; fall through and move what's left.
         }
 
         // The deleted row carries the count as of the delete, so a copy
