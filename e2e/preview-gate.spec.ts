@@ -27,8 +27,9 @@ test.describe("preview gate", () => {
   test("tapping a ready-made link gets you in and hides the key", async ({ browser }) => {
     const context = await browser.newContext({ baseURL, extraHTTPHeaders: {} });
     const page = await context.newPage();
-    await page.goto(`/decks?preview_key=${encodeURIComponent(key!)}`);
-    await page.waitForURL((url) => url.pathname === "/decks");
+    // /about is open to signed-out visitors, so nothing sends us on to sign in.
+    await page.goto(`/about?preview_key=${encodeURIComponent(key!)}`);
+    await page.waitForURL((url) => url.pathname === "/about");
     expect(page.url()).not.toContain("preview_key");
     await expect(page.getByRole("heading", { name: "Closed for now" })).toHaveCount(0);
 
