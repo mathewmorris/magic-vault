@@ -19,6 +19,7 @@ import {
 } from "~/utils/deck/deckStats";
 import { formatMissingList, type DeckOwnership } from "~/utils/deck/ownership";
 import { formatUsd, unpricedLabel } from "~/utils/price";
+import { useNeverShorter } from "~/utils/useNeverShorter";
 
 export type { DeckStatsCard } from "~/utils/deck/deckStats";
 
@@ -173,6 +174,9 @@ function Ownership({
   onRetry?: () => void;
 }) {
   const [copyState, setCopyState] = useState<CopyState>("idle");
+  // On a phone this sits above the card list, so covering the last missing card
+  // (the list and its copy button go away) mustn't pull the cards up.
+  const { ref, style } = useNeverShorter<HTMLDivElement>();
   const missingCards = useMemo(() => ownership?.cards.filter((card) => card.missing > 0) ?? [], [ownership]);
   const cost = useMemo(() => missingCost(missingCards, cards), [missingCards, cards]);
 
@@ -262,7 +266,7 @@ function Ownership({
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div ref={ref} style={style} className="flex flex-col gap-2">
       <h3 className={heading}>Ownership</h3>
       {body}
     </div>

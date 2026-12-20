@@ -38,3 +38,25 @@ export function ownedElsewhereLabel(owned: OwnedCounts | undefined, skipDeckId?:
   const more = sorted.length > 2 ? ` +${sorted.length - 2}` : "";
   return `${own} · in ${shown.join(", ")}${more}`;
 }
+
+/** What card.copiesByPrinting says about one printing, as far as these labels need. */
+export type PrintingCopiesCounts = {
+  setName: string | null;
+  setCode: string | null;
+  collectorNumber: string | null;
+  owned: number;
+  inDecks: number;
+};
+
+/** "Zendikar #211", "ZEN #211" or "Unknown set". */
+export function printingName(row: PrintingCopiesCounts): string {
+  const set = row.setName ?? row.setCode?.toUpperCase() ?? "Unknown set";
+  return row.collectorNumber ? `${set} #${row.collectorNumber}` : set;
+}
+
+/** "Own 2", "Own 1 · 1 in decks" or "None owned · 1 in a deck". */
+export function printingCopiesLabel(row: PrintingCopiesCounts): string {
+  const own = row.owned > 0 ? `Own ${row.owned}` : "None owned";
+  if (row.inDecks === 0) return own;
+  return `${own} · ${row.inDecks} in ${row.inDecks === 1 ? "a deck" : "decks"}`;
+}
