@@ -141,6 +141,14 @@ const FLAG_ENV = {
    * off in production until it's turned on there.
    */
   addSuggest: "NEXT_PUBLIC_FEATURE_ADD_SUGGEST",
+  /**
+   * Foil and non-foil copies of one card side by side in a collection
+   * (issue 182, Reid): "+ Foil" on a card adds a foil copy next to the
+   * non-foil one, "Make 1 foil" splits one copy off, and the add panel can add
+   * a printing as foil. Follows aiScanDebug while unset, so it's on in
+   * previews and off in production until it's turned on there.
+   */
+  splitFinishes: "NEXT_PUBLIC_FEATURE_SPLIT_FINISHES",
 } as const;
 
 export type FeatureFlag = keyof typeof FLAG_ENV;
@@ -174,6 +182,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     cardCopiesByPrinting: process.env.NEXT_PUBLIC_FEATURE_CARD_COPIES_BY_PRINTING,
     cardBacks: process.env.NEXT_PUBLIC_FEATURE_CARD_BACKS,
     addSuggest: process.env.NEXT_PUBLIC_FEATURE_ADD_SUGGEST,
+    splitFinishes: process.env.NEXT_PUBLIC_FEATURE_SPLIT_FINISHES,
   };
 }
 
@@ -195,6 +204,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   cardCopiesByPrinting: "aiScanDebug",
   cardBacks: "aiScanDebug",
   addSuggest: "aiScanDebug",
+  splitFinishes: "aiScanDebug",
 };
 
 /** Flags that are on while their own variable is unset (or blank). */

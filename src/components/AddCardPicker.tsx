@@ -10,6 +10,7 @@ import { api, type RouterOutputs } from "~/utils/api";
 import { smallImageUrl } from "~/utils/cardImage";
 import { deckCardImages } from "~/utils/deck/deckCardView";
 import { ownedElsewhereLabel } from "~/utils/ownedLabel";
+import { cardFinishes, defaultFinish, finishLabel, type Finish } from "~/utils/price";
 
 /** card.owned takes at most 200 ids (OWNED_MAX_CARDS on the server). */
 const OWNED_MAX_CARDS = 200;
@@ -47,6 +48,12 @@ type AddCardPickerProps = {
    * whether it used the key.
    */
   keys?: MutableRefObject<NameKeys | null>;
+  /**
+   * When set, a printing that comes in more than one finish also gets a
+   * button for each finish past the usual one ("Foil"), to add it in that
+   * finish (issue 182). The + adds the usual finish, and comes first.
+   */
+  onAddFinish?: (card: PrintingRow, finish: Finish) => void;
 };
 
 /** Hands a key pressed in the search box to the names list. */
@@ -67,6 +74,7 @@ export default function AddCardPicker({
   elsewhere,
   suggest,
   keys,
+  onAddFinish,
 }: AddCardPickerProps) {
   if (picked) {
     return (
@@ -77,6 +85,7 @@ export default function AddCardPicker({
         addLabel={addLabel}
         onAdd={onAdd}
         elsewhere={elsewhere}
+        onAddFinish={onAddFinish}
       />
     );
   }
@@ -263,6 +272,7 @@ function Printings({
   addLabel,
   onAdd,
   elsewhere,
+  onAddFinish,
 }: {
   picked: PickedName;
   onPick: (picked: PickedName | null) => void;
@@ -270,6 +280,7 @@ function Printings({
   addLabel: AddCardPickerProps["addLabel"];
   onAdd: AddCardPickerProps["onAdd"];
   elsewhere: AddCardPickerProps["elsewhere"];
+  onAddFinish: AddCardPickerProps["onAddFinish"];
 }) {
   const printings = api.card.printings.useInfiniteQuery(
     { name: picked.name, set: picked.set, number: picked.number },
@@ -341,14 +352,31 @@ function Printings({
                     </span>
                   )}
                 </div>
-                <button
-                  type="button"
-                  className={`${iconButton} shrink-0`}
-                  aria-label={addLabel(card)}
-                  onClick={() => onAdd(card)}
-                >
-                  +
-                </button>
+                {/* + Foil sits under the +, so every row's + lines up on a phone. */}
+                <div className="flex shrink-0 flex-col items-end gap-1.5">
+                  <button
+                    type="button"
+                    className={`${iconButton} shrink-0`}
+                    aria-label={addLabel(card)}
+                    onClick={() => onAdd(card)}
+                  >
+                    +
+                  </button>
+                  {onAddFinish &&
+                    cardFinishes(card.finishes)
+                      .filter((finish) => finish !== defaultFinish(card.finishes))
+                      .map((finish) => (
+                        <button
+                          key={finish}
+                          type="button"
+                          className="shrink-0 whitespace-nowrap rounded-full border border-pink-300 px-2 py-0.5 text-xs font-semibold text-pink-700 hover:bg-pink-50 dark:border-pink-800 dark:text-pink-300 dark:hover:bg-pink-950"
+                          aria-label={`${addLabel(card)} as ${finishLabel(finish).toLowerCase()}`}
+                          onClick={() => onAddFinish(card, finish)}
+                        >
+                          + {finishLabel(finish)}
+                        </button>
+                      ))}
+                </div>
               </li>
             );
           })}
