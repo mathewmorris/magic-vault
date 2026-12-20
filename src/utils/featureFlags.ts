@@ -118,6 +118,12 @@ const FLAG_ENV = {
    */
   deckSharing: "NEXT_PUBLIC_FEATURE_DECK_SHARING",
   /**
+   * The card page's Your copies panel goes printing by printing (Reid,
+   * issue 181): how many of each printing you have and which collections and
+   * decks hold it. Follows aiScanDebug while unset, so it's on in previews
+   * and off in production until it's turned on there.
+   */
+  cardCopiesByPrinting: "NEXT_PUBLIC_FEATURE_CARD_COPIES_BY_PRINTING",
    * Forgiving card search in the add-cards panels (Mat, Dec 19): finds names
    * spelled a bit off, lists your own cards first, puts cards legal in a
    * deck's format before the rest, and the arrow keys and Enter move through
@@ -155,6 +161,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     scanNameFirst: process.env.NEXT_PUBLIC_FEATURE_SCAN_NAME_FIRST,
     scanSymbolSized: process.env.NEXT_PUBLIC_FEATURE_SCAN_SYMBOL_SIZED,
     deckSharing: process.env.NEXT_PUBLIC_FEATURE_DECK_SHARING,
+    cardCopiesByPrinting: process.env.NEXT_PUBLIC_FEATURE_CARD_COPIES_BY_PRINTING,
     addSuggest: process.env.NEXT_PUBLIC_FEATURE_ADD_SUGGEST,
   };
 }
@@ -174,6 +181,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   scanNameFirst: "aiScanDebug",
   scanSymbolSized: "aiScanDebug",
   deckSharing: "aiScanDebug",
+  cardCopiesByPrinting: "aiScanDebug",
   addSuggest: "aiScanDebug",
 };
 

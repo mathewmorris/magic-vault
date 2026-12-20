@@ -92,6 +92,7 @@ export default function AddToPicker({
   const added = (where: string) => {
     toast.success(`Added ${cardName} to ${where}`);
     void utils.card.owned.invalidate();
+    void utils.card.copiesByPrinting.invalidate();
     void utils.collection.invalidate();
     void utils.deck.invalidate();
     close();
