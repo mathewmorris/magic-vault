@@ -45,7 +45,6 @@ export const deckCardSelect = {
   color_identity: true,
   finishes: true,
   legalities: true,
-  prices: true,
   // Prices live in CardPrice; the deck page and stats show values.
   price: { select: { prices: true } },
 } satisfies Prisma.CardSelect;
