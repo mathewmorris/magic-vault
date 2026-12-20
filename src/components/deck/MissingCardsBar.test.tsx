@@ -50,7 +50,7 @@ describe("MissingCardsBar", () => {
     rerender(<MissingCardsBar missing={0} collection={collection} />);
 
     // Assert
-    expect(bar).toHaveTextContent("Nothing missing now.");
+    expect(bar.textContent).toContain("Nothing missing now.");
     expect(bar.style.minHeight).toBe("81px");
   });
 
