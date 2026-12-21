@@ -1065,6 +1065,8 @@ function StackedCard({
   const need = owned ? count - proxies - Math.min(owned.owned, count - proxies) : 0;
   // Where your copies are and how many are proxies (Reid's ask), on the card's strip too.
   const copies = isFeatureEnabled("deckCopies");
+  const canAddMissing = need > 0 && Boolean(handlers?.onAddMissing);
+  const canAddCopy = Boolean(owned) && need <= 0 && Boolean(handlers?.onAddCopy);
   const src = view.cardImages[0] ?? null;
   return (
     // Each card after the first slides up over the one before, leaving that one's
@@ -1098,7 +1100,7 @@ function StackedCard({
           x{count}
         </span>
       )}
-      {(copies || (need > 0 && handlers?.onAddMissing) || (owned && need <= 0 && handlers?.onAddCopy)) && (
+      {(copies || canAddMissing || canAddCopy) && (
         // Card-wide (taps pass through to the card), so the asterisk's list can
         // be card-wide too and stay on a phone's screen.
         <span className="pointer-events-none absolute -right-1.5 left-0 top-[3%] flex items-center justify-end gap-1 [&>*]:pointer-events-auto">
@@ -1116,7 +1118,7 @@ function StackedCard({
               +{need}
             </AddMissingButton>
           )}
-          {owned && need <= 0 && handlers?.onAddCopy && (
+          {canAddCopy && handlers && (
             <AddCopyButton
               row={row}
               handlers={handlers}
