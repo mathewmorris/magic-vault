@@ -192,6 +192,45 @@ describe("with whole cards on", () => {
     expect(delverRow.textContent).not.toMatch(/need|own/);
   });
 
+  test("+1 adds another copy of a card you already own enough of (issue 198)", () => {
+    const ownership = new Map([
+      ["bolt", { owned: 2 }],
+      ["delver", { owned: 0 }],
+    ]) as unknown as Parameters<typeof DeckCardList>[0]["ownership"];
+    const onAddCopy = jest.fn();
+    const handlers = {
+      onIncrement: jest.fn(),
+      onDecrement: jest.fn(),
+      onMove: jest.fn(),
+      onAddMissing: jest.fn(),
+      onAddCopy,
+      addMissingTo: "Deck staples",
+    };
+    render(<DeckCardList cards={cards} format="standard" ownership={ownership} {...handlers} />);
+
+    // Cards view: the owned card gets a +1, the short one keeps its add button instead.
+    fireEvent.click(screen.getByRole("button", { name: "Add another Lightning Bolt to Deck staples" }));
+    expect(onAddCopy).toHaveBeenCalledWith({ cardId: "bolt", name: "Lightning Bolt", finish: "nonfoil", quantity: 1 });
+    expect(screen.queryByRole("button", { name: /^Add another Delver/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /^Add 1 Delver of Secrets/ })).toBeTruthy();
+
+    // List view: same +1 on the row.
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    const bolt = screen.getByRole("link", { name: "Lightning Bolt" }).closest("li")!;
+    fireEvent.click(within(bolt).getByRole("button", { name: "Add another Lightning Bolt to Deck staples" }));
+    expect(onAddCopy).toHaveBeenCalledTimes(2);
+  });
+
+  test("no +1 without the handler", () => {
+    const ownership = new Map([
+      ["bolt", { owned: 2 }],
+      ["delver", { owned: 1 }],
+    ]) as unknown as Parameters<typeof DeckCardList>[0]["ownership"];
+    const handlers = { onIncrement: jest.fn(), onDecrement: jest.fn(), onMove: jest.fn() };
+    render(<DeckCardList cards={cards} format="standard" ownership={ownership} {...handlers} />);
+    expect(screen.queryByRole("button", { name: /^Add another/ })).toBeNull();
+  });
+
   test("the List view keeps the commander as a whole card and a row", () => {
     const commanderDeck = [
       { card: card({ id: "atraxa", name: "Atraxa, Praetors' Voice", type_line: "Legendary Creature" }), count: 1, board: "commander" },

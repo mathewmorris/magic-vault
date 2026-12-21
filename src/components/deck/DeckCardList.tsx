@@ -95,6 +95,11 @@ type Handlers = {
   onAddMissing?: (card: { cardId: string; name: string; finish: Finish; quantity: number }) => void;
   /** The collection those copies go to, for the buttons' labels. */
   addMissingTo?: string;
+  /**
+   * Adds one more copy of a card you already own enough of (issue 198, Reid),
+   * to the same collection as the need counts. Left out, there's no "+1".
+   */
+  onAddCopy?: (card: { cardId: string; name: string; finish: Finish; quantity: number }) => void;
   /** Card ids being added right now. */
   addingMissing?: ReadonlySet<string>;
   /**
@@ -172,6 +177,13 @@ function OwnedBadge({
       <AddMissingButton row={row} need={count - covered} handlers={handlers} className={`${className} ${addable}`}>
         {text}
       </AddMissingButton>
+    ) : covered >= count && handlers.onAddCopy ? (
+      <span className="inline-flex shrink-0 items-center gap-1">
+        <span className={className} title={title}>
+          {text}
+        </span>
+        <AddCopyButton row={row} handlers={handlers} className={addCopyPill} />
+      </span>
     ) : (
       <span className={className} title={title}>
         {text}
@@ -459,7 +471,7 @@ function AddMissingButton({
   compact?: boolean;
 }) {
   const { view } = row;
-  const finish = row.printed.length === 0 || row.printed.includes(row.finish) ? row.finish : defaultFinish(row.printed);
+  const finish = finishToAdd(row);
   const adding = handlers.addingMissing?.has(view.id) ?? false;
   const where = handlers.addMissingTo ?? "your collection";
   return (
@@ -486,6 +498,40 @@ function AddMissingButton({
           </span>
         </>
       )}
+    </button>
+  );
+}
+
+/** The deck entry's finish when the card comes that way, otherwise the card's usual one. */
+function finishToAdd(row: Row): Finish {
+  return row.printed.length === 0 || row.printed.includes(row.finish) ? row.finish : defaultFinish(row.printed);
+}
+
+/** The "+1" pill next to an owned count, in the Cards, Art and List views. */
+const addCopyPill =
+  "shrink-0 rounded-full border border-current px-1.5 py-0.5 text-xs font-semibold tabular-nums text-gray-600 hover:text-pink-600 dark:text-gray-300 dark:hover:text-pink-300";
+
+/**
+ * "+1": one more copy of a card you already own enough of goes to the page's
+ * collection (issue 198, Reid). It's possible to own more copies than a deck
+ * plays, so this works even when nothing is missing.
+ */
+function AddCopyButton({ row, handlers, className }: { row: Row; handlers: Handlers; className: string }) {
+  const { view } = row;
+  const adding = handlers.addingMissing?.has(view.id) ?? false;
+  const where = handlers.addMissingTo ?? "your collection";
+  return (
+    <button
+      type="button"
+      className={`${className} ${addable}`}
+      disabled={adding}
+      aria-label={`Add another ${view.name} to ${where}`}
+      title={`Add another copy to ${where}`}
+      onClick={() =>
+        handlers.onAddCopy?.({ cardId: view.id, name: view.name, finish: finishToAdd(row), quantity: 1 })
+      }
+    >
+      {adding ? "..." : "+1"}
     </button>
   );
 }
@@ -780,9 +826,18 @@ function NeedBadge({
   const need = count - proxies - Math.min(entry.owned, count - proxies);
   const copies = isFeatureEnabled("deckCopies");
   if (need <= 0) {
-    if (!copies) return null;
+    // Hidden until the row is hovered on a screen with a mouse, so a long list stays calm.
+    const more = handlers.onAddCopy ? (
+      <AddCopyButton
+        row={row}
+        handlers={handlers}
+        className={`${addCopyPill} py-0 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100`}
+      />
+    ) : null;
+    if (!copies) return more;
     return (
       <>
+        {more}
         <PrintingMark row={row} entry={entry} count={count} handlers={handlers} />
         <ElsewhereMark row={row} entry={entry} count={count} />
         <ProxyMark proxies={proxies} />
@@ -959,7 +1014,7 @@ function CompactListRow({
   const { view, count } = row;
   const showFoil = isFeatureEnabled("deckFoil");
   return (
-    <li className="flex break-inside-avoid items-center gap-2 rounded px-2 py-1 odd:bg-gray-100/80 hover:bg-pink-50 dark:odd:bg-white/[0.04] dark:hover:bg-pink-950/40">
+    <li className="group flex break-inside-avoid items-center gap-2 rounded px-2 py-1 odd:bg-gray-100/80 hover:bg-pink-50 dark:odd:bg-white/[0.04] dark:hover:bg-pink-950/40">
       <span className="w-7 shrink-0 text-right text-sm tabular-nums">
         <span aria-label={`${label} count`}>{count}</span>
         <span aria-hidden="true">x</span>
@@ -1015,7 +1070,7 @@ function StackedCard({
     // Each card after the first slides up over the one before, leaving that one's
     // name strip showing. A margin in % is a share of the stack's width, so the
     // strip stays the same share of the card at any size.
-    <li className="relative -mt-[118%] first:mt-0">
+    <li className="group relative -mt-[118%] first:mt-0">
       <CardPeek
         href={`/card/${view.id}`}
         name={view.name}
@@ -1043,7 +1098,7 @@ function StackedCard({
           x{count}
         </span>
       )}
-      {(copies || (need > 0 && handlers?.onAddMissing)) && (
+      {(copies || (need > 0 && handlers?.onAddMissing) || (owned && need <= 0 && handlers?.onAddCopy)) && (
         // Card-wide (taps pass through to the card), so the asterisk's list can
         // be card-wide too and stay on a phone's screen.
         <span className="pointer-events-none absolute -right-1.5 left-0 top-[3%] flex items-center justify-end gap-1 [&>*]:pointer-events-auto">
@@ -1060,6 +1115,13 @@ function StackedCard({
             >
               +{need}
             </AddMissingButton>
+          )}
+          {owned && need <= 0 && handlers?.onAddCopy && (
+            <AddCopyButton
+              row={row}
+              handlers={handlers}
+              className="rounded-full bg-gray-950/80 px-1.5 text-xs font-bold tabular-nums text-white shadow [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100"
+            />
           )}
         </span>
       )}
