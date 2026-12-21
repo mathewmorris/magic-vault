@@ -177,22 +177,33 @@ function OwnedBadge({
       <AddMissingButton row={row} need={count - covered} handlers={handlers} className={`${className} ${addable}`}>
         {text}
       </AddMissingButton>
-    ) : covered >= count && handlers.onAddCopy ? (
-      <span className="inline-flex shrink-0 items-center gap-1">
-        <span className={className} title={title}>
-          {text}
-        </span>
-        <AddCopyButton row={row} handlers={handlers} className={addCopyPill} />
-      </span>
     ) : (
       <span className={className} title={title}>
         {text}
       </span>
     );
-  if (!isFeatureEnabled("deckCopies")) return badge;
+  // "+1" when you own enough already (issue 198).
+  const more =
+    covered >= count && handlers.onAddCopy ? (
+      <AddCopyButton row={row} handlers={handlers} className={addCopyPill} />
+    ) : null;
+  // With "+1" in the row it wraps instead of pushing a phone's grid sideways.
+  const wrapper = more
+    ? "inline-flex min-w-0 max-w-full flex-wrap items-center gap-1"
+    : "inline-flex shrink-0 items-center gap-1";
+  if (!isFeatureEnabled("deckCopies")) {
+    if (!more) return badge;
+    return (
+      <span className={wrapper}>
+        {badge}
+        {more}
+      </span>
+    );
+  }
   return (
-    <span className="inline-flex shrink-0 items-center gap-1">
+    <span className={wrapper}>
       {badge}
+      {more}
       <PrintingMark row={row} entry={entry} count={count} handlers={handlers} />
       <ElsewhereMark row={row} entry={entry} count={count} />
       <ProxyMark proxies={proxies} />

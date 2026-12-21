@@ -117,7 +117,8 @@ test("a deck's missing cards go into a collection from the deck page", async ({ 
     const counterspells = missingOf("Counterspell");
     await page.getByRole("button", { name: `Add ${counterspells} Counterspell to ${collectionName}` }).click();
     await expect(page.getByText(`Added ${counterspells} Counterspell to ${collectionName}.`).first()).toBeVisible();
-    await expect(page.getByRole("button", { name: new RegExp(`Counterspell to ${collectionName}$`) })).toHaveCount(0);
+    // The count's add button is gone (a "+1" for another copy may take its place).
+    await expect(page.getByRole("button", { name: new RegExp(`^Add \\d+ Counterspell to ${collectionName}$`) })).toHaveCount(0);
     const before = await query<Ownership>(request, "deck.ownership", { deckId: deck.id });
     expect(before.totals.missing).toBe(start.totals.missing - counterspells);
     await expect(bar).toContainText(`Missing ${before.totals.missing} card`);
