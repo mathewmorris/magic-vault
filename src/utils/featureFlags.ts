@@ -149,6 +149,14 @@ const FLAG_ENV = {
    * previews and off in production until it's turned on there.
    */
   splitFinishes: "NEXT_PUBLIC_FEATURE_SPLIT_FINISHES",
+  /**
+   * "+1" on a deck card you already own enough of (issue 198, Reid): adds
+   * one more copy to the deck page's collection, so you can log extra copies
+   * without leaving the deck. Needs deckToCollection too. Follows aiScanDebug
+   * while unset, so it's on in previews and off in production until it's
+   * turned on there.
+   */
+  deckAddCopies: "NEXT_PUBLIC_FEATURE_DECK_ADD_COPIES",
 } as const;
 
 export type FeatureFlag = keyof typeof FLAG_ENV;
@@ -183,6 +191,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     cardBacks: process.env.NEXT_PUBLIC_FEATURE_CARD_BACKS,
     addSuggest: process.env.NEXT_PUBLIC_FEATURE_ADD_SUGGEST,
     splitFinishes: process.env.NEXT_PUBLIC_FEATURE_SPLIT_FINISHES,
+    deckAddCopies: process.env.NEXT_PUBLIC_FEATURE_DECK_ADD_COPIES,
   };
 }
 
@@ -205,6 +214,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   cardBacks: "aiScanDebug",
   addSuggest: "aiScanDebug",
   splitFinishes: "aiScanDebug",
+  deckAddCopies: "aiScanDebug",
 };
 
 /** Flags that are on while their own variable is unset (or blank). */

@@ -54,6 +54,18 @@ describe("MissingCardsBar", () => {
     expect(bar.style.minHeight).toBe("81px");
   });
 
+  it("keeps the collection picker up when nothing is missing and +1 is on", () => {
+    render(<MissingCardsBar missing={0} collection={collection} addCopies />);
+    const bar = screen.getByRole("group", { name: "Missing cards" });
+    expect(bar.textContent).toContain("Tap +1 on a card to add another copy to");
+    expect(screen.getByRole("combobox", { name: "Collection for missing cards" })).toBeTruthy();
+  });
+
+  it("hides the picker when nothing is missing and +1 is off", () => {
+    render(<MissingCardsBar missing={0} collection={collection} />);
+    expect(screen.queryByRole("combobox")).toBeNull();
+  });
+
   it("never shrinks when the count goes down", () => {
     // Arrange
     const { rerender } = render(<MissingCardsBar missing={2} collection={collection} />);
