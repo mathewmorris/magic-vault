@@ -5,7 +5,8 @@ import { watchPage } from "./pageWatch";
 // collection through the tRPC API from cards that
 // e2e/collections/seed-cards.mjs puts in the CI database, adds one card's
 // missing copies with a tap on its count, adds the rest from the panel,
-// checks the deck now shows them all owned, then cleans up.
+// checks the deck now shows them all owned, taps "+1" to add one more copy
+// of a card already owned (issue 198), then cleans up.
 //
 // Set E2E_BASE_URL to run it against a preview. E2E_SHOTS=<dir> saves
 // screenshots there.
@@ -67,7 +68,7 @@ async function cardId(request: APIRequestContext, name: string): Promise<string>
 
 type Ownership = {
   totals: { needed: number; owned: number; missing: number };
-  cards: { name: string; missing: number }[];
+  cards: { name: string; missing: number; owned: number }[];
 };
 
 test("a deck's missing cards go into a collection from the deck page", async ({ page }) => {
@@ -149,9 +150,25 @@ test("a deck's missing cards go into a collection from the deck page", async ({ 
     const after = await query<Ownership>(request, "deck.ownership", { deckId: deck.id });
     expect(after.totals.missing).toBe(0);
     // With owned copies on, the bar stays where it was so the list doesn't jump (PR 172).
-    if (process.env.NEXT_PUBLIC_FEATURE_DECK_COPIES === "off") await expect(bar).toBeHidden();
+    const addCopies = process.env.NEXT_PUBLIC_FEATURE_DECK_ADD_COPIES !== "off";
+    if (addCopies) await expect(bar).toContainText("Nothing missing. Tap +1 on a card to add another copy to");
+    else if (process.env.NEXT_PUBLIC_FEATURE_DECK_COPIES === "off") await expect(bar).toBeHidden();
     else await expect(bar).toContainText("Nothing missing now.");
     await expect(page.getByText(`Own ${after.totals.needed} of ${after.totals.needed}`, { exact: true })).toBeVisible();
+
+    // "+1" adds one more copy of a card you already own enough of (issue 198).
+    if (addCopies) {
+      const ownedBolts = after.cards.find((card) => card.name === "Lightning Bolt")?.owned ?? 0;
+      const plusOne = page.getByRole("button", { name: `Add another Lightning Bolt to ${collectionName}` });
+      await expect(plusOne).toBeVisible();
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/deck-add-copy.png` });
+      await plusOne.click();
+      await expect(page.getByText(`Added 1 Lightning Bolt to ${collectionName}.`).first()).toBeVisible();
+      await expect(plusOne).toBeEnabled();
+      const more = await query<Ownership>(request, "deck.ownership", { deckId: deck.id });
+      expect(more.cards.find((card) => card.name === "Lightning Bolt")?.owned).toBe(ownedBolts + 1);
+      expect(more.totals.missing).toBe(0);
+    }
 
     // Opening it again, nothing is missing, so it starts on every card.
     await page.getByRole("button", { name: "Add to collection" }).click();
