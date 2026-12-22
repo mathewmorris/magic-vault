@@ -106,7 +106,7 @@ test.describe("preview gate: signing in", () => {
     const ticket = ticketFor(listedEmail!);
     const first = await ctx.get(callback(ticket, "/about"), { headers: HTML, maxRedirects: 0 });
     expect(first.status()).toBe(303);
-    expect(new URL(first.headers().location ?? "", baseURL).pathname).toBe("/about");
+    expect(new URL(first.headers().location ?? "", baseURL).pathname).toBe("/preview-login");
     expect(first.headers()["set-cookie"]).toContain("mv_preview_pass=");
     expect((await ctx.get("/", { headers: HTML, maxRedirects: 0 })).status()).toBe(200);
 
@@ -138,7 +138,7 @@ test.describe("preview gate: signing in", () => {
     await ctx.dispose();
   });
 
-  test("in a browser the pass sticks, and the picker works past the gate", async ({ browser }) => {
+  test("in a browser, signing in lands on the test-user picker and the pass sticks", async ({ browser }) => {
     const context = await browser.newContext({ baseURL, extraHTTPHeaders: {} });
     const page = await context.newPage();
     await page.goto("/");
@@ -146,10 +146,11 @@ test.describe("preview gate: signing in", () => {
     await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
 
     await page.goto(callback(ticketFor(listedEmail!), "/about"));
-    await page.waitForURL((url) => url.pathname === "/about");
+    await page.waitForURL((url) => url.pathname === "/preview-login");
     expect(page.url()).not.toContain("ticket");
-    await page.goto("/preview-login");
     await expect(page.getByRole("heading", { name: "Pick a test user" })).toBeVisible();
+    await page.goto("/about");
+    await expect(page.getByRole("heading", { name: "Closed for now" })).toHaveCount(0);
     await context.close();
   });
 });

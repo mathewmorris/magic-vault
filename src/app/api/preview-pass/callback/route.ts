@@ -72,7 +72,9 @@ export async function GET(req: Request) {
   const email = verified.email.toLowerCase();
   if (!parseAllowlist(process.env.PREVIEW_ALLOWED_EMAILS).has(email)) return closed(req, next, "not-listed", email);
 
-  const response = NextResponse.redirect(new URL(next, req.url), 303);
+  // Straight to the test-user picker: the door only checks who you are, then
+  // you play as Nova, Casey, Dana or Vic like always.
+  const response = NextResponse.redirect(new URL("/preview-login", req.url), 303);
   response.cookies.set(PASS_COOKIE, await passFor(email, secret), {
     httpOnly: true,
     sameSite: "lax",

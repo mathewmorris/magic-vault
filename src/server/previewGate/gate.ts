@@ -170,7 +170,8 @@ export function closedDoorHtml(signInUrl: string, note: ClosedDoorNote = "signed
 <body>
 <main>
   <h1>Closed for now</h1>
-  <p>This is a private test build of Magic Vault. Sign in with your Magic Vault account to get in. It remembers you for 30 days.</p>
+  <p>This is a private test build of Magic Vault. Sign in once so it knows it's you, then pick a test user (Nova, Casey, Dana or Vic) like always. Your own account and decks stay out of it.</p>
+  <p>It remembers you for 30 days.</p>
   ${message}
   <a class="button" href="${escapeHtml(signInUrl)}">Sign in</a>
 </main>
