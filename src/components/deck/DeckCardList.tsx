@@ -188,11 +188,14 @@ function OwnedBadge({
     covered >= count && handlers.onAddCopy ? (
       <AddCopyButton row={row} handlers={handlers} className={addCopyPill} />
     ) : null;
-  // With "+1" in the row it wraps instead of pushing a phone's grid sideways.
-  const wrapper = more
-    ? "inline-flex min-w-0 max-w-full flex-wrap items-center gap-1"
-    : "inline-flex shrink-0 items-center gap-1";
-  if (!isFeatureEnabled("deckCopies")) {
+  const copies = isFeatureEnabled("deckCopies");
+  // With "+1" or the copies marks in the row it wraps instead of pushing a phone's
+  // grid sideways ("own 1 of 4 · add" and "other printing" ran into the next card).
+  const wrapper =
+    more || copies
+      ? "inline-flex min-w-0 max-w-full flex-wrap items-center gap-1"
+      : "inline-flex shrink-0 items-center gap-1";
+  if (!copies) {
     if (!more) return badge;
     return (
       <span className={wrapper}>
