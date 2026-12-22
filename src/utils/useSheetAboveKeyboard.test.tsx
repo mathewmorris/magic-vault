@@ -52,7 +52,7 @@ describe("useSheetAboveKeyboard", () => {
 
     // Assert
     expect(aside(container).style.bottom).toBe("336px");
-    expect(aside(container).style.height).toBe("min(75vh, 496px)");
+    expect(aside(container).style.height).toBe("496px");
     expect(aside(container).dataset.keyboard).toBe("up");
   });
 
