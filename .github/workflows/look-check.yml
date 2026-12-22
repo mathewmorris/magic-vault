@@ -66,7 +66,7 @@ jobs:
         if: steps.gate.outputs.current == 'true'
         run: |
           mkdir -p e2e-shots
-          npx playwright test e2e/look-check.spec.ts e2e/deck-card-views.spec.ts e2e/deck-to-collection.spec.ts e2e/deck-copies.spec.ts e2e/card-copies.spec.ts e2e/deck-combos.spec.ts e2e/collection-finishes.spec.ts e2e/app-icons.spec.ts --workers=2
+          npx playwright test e2e/look-check.spec.ts e2e/deck-card-views.spec.ts e2e/deck-to-collection.spec.ts e2e/deck-copies.spec.ts e2e/card-copies.spec.ts e2e/deck-combos.spec.ts e2e/collection-finishes.spec.ts e2e/app-icons.spec.ts e2e/add-panel-keyboard.spec.ts --workers=2
           # Commander-style decks never offer a sideboard, on the real preview.
           npx playwright test e2e/deck-page.spec.ts -g "no sideboard in Commander" --workers=2
 
