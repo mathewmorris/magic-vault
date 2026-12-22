@@ -62,14 +62,14 @@ test("a post from another site is refused", async () => {
 test("the door doesn't exist where the gate is off or on production", async () => {
   delete env.PREVIEW_GATE;
   expect((await POST(post("blue moose pancakes"))).status).toBe(404);
-  expect((await GET(new Request(`${PREVIEW}/api/preview-pass`))).status).toBe(404);
+  expect(GET(new Request(`${PREVIEW}/api/preview-pass`)).status).toBe(404);
   env.PREVIEW_GATE = "on";
   const prod = new Request("https://magic-vault.mathewmorris.com/api/preview-pass", { method: "POST", body: new URLSearchParams({ code: "blue moose pancakes" }) });
   expect((await POST(prod)).status).toBe(404);
 });
 
 test("visiting the door shows the code box", async () => {
-  const res = await GET(new Request(`${PREVIEW}/api/preview-pass`));
+  const res = GET(new Request(`${PREVIEW}/api/preview-pass`));
   expect(res.status).toBe(401);
   expect(await res.text()).toContain('name="code"');
 });
