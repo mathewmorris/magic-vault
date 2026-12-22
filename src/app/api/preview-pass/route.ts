@@ -1,55 +1,64 @@
-import { randomUUID } from "node:crypto";
-
 import { NextResponse } from "next/server";
 
-import { getServerAuthSession } from "~/server/auth";
-import { CALLBACK_PATH } from "~/server/previewGate/gate";
-import { TICKET_TTL_SECONDS, isIssuer, isPreviewHost, signTicket } from "~/server/previewGate/ticket";
+import {
+  PASS_COOKIE,
+  PASS_MAX_AGE_SECONDS,
+  closedDoorHtml,
+  codeOwner,
+  isPreviewGateOn,
+  parsePasscodes,
+  passFor,
+} from "~/server/previewGate/gate";
+import { isProductionHost, isSameOriginPost } from "~/server/previewLogin/enabled";
 
-// Reads the session and env on every request.
+// Reads env on every request, never at build time.
 export const dynamic = "force-dynamic";
+
+/** A wrong code waits this long, to slow down guessing. */
+const WRONG_CODE_DELAY_MS = 1000;
 
 const notFound = () => new NextResponse("Not Found", { status: 404 });
 
-/**
- * Production only. A preview's Sign in button lands here with ?to=<the
- * preview page>. Signs the visitor in as usual if needed, then sends them back
- * to that preview with a two-minute ticket naming their email. Whether they
- * get in is the preview's call (its PREVIEW_ALLOWED_EMAILS).
- */
-export async function GET(req: Request) {
-  if (!isIssuer()) return notFound();
-  const secret = process.env.NEXTAUTH_SECRET;
-  if (!secret) return notFound();
+const doorHeaders = { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" };
 
-  const here = new URL(req.url);
-  let to: URL;
+function isGatedHere(req: Request): boolean {
+  return isPreviewGateOn() && !isProductionHost(new URL(req.url).hostname);
+}
+
+/** Visiting the door directly shows the door. */
+export function GET(req: Request) {
+  if (!isGatedHere(req)) return notFound();
+  return new NextResponse(closedDoorHtml(), { status: 401, headers: doorHeaders });
+}
+
+/** The closed door's form: a right preview code gets a 30-day pass and the test-user picker. */
+export async function POST(req: Request) {
+  if (!isGatedHere(req)) return notFound();
+  if (!isSameOriginPost(req)) return new NextResponse("Forbidden", { status: 403 });
+
+  let code: string | null = null;
   try {
-    to = new URL(here.searchParams.get("to") ?? "");
+    const value = (await req.formData()).get("code");
+    code = typeof value === "string" ? value.slice(0, 200) : null;
   } catch {
-    return new NextResponse("Bad link", { status: 400 });
-  }
-  const localCi = process.env.PREVIEW_PASS_ISSUER_LOCAL === "on" && to.protocol === "http:";
-  if ((to.protocol !== "https:" && !localCi) || !isPreviewHost(to.host)) {
-    return new NextResponse("Bad link", { status: 400 });
+    code = null;
   }
 
-  const session = await getServerAuthSession();
-  const email = session?.user?.email?.toLowerCase();
-  if (!session) {
-    return NextResponse.redirect(
-      new URL(`/api/auth/signin?callbackUrl=${encodeURIComponent(here.toString())}`, here),
-      303,
-    );
+  const owner = codeOwner(code, parsePasscodes(process.env.PREVIEW_PASSCODES));
+  const secret = process.env.NEXTAUTH_SECRET;
+  if (!owner || !secret) {
+    await new Promise((resolve) => setTimeout(resolve, WRONG_CODE_DELAY_MS));
+    return new NextResponse(closedDoorHtml("wrong"), { status: 401, headers: doorHeaders });
   }
-  if (!email) return new NextResponse("This account has no email, so it can't be checked against the list.", { status: 403 });
 
-  const ticket = await signTicket(
-    { email, host: to.host, exp: Math.floor(Date.now() / 1000) + TICKET_TTL_SECONDS, jti: randomUUID() },
-    secret,
-  );
-  const back = new URL(CALLBACK_PATH, to.origin);
-  back.searchParams.set("ticket", ticket);
-  back.searchParams.set("next", `${to.pathname}${to.search}`);
-  return NextResponse.redirect(back, 303);
+  const url = new URL("/preview-login", req.url);
+  const response = NextResponse.redirect(url, 303);
+  response.cookies.set(PASS_COOKIE, await passFor(owner, secret), {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    secure: url.protocol === "https:",
+    maxAge: PASS_MAX_AGE_SECONDS,
+  });
+  return response;
 }

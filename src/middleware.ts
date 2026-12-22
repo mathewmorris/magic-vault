@@ -7,14 +7,13 @@ import {
   isAutomation,
   isOpenPath,
   isPreviewGateOn,
-  parseAllowlist,
+  parsePasscodes,
   passOwner,
 } from "~/server/previewGate/gate";
-import { signInUrlFor } from "~/server/previewGate/signInUrl";
 import { isProductionHost } from "~/server/previewLogin/enabled";
 
 /**
- * Closes Vercel previews to everyone not on PREVIEW_ALLOWED_EMAILS. Production
+ * Closes Vercel previews to everyone without a preview code. Production
  * hosts, local dev and CI's fake previews pass straight through. See
  * src/server/previewGate/gate.ts.
  */
@@ -23,8 +22,8 @@ export async function middleware(req: NextRequest) {
   if (isOpenPath(req.nextUrl.pathname)) return NextResponse.next();
   if (isAutomation(req.headers.get(KEY_HEADER))) return NextResponse.next();
 
-  const allowlist = parseAllowlist(process.env.PREVIEW_ALLOWED_EMAILS);
-  if (await passOwner(req.cookies.get(PASS_COOKIE)?.value, process.env.NEXTAUTH_SECRET, allowlist)) {
+  const names = new Set(parsePasscodes(process.env.PREVIEW_PASSCODES).keys());
+  if (await passOwner(req.cookies.get(PASS_COOKIE)?.value, process.env.NEXTAUTH_SECRET, names)) {
     return NextResponse.next();
   }
 
@@ -32,7 +31,7 @@ export async function middleware(req: NextRequest) {
   if (!(req.headers.get("accept") ?? "").includes("text/html")) {
     return new NextResponse("Closed", { status: 401, headers });
   }
-  return new NextResponse(closedDoorHtml(signInUrlFor(req.nextUrl.toString())), {
+  return new NextResponse(closedDoorHtml(), {
     status: 401,
     headers: { ...headers, "content-type": "text/html; charset=utf-8" },
   });

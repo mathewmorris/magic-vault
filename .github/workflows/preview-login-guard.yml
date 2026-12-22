@@ -74,22 +74,18 @@ jobs:
           E2E_EXPECT_PREVIEW_LOGIN: "on"
         run: bash .github/scripts/guard-run.sh
 
-      # The preview gate (src/middleware.ts). This build is both the preview
-      # and production's stand-in for sign-in tickets, with a made-up list and
-      # automation key: strangers get the closed door everywhere, a listed
-      # account's ticket gets a pass once, an unlisted one gets nothing.
+      # The preview gate (src/middleware.ts), with made-up preview codes and
+      # automation key: strangers get the closed door everywhere, a right
+      # code gets a pass and the test-user picker, a wrong one gets nothing.
       - name: Preview gate
         env:
           VERCEL_ENV: "preview"
           PREVIEW_LOGIN: "on"
           PREVIEW_GATE: "on"
-          PREVIEW_PASS_ISSUER_LOCAL: "on"
-          PREVIEW_PASS_ISSUER: "http://localhost:3000"
-          PREVIEW_ALLOWED_EMAILS: "listed@example.com"
+          PREVIEW_PASSCODES: "mat=guard code for mat,reid=guard code for reid"
           PREVIEW_AUTOMATION_KEY: "guard-automation-key-0123456789abcdef"
           E2E_GATE_KEY: "guard-automation-key-0123456789abcdef"
-          E2E_GATE_SECRET: "ci"
-          E2E_GATE_EMAIL: "listed@example.com"
+          E2E_GATE_CODE: "Guard Code For Reid"
           GUARD_SPEC: "e2e/preview-gate.spec.ts"
         run: bash .github/scripts/guard-run.sh
 

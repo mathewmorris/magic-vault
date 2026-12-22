@@ -1,18 +1,18 @@
 /**
- * The preview gate: every Vercel preview is closed to anyone who isn't on the
- * list. Listed people sign in with their normal Magic Vault account:
+ * The preview gate: every Vercel preview is closed to anyone without a
+ * preview code.
  *
- * 1. The closed-door page's Sign in button goes to production
- *    (/api/preview-pass, see ./ticket.ts), which signs them in as usual.
- * 2. Production hands back a two-minute, one-use ticket naming their email,
- *    bound to that one preview.
- * 3. The preview (/api/preview-pass/callback) asks production whether the
- *    ticket is real, checks the email is on PREVIEW_ALLOWED_EMAILS, and sets
- *    a 30-day pass cookie.
+ * 1. Any page on a preview shows the closed door: one box for a preview code.
+ * 2. The code goes to /api/preview-pass on that same preview. A right code
+ *    sets a 30-day pass cookie and lands on the test-user picker
+ *    (Nova, Casey, Dana, Vic). Nobody's real account is involved.
+ * 3. Codes live in the PREVIEW_PASSCODES env var (Vercel, Preview only), one
+ *    per person: `mat=some long phrase,reid=another long phrase`. Taking a
+ *    name out ends that person's passes on the next deploy.
  *
- * A forwarded link carries nothing that gets anyone in. Automation (the look
- * check) sends PREVIEW_AUTOMATION_KEY in the x-preview-key header, never in a
- * link. Taking someone off the list ends their passes on the next deploy.
+ * Nothing in a link gets anyone in. Automation (the look check) sends
+ * PREVIEW_AUTOMATION_KEY in the x-preview-key header, never in a link.
+ * Nothing here runs on production.
  *
  * Runs in middleware, so this file only uses Web Crypto (no node: imports).
  */
@@ -23,11 +23,10 @@ export const KEY_HEADER = "x-preview-key";
 export const PASS_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 /** Shorter automation keys are ignored, so a placeholder can't open anything. */
 export const MIN_KEY_LENGTH = 24;
-/** Where listed people sign in. */
-export const DEFAULT_ISSUER = "https://magic-vault.mathewmorris.com";
-export const ISSUE_PATH = "/api/preview-pass";
-export const CALLBACK_PATH = "/api/preview-pass/callback";
-export const VERIFY_PATH = "/api/preview-pass/verify";
+/** Shorter preview codes are ignored, so a short guessable one can't open anything. */
+export const MIN_CODE_LENGTH = 12;
+/** Where the closed door's form posts the code. */
+export const DOOR_PATH = "/api/preview-pass";
 
 type Env = Record<string, string | undefined>;
 
@@ -45,31 +44,39 @@ export function isPreviewGateOn(env: Env = process.env): boolean {
  * Paths the gate never blocks:
  * - Vercel's own (the toolbar and comments check who you are through them,
  *   analytics posts to them). Vercel answers these, not the app.
- * - The sign-in hand-off: the callback does its own checks, and the ticket
- *   routes only answer on production (or CI's stand-in), 404 on previews.
+ * - The door itself, which checks the code.
  */
 export function isOpenPath(pathname: string): boolean {
-  return (
-    pathname.startsWith("/_vercel/") ||
-    pathname.startsWith("/.well-known/vercel") ||
-    pathname === ISSUE_PATH ||
-    pathname === CALLBACK_PATH ||
-    pathname === VERIFY_PATH
-  );
+  return pathname.startsWith("/_vercel/") || pathname.startsWith("/.well-known/vercel") || pathname === DOOR_PATH;
 }
 
-/** Lowercased emails, comma separated. */
-export function parseAllowlist(raw: string | undefined): Set<string> {
-  const emails = new Set<string>();
+/** Lowercase, single spaces: phones capitalize and add spaces on their own. */
+export function normalizeCode(code: string): string {
+  return code.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+/** `name=code` pairs, comma separated. Bad names and short codes are dropped. */
+export function parsePasscodes(raw: string | undefined): Map<string, string> {
+  const codes = new Map<string, string>();
   for (const entry of (raw ?? "").split(",")) {
-    const email = entry.trim().toLowerCase();
-    if (/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(email)) emails.add(email);
+    const at = entry.indexOf("=");
+    if (at < 1) continue;
+    const name = entry.slice(0, at).trim().toLowerCase();
+    const code = normalizeCode(entry.slice(at + 1));
+    if (/^[a-z0-9_-]+$/.test(name) && code.length >= MIN_CODE_LENGTH) codes.set(name, code);
   }
-  return emails;
+  return codes;
 }
 
-export function issuerOrigin(env: Env = process.env): string {
-  return (env.PREVIEW_PASS_ISSUER ?? DEFAULT_ISSUER).replace(/\/+$/, "");
+/** Whose code this is, or null. Checks every code so timing gives nothing away. */
+export function codeOwner(candidate: string | null | undefined, codes: Map<string, string>): string | null {
+  if (!candidate) return null;
+  const typed = normalizeCode(candidate);
+  let owner: string | null = null;
+  for (const [name, code] of codes) {
+    if (sameText(typed, code) && owner === null) owner = name;
+  }
+  return owner;
 }
 
 /** Compares without stopping at the first different character. */
@@ -116,41 +123,36 @@ export async function hmac(secret: string, message: string): Promise<string> {
   return toBase64Url(await crypto.subtle.sign("HMAC", key, encoder.encode(message)));
 }
 
-/** The pass cookie: email, expiry, and a signature with this preview's secret. */
-export async function passFor(email: string, secret: string, now = Date.now()): Promise<string> {
+/** The pass cookie: whose code it was, expiry, and a signature with this preview's secret. */
+export async function passFor(name: string, secret: string, now = Date.now()): Promise<string> {
   const exp = Math.floor(now / 1000) + PASS_MAX_AGE_SECONDS;
-  const body = `${toBase64Url(new TextEncoder().encode(email))}.${exp}`;
+  const body = `${toBase64Url(new TextEncoder().encode(name))}.${exp}`;
   return `${body}.${await hmac(secret, `magic-vault-preview-pass:${body}`)}`;
 }
 
-/** Whose pass this is, or null if it's missing, forged, expired or they're off the list. */
+/** Whose pass this is, or null if it's missing, forged, expired or their code was taken out. */
 export async function passOwner(
   pass: string | undefined,
   secret: string | undefined,
-  allowlist: Set<string>,
+  names: Set<string>,
   now = Date.now(),
 ): Promise<string | null> {
   if (!pass || !secret) return null;
   const parts = pass.split(".");
   if (parts.length !== 3) return null;
-  const [encodedEmail, expText, sig] = parts as [string, string, string];
-  const body = `${encodedEmail}.${expText}`;
+  const [encodedName, expText, sig] = parts as [string, string, string];
+  const body = `${encodedName}.${expText}`;
   if (!sameText(sig, await hmac(secret, `magic-vault-preview-pass:${body}`))) return null;
   if (!/^\d+$/.test(expText) || Number(expText) * 1000 <= now) return null;
-  const email = fromBase64Url(encodedEmail);
-  return email && allowlist.has(email.toLowerCase()) ? email : null;
+  const name = fromBase64Url(encodedName);
+  return name && names.has(name) ? name : null;
 }
 
-export type ClosedDoorNote = "signed-out" | "not-listed" | "failed";
+export type ClosedDoorNote = "none" | "wrong";
 
-/** The page strangers see. Plain HTML, so it needs nothing else from the site. */
-export function closedDoorHtml(signInUrl: string, note: ClosedDoorNote = "signed-out", email?: string): string {
-  const message =
-    note === "not-listed"
-      ? `<p class="note">${escapeHtml(email ?? "That account")} isn't on the list for test builds. Ask Mat to add you.</p>`
-      : note === "failed"
-        ? `<p class="note">That sign-in didn't go through. Try again.</p>`
-        : "";
+/** The page everyone without a pass sees. Plain HTML, so it needs nothing else from the site. */
+export function closedDoorHtml(note: ClosedDoorNote = "none"): string {
+  const message = note === "wrong" ? `<p class="note" role="alert">That code didn't work. Try again.</p>` : "";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -164,21 +166,23 @@ export function closedDoorHtml(signInUrl: string, note: ClosedDoorNote = "signed
   h1 { font-size: 1.6rem; margin: 0 0 .5rem; }
   p { color: #b9aed1; line-height: 1.5; }
   .note { color: #ff9db8; }
-  a.button { display: inline-block; margin-top: 1rem; padding: .7rem 1.4rem; border-radius: .5rem; background: #ff5fa2; color: #14101f; font-weight: 600; text-decoration: none; }
+  label { display: block; margin-top: 1rem; text-align: left; font-weight: 600; }
+  input { box-sizing: border-box; width: 100%; margin-top: .4rem; padding: .7rem; border-radius: .5rem; border: 1px solid #4a3d66; background: #1f1830; color: #f1e9ff; font-size: 1rem; }
+  button { margin-top: 1rem; width: 100%; padding: .7rem 1.4rem; border: 0; border-radius: .5rem; background: #ff5fa2; color: #14101f; font-weight: 600; font-size: 1rem; cursor: pointer; }
 </style>
 </head>
 <body>
 <main>
   <h1>Closed for now</h1>
-  <p>This is a private test build of Magic Vault. Sign in once so it knows it's you, then pick a test user (Nova, Casey, Dana or Vic) like always. Your own account and decks stay out of it.</p>
-  <p>It remembers you for 30 days.</p>
+  <p>This is a private test build of Magic Vault. Enter your preview code, then pick a test user (Nova, Casey, Dana or Vic) like always.</p>
+  <p>It remembers this device for 30 days.</p>
   ${message}
-  <a class="button" href="${escapeHtml(signInUrl)}">Sign in</a>
+  <form method="post" action="${DOOR_PATH}">
+    <label for="code">Preview code</label>
+    <input id="code" name="code" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+    <button type="submit">Select user</button>
+  </form>
 </main>
 </body>
 </html>`;
-}
-
-export function escapeHtml(text: string): string {
-  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }

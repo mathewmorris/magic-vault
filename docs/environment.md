@@ -29,10 +29,8 @@ Every setting the app reads. For local dev, copy `.env.example` to `.env.local` 
 |---|---|---|
 | `VERCEL_ENV` | No | Set by Vercel (`preview` or `production`). Unset locally. |
 | `PREVIEW_LOGIN` | No | `on` turns on the pick-a-test-user sign-in at `/preview-login`, but only together with `VERCEL_ENV=preview`, and never on a production host. Set on Vercel's Preview environment and in the CI browser tests. Locally, set both to sign in as a test user. |
-| `PREVIEW_ALLOWED_EMAILS` | On Vercel Preview | Who gets past the preview gate (`src/middleware.ts`): Magic Vault sign-in emails, comma separated. Every Vercel preview shows a closed-door page with a Sign in button; that signs you in on production as usual and, if your email is on this list, gives you a 30-day pass on that preview. Unset means nobody gets in. Changes apply to new deploys. |
+| `PREVIEW_PASSCODES` | On Vercel Preview | Who gets past the preview gate (`src/middleware.ts`): one code per person, as `name=code` pairs, comma separated, e.g. `mat=some long phrase,reid=another long phrase`. Every Vercel preview shows a closed-door page with one box; the right code gives a 30-day pass on that preview and goes straight to the test-user picker. Codes under 12 characters are ignored, and can't contain commas. Caps and extra spaces don't matter. Unset means nobody gets in. Removing a name ends that person's passes on the next deploy. |
 | `PREVIEW_AUTOMATION_KEY` | On Vercel Preview | Lets automation (the look check) past the preview gate when sent in the `x-preview-key` header. Never put it in a link. Keys under 24 characters are ignored. |
-| `PREVIEW_PASS_ISSUER` | No | Where previews send people to sign in. Defaults to production. CI's gate test points it at the local build. |
-| `PREVIEW_PASS_ISSUER_LOCAL` | No | `on` lets a local build stand in for production when issuing and checking sign-in tickets, for the gate's CI test. Never set on Vercel. |
 | `PREVIEW_GATE` | No | `on` turns the preview gate on outside Vercel, for the gate's own CI test. |
 | `SCRYFALL_FALLBACK` | No | `off` keeps card search local. On by default (off under Jest): a search with no local match asks Scryfall and saves the cards it finds. |
 | `E2E_BASE_URL` | No | Where Playwright points. Defaults to `http://localhost:3000`. |

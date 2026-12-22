@@ -1,16 +1,18 @@
 import {
   closedDoorHtml,
+  codeOwner,
   isAutomation,
   isOpenPath,
   isPreviewGateOn,
-  issuerOrigin,
-  parseAllowlist,
+  normalizeCode,
+  parsePasscodes,
   passFor,
   passOwner,
 } from "./gate";
 
 const SECRET = "preview-secret";
-const list = parseAllowlist("Mat@Example.com, reid@example.com");
+const codes = parsePasscodes("Mat=Blue Moose Pancakes, reid=tidal moss ember crane");
+const names = new Set(codes.keys());
 
 describe("isPreviewGateOn", () => {
   test("is on for every Vercel preview deploy", () => {
@@ -29,34 +31,51 @@ describe("isPreviewGateOn", () => {
 });
 
 describe("isOpenPath", () => {
-  test("lets Vercel's own paths and the sign-in hand-off through", () => {
-    for (const path of ["/.well-known/vercel-user-meta", "/_vercel/insights/view", "/api/preview-pass", "/api/preview-pass/callback", "/api/preview-pass/verify"]) {
+  test("lets Vercel's own paths and the door through", () => {
+    for (const path of ["/.well-known/vercel-user-meta", "/_vercel/insights/view", "/api/preview-pass"]) {
       expect(isOpenPath(path)).toBe(true);
     }
   });
 
   test("never matches the app's pages or API", () => {
-    for (const path of ["/", "/preview-login", "/api/preview-login", "/api/preview-passx", "/api/trpc/x", "/_next/static/a.js", "/_vercelx", "/api/preview-pass/callbackx"]) {
+    for (const path of ["/", "/preview-login", "/api/preview-login", "/api/preview-passx", "/api/preview-pass/x", "/api/trpc/x", "/_next/static/a.js", "/_vercelx"]) {
       expect(isOpenPath(path)).toBe(false);
     }
   });
 });
 
-describe("parseAllowlist", () => {
-  test("reads emails, lowercased", () => {
-    expect([...list]).toEqual(["mat@example.com", "reid@example.com"]);
+describe("parsePasscodes", () => {
+  test("reads name=code pairs, names and codes lowercased", () => {
+    expect([...codes]).toEqual([
+      ["mat", "blue moose pancakes"],
+      ["reid", "tidal moss ember crane"],
+    ]);
   });
 
-  test("skips junk and is empty when unset", () => {
-    expect([...parseAllowlist("nope, a@b, ,x@y.z")]).toEqual(["x@y.z"]);
-    expect(parseAllowlist(undefined).size).toBe(0);
+  test("drops short codes, bad names and junk, and is empty when unset", () => {
+    expect([...parsePasscodes("a=short,=no name here at all,bad name=long enough code,ok=long enough code")]).toEqual([
+      ["ok", "long enough code"],
+    ]);
+    expect(parsePasscodes(undefined).size).toBe(0);
   });
 });
 
-describe("issuerOrigin", () => {
-  test("defaults to production and drops a trailing slash", () => {
-    expect(issuerOrigin({})).toBe("https://magic-vault.mathewmorris.com");
-    expect(issuerOrigin({ PREVIEW_PASS_ISSUER: "http://localhost:3000/" })).toBe("http://localhost:3000");
+describe("codeOwner", () => {
+  test("finds whose code it is, forgiving caps and extra spaces from a phone", () => {
+    expect(codeOwner("Tidal  Moss Ember Crane ", codes)).toBe("reid");
+    expect(codeOwner("blue moose pancakes", codes)).toBe("mat");
+  });
+
+  test("a wrong, partial or empty code is nobody's", () => {
+    expect(codeOwner("blue moose", codes)).toBeNull();
+    expect(codeOwner("blue moose pancakess", codes)).toBeNull();
+    expect(codeOwner("", codes)).toBeNull();
+    expect(codeOwner(null, codes)).toBeNull();
+    expect(codeOwner("anything at all here", new Map())).toBeNull();
+  });
+
+  test("normalizeCode trims, lowercases and squeezes spaces", () => {
+    expect(normalizeCode("  A\tB  c ")).toBe("a b c");
   });
 });
 
@@ -75,30 +94,35 @@ describe("isAutomation", () => {
 });
 
 describe("passes", () => {
-  test("a pass for a listed person checks out", async () => {
-    const pass = await passFor("reid@example.com", SECRET);
-    expect(await passOwner(pass, SECRET, list)).toBe("reid@example.com");
+  test("a pass for someone with a code checks out", async () => {
+    const pass = await passFor("reid", SECRET);
+    expect(await passOwner(pass, SECRET, names)).toBe("reid");
   });
 
-  test("forged, expired, wrong-secret and off-list passes fail", async () => {
-    const pass = await passFor("reid@example.com", SECRET);
-    expect(await passOwner(undefined, SECRET, list)).toBeNull();
-    expect(await passOwner(pass, undefined, list)).toBeNull();
-    expect(await passOwner(pass, "other-secret", list)).toBeNull();
-    expect(await passOwner(`${pass}x`, SECRET, list)).toBeNull();
+  test("forged, expired, wrong-secret and removed passes fail", async () => {
+    const pass = await passFor("reid", SECRET);
+    expect(await passOwner(undefined, SECRET, names)).toBeNull();
+    expect(await passOwner(pass, undefined, names)).toBeNull();
+    expect(await passOwner(pass, "other-secret", names)).toBeNull();
+    expect(await passOwner(`${pass}x`, SECRET, names)).toBeNull();
     const [, exp, sig] = pass.split(".");
-    const mat = btoa("mat@example.com").replace(/=+$/, "");
-    expect(await passOwner(`${mat}.${exp}.${sig}`, SECRET, list)).toBeNull();
-    expect(await passOwner(pass, SECRET, list, Date.now() + 31 * 24 * 60 * 60 * 1000)).toBeNull();
-    expect(await passOwner(pass, SECRET, parseAllowlist("mat@example.com"))).toBeNull();
+    const mat = btoa("mat").replace(/=+$/, "");
+    expect(await passOwner(`${mat}.${exp}.${sig}`, SECRET, names)).toBeNull();
+    expect(await passOwner(pass, SECRET, names, Date.now() + 31 * 24 * 60 * 60 * 1000)).toBeNull();
+    expect(await passOwner(pass, SECRET, new Set(["mat"]))).toBeNull();
   });
 });
 
 describe("closedDoorHtml", () => {
-  test("has a Sign in link and escapes what it shows", () => {
-    const html = closedDoorHtml('https://x.test/?to="<b>"', "not-listed", "<b>@x.y");
-    expect(html).toContain("Sign in");
-    expect(html).not.toContain("<b>");
-    expect(html).toContain("Ask Mat to add you");
+  test("is a code box that posts to the door, with no link out", () => {
+    const html = closedDoorHtml();
+    expect(html).toContain('action="/api/preview-pass"');
+    expect(html).toContain('name="code"');
+    expect(html).not.toContain("http");
+    expect(html).not.toContain("didn't work");
+  });
+
+  test("says so after a wrong code", () => {
+    expect(closedDoorHtml("wrong")).toContain("That code didn't work");
   });
 });
