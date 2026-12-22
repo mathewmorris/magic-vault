@@ -84,6 +84,12 @@ export const env = createEnv({
       (str) => (str === "" ? undefined : str),
       z.string().regex(/^[\w-]+$/, "CARDKINGDOM_PARTNER_ID may only use letters, digits, _ and -").optional()
     ),
+
+    // Optional read-only collection summary for a personal dashboard (see
+    // src/app/api/collection-summary). The endpoint answers 404 unless both
+    // are set and the token is at least 32 characters. Blank counts as unset.
+    COLLECTION_SUMMARY_TOKEN: z.preprocess((str) => (str === "" ? undefined : str), z.string().optional()),
+    COLLECTION_SUMMARY_COLLECTION_ID: z.preprocess((str) => (str === "" ? undefined : str), z.string().optional()),
   },
 
   /**
@@ -126,6 +132,8 @@ export const env = createEnv({
     AFFILIATE_LINKS: process.env.AFFILIATE_LINKS,
     TCGPLAYER_AFFILIATE_URL: process.env.TCGPLAYER_AFFILIATE_URL,
     CARDKINGDOM_PARTNER_ID: process.env.CARDKINGDOM_PARTNER_ID,
+    COLLECTION_SUMMARY_TOKEN: process.env.COLLECTION_SUMMARY_TOKEN,
+    COLLECTION_SUMMARY_COLLECTION_ID: process.env.COLLECTION_SUMMARY_COLLECTION_ID,
     NEXT_PUBLIC_DONATION_URL: process.env.NEXT_PUBLIC_DONATION_URL,
   },
   /**
