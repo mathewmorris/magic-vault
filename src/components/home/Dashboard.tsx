@@ -117,7 +117,8 @@ export default function Dashboard({ name }: { name?: string | null }) {
         <Stat label="Total value" value={totalCents === null ? null : formatUsd(totalCents)} />
       </section>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      {/* grid-cols-1 so a long name can't widen the column past a phone screen. */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ListPanel title="Your collections" seeAllHref="/collections">
           {collections.isLoading ? (
             <Spinner label="Loading collections" />
@@ -141,7 +142,7 @@ export default function Dashboard({ name }: { name?: string | null }) {
                       onFocus={() => prefetchCollection(collection)}
                       className="flex items-center justify-between gap-4 py-3 hover:text-pink-600 dark:hover:text-pink-300"
                     >
-                      <span className="truncate font-medium">{collection.name ?? "My Collection"}</span>
+                      <span className="min-w-0 truncate font-medium">{collection.name ?? "My Collection"}</span>
                       <span className={`shrink-0 text-sm ${mutedText}`}>
                         {value ? formatUsd(value.totalCents) : "No cards yet"}
                       </span>
