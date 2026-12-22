@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import AddCardPicker, { type NameKeys, type PickedName, type PrintingRow } from "~/components/AddCardPicker";
 import { chip, iconButton, textInput } from "~/components/collection/ui";
@@ -10,6 +10,7 @@ import { boardLabel } from "~/utils/deck/deckCardView";
 import { searchInputProps } from "~/components/searchInputProps";
 import { isFeatureEnabled } from "~/utils/featureFlags";
 import { useLockPageScroll } from "~/utils/useLockPageScroll";
+import { useSheetAboveKeyboard } from "~/utils/useSheetAboveKeyboard";
 import { useSwipeDownToClose } from "~/utils/useSwipeDownToClose";
 
 type DeckAddPanelProps = {
@@ -63,6 +64,15 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
   useLockPageScroll();
   // On a phone or tablet the panel is a sheet: swipe it down to close it.
   const swipeRef = useSwipeDownToClose(onClose);
+  // And with the keyboard up it sits right on top of it, so the search box stays in view.
+  const keyboardRef = useSheetAboveKeyboard();
+  const sheetRef = useCallback(
+    (el: HTMLElement | null) => {
+      swipeRef(el);
+      keyboardRef(el);
+    },
+    [swipeRef, keyboardRef],
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => setName(input.trim()), SEARCH_DELAY_MS);
@@ -108,7 +118,7 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
 
   return (
     <aside
-      ref={swipeRef}
+      ref={sheetRef}
       aria-label="Add cards"
       className="fixed inset-x-0 bottom-0 z-40 flex h-[75vh] flex-col gap-3 rounded-t-2xl border-t border-gray-200 bg-white p-4 shadow-2xl lg:sticky lg:top-36 lg:z-0 lg:h-auto lg:max-h-[calc(100vh-10rem)] lg:rounded-2xl lg:border lg:shadow-sm dark:border-gray-800 dark:bg-gray-950"
     >

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import AddCardPicker, { type NameKeys, type PickedName } from "~/components/AddCardPicker";
 import { mutedText } from "~/components/home/styles";
 import { iconButton, textInput } from "./ui";
@@ -9,6 +9,7 @@ import { searchInputProps } from "~/components/searchInputProps";
 import { isFeatureEnabled } from "~/utils/featureFlags";
 import { type Finish } from "~/utils/price";
 import { useLockPageScroll } from "~/utils/useLockPageScroll";
+import { useSheetAboveKeyboard } from "~/utils/useSheetAboveKeyboard";
 import { useSwipeDownToClose } from "~/utils/useSwipeDownToClose";
 
 type AddCardsPanelProps = {
@@ -40,6 +41,15 @@ export default function AddCardsPanel({ collectionId, owned, onAdd, onClose }: A
   useLockPageScroll();
   // On a phone or tablet the panel is a sheet: swipe it down to close it.
   const swipeRef = useSwipeDownToClose(onClose);
+  // And with the keyboard up it sits right on top of it, so the search box stays in view.
+  const keyboardRef = useSheetAboveKeyboard();
+  const sheetRef = useCallback(
+    (el: HTMLElement | null) => {
+      swipeRef(el);
+      keyboardRef(el);
+    },
+    [swipeRef, keyboardRef],
+  );
 
   // Read by the search delay without re-running it when a printing is picked.
   const pickedNow = useRef(picked);
@@ -65,7 +75,7 @@ export default function AddCardsPanel({ collectionId, owned, onAdd, onClose }: A
 
   return (
     <aside
-      ref={swipeRef}
+      ref={sheetRef}
       aria-label="Add cards"
       className="fixed inset-x-0 bottom-0 z-40 flex h-[75vh] flex-col gap-3 rounded-t-2xl border-t border-gray-200 bg-white p-4 shadow-2xl lg:sticky lg:top-36 lg:z-0 lg:h-auto lg:max-h-[calc(100vh-10rem)] lg:rounded-2xl lg:border lg:shadow-sm dark:border-gray-800 dark:bg-gray-950"
     >
