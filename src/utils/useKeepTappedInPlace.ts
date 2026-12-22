@@ -18,12 +18,22 @@ export function useKeepTappedInPlace(root: HTMLElement | null, enabled = true) {
     if (!enabled || !root || typeof ResizeObserver === "undefined") return;
 
     let anchor: Anchor | null = null;
+    // The block holding what you tapped. A line above the tap can change inside a card
+    // without the card or the page changing size (its neighbor in the row is taller),
+    // so that block is watched too.
+    let watched: Element | null = null;
 
     const remember = (event: Event) => {
       const target = event.target instanceof Element ? event.target : null;
       if (!target || !root.contains(target)) return;
       const el = target.closest("[data-keep-in-place], li") ?? target;
       anchor = { el, top: el.getBoundingClientRect().top, until: Date.now() + KEEP_IN_PLACE_MS };
+      const block = el.parentElement && el.parentElement !== root ? el.parentElement : null;
+      if (block !== watched) {
+        if (watched) observer.unobserve(watched);
+        if (block) observer.observe(block);
+        watched = block;
+      }
     };
 
     const settle = () => {
