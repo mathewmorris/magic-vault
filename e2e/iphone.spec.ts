@@ -152,6 +152,8 @@ for (const user of ["Nova", "Casey", "Dana", "Vic"]) {
     await signIn(page, user);
     await expectFits(page, `${user} home`);
     await shot(page, `iphone-home-${user.toLowerCase()}`);
+    await page.getByRole("region", { name: "Your collections" }).scrollIntoViewIfNeeded();
+    await shot(page, `iphone-home-lists-${user.toLowerCase()}`);
     for (const path of ["/collections", "/decks"]) {
       await page.goto(path);
       await expectFits(page, `${user} ${path}`);
