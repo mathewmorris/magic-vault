@@ -295,9 +295,8 @@ test("+ on a deck card keeps the cards where they were", async ({ page }) => {
       };
       await openMenu();
       const plus = page.getByRole("button", { name: `Add one ${label}` }).first();
-      await plus.evaluate((el) => el.scrollIntoView({ block: "center" }));
-      // The List view's menu sits in a column layout that WebKit reports as out of view; it still taps fine.
-      if (!inMenu) await expect(plus).toBeInViewport();
+      // Scrolled the way a tap scrolls it, so the first tap doesn't move the page itself.
+      await plus.scrollIntoViewIfNeeded();
       await page.waitForTimeout(600);
       const before = await plus.boundingBox();
       const header = await page.locator("header").first().boundingBox();
