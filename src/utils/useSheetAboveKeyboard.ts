@@ -30,7 +30,8 @@ export function useSheetAboveKeyboard() {
       const covered = Math.round(window.innerHeight - (screen.offsetTop + screen.height));
       if (covered >= KEYBOARD_MIN_PX) {
         sheet.style.bottom = `${covered}px`;
-        sheet.style.height = `min(75vh, ${Math.max(0, Math.floor(screen.height - TOP_GAP_PX))}px)`;
+        // Its usual three quarters of the screen, or less if the keyboard leaves less.
+        sheet.style.height = `${Math.max(0, Math.floor(Math.min(window.innerHeight * 0.75, screen.height - TOP_GAP_PX)))}px`;
         sheet.dataset.keyboard = "up";
       } else {
         sheet.style.bottom = "";
