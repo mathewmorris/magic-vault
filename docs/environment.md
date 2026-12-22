@@ -49,6 +49,8 @@ All off when unset.
 | `AFFILIATE_LINKS` | `on` or `off` (default `off`). Turns affiliate tracking on buy links. While off, buy links use Scryfall's own store links and no disclosure shows. |
 | `TCGPLAYER_AFFILIATE_URL` | TCGplayer tracking link (`https://`). The product page goes on the end as `?u=`. Used only while `AFFILIATE_LINKS=on`. |
 | `CARDKINGDOM_PARTNER_ID` | Card Kingdom partner ID, sent as `?partner=`. Used only while `AFFILIATE_LINKS=on`. |
+| `COLLECTION_SUMMARY_TOKEN` | Turns on the read-only `GET /api/collection-summary` endpoint (a collection's value and biggest price moves, for a personal dashboard). A secret of at least 32 characters, sent as `Authorization: Bearer <token>`. Never put it in a URL. Needs `COLLECTION_SUMMARY_COLLECTION_ID` too. |
+| `COLLECTION_SUMMARY_COLLECTION_ID` | The id of the one collection that endpoint summarizes. The request can't choose another. Unset or blank, or a missing or too-short token, and the endpoint answers 404. |
 | `JUDGE_CALL_GITHUB_TOKEN` | A fine-grained GitHub token with Issues read and write. With it, Judge Call reports are filed as GitHub issues. Without it they're only saved in the database. |
 | `JUDGE_CALL_GITHUB_REPO` | `owner/name` to file reports in. Defaults to this repo. |
 | `JUDGE_CALL_GITHUB_ON_PREVIEW` | `on` lets previews and test users file real issues too. Off, previews never file, even if a token reaches them. |
