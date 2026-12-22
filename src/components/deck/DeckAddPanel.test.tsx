@@ -95,8 +95,43 @@ test("keeps the search when the add fails", async () => {
   fireEvent.click(screen.getByRole("button", { name: /^Add Sol Ring/ }));
 
   await waitFor(() => expect(screen.queryByText(/Added Sol Ring/)).toBeNull());
-  expect(box.value).toBe("sol ring");
+  await waitFor(() => expect(box.value).toBe("sol ring"));
   expect(screen.getByRole("button", { name: /^Add Sol Ring/ })).toBeTruthy();
+});
+
+test("empties the box on the tap itself, before the add lands", async () => {
+  // A slow add: on a phone, waiting for the answer let the keyboard touch the
+  // box first, and then it never cleared (Reid, Dec 19).
+  const onAdd = jest.fn(() => new Promise<void>(() => undefined));
+  const box = renderPanel(onAdd);
+  await search(box, "sol ring");
+
+  fireEvent.click(screen.getByRole("button", { name: /^Add Sol Ring/ }));
+
+  expect(box.value).toBe("");
+  expect(document.activeElement).toBe(box);
+  expect(screen.queryByRole("button", { name: /^Add Sol Ring/ })).toBeNull();
+});
+
+test("a failed add leaves new typing alone", async () => {
+  let fail: () => void = () => undefined;
+  const onAdd = jest.fn(
+    () =>
+      new Promise<void>((_, reject) => {
+        fail = () => reject(new Error("nope"));
+      }),
+  );
+  const box = renderPanel(onAdd);
+  await search(box, "sol ring");
+
+  fireEvent.click(screen.getByRole("button", { name: /^Add Sol Ring/ }));
+  fireEvent.change(box, { target: { value: "arcane" } });
+  await act(() => {
+    fail();
+    return Promise.resolve();
+  });
+
+  expect(box.value).toBe("arcane");
 });
 
 test("leaves new typing alone if the add lands after it", async () => {

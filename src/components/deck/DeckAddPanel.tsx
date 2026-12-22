@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import AddCardPicker, { type PickedName, type PrintingRow } from "~/components/AddCardPicker";
+import { flushSync } from "react-dom";
+import AddCardPicker, { type NameKeys, type PickedName, type PrintingRow } from "~/components/AddCardPicker";
 import { chip, iconButton, textInput } from "~/components/collection/ui";
 import { mutedText } from "~/components/home/styles";
-import { type DeckBoard } from "~/utils/deck/checkDeck";
+import { FORMAT_LABELS, isDeckFormat, type DeckBoard } from "~/utils/deck/checkDeck";
 import { boardLabel } from "~/utils/deck/deckCardView";
 import { searchInputProps } from "~/components/searchInputProps";
 import { isFeatureEnabled } from "~/utils/featureFlags";
@@ -49,7 +50,10 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
   const [last, setLast] = useState<LastAdded | null>(null);
   const nextKey = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
-  // Mirrors `input` so an add that lands later can tell whether the box changed meanwhile.
+  // Arrow keys and Enter in the box move through the names (forgiving search).
+  const keys = useRef<NameKeys | null>(null);
+  const suggest = isFeatureEnabled("addSuggest");
+  // Mirrors `input` so a failed add can tell whether the box changed meanwhile.
   const inputNow = useRef(input);
   useEffect(() => {
     inputNow.current = input;
@@ -69,24 +73,32 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
 
   function add(card: PrintingRow) {
     const typed = input;
+    const wasPicked = picked;
     const key = nextKey.current++;
     setLast({ key, cardId: card.id, label: printingLabel(card), board: target });
+    // Empty the box on the tap itself, before the server answers, and only then
+    // focus it. Waiting for the answer left a gap where a phone keyboard could
+    // touch the box (finishing a word, putting it back on focus), and then the
+    // box never cleared on phones (Reid, Dec 19). Clearing before focus also
+    // keeps the keyboard from picking the old word back up.
+    flushSync(() => {
+      setInput("");
+      setName("");
+      setPicked(null);
+    });
+    inputNow.current = "";
     // Keep the box focused so the next card can be typed straight away.
     inputRef.current?.focus();
-    onAdd(card.id, target).then(
-      () => {
-        // Clear only if nothing new was typed while the add was in flight.
-        if (inputNow.current === typed) {
-          setInput("");
-          setName("");
-          setPicked(null);
-        }
-      },
-      () => {
-        // Failed add: keep the search so it can be tried again.
-        setLast((current) => (current?.key === key ? null : current));
-      },
-    );
+    onAdd(card.id, target).then(undefined, () => {
+      // Failed add: put the search back so it can be tried again, unless
+      // something new was typed meanwhile.
+      setLast((current) => (current?.key === key ? null : current));
+      if (inputNow.current === "") {
+        setInput(typed);
+        setName(typed.trim());
+        setPicked(wasPicked);
+      }
+    });
   }
 
   function undo(item: LastAdded) {
@@ -137,6 +149,9 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
           setInput(e.target.value);
           setPicked(null);
         }}
+        onKeyDown={(e) => {
+          if (suggest && keys.current?.(e.key)) e.preventDefault();
+        }}
       />
 
       <p role="status" className={`flex min-h-[1.25rem] items-baseline gap-1.5 text-sm ${mutedText}`}>
@@ -170,6 +185,8 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
           addLabel={(card) => `Add ${printingLabel(card)} to ${boardLabel(target, format)}`}
           onAdd={add}
           elsewhere={isFeatureEnabled("deckCopies") ? { skipDeckId: deckId } : undefined}
+          suggest={suggest ? { format, formatLabel: isDeckFormat(format) ? FORMAT_LABELS[format] : undefined } : undefined}
+          keys={keys}
         />
       </div>
     </aside>

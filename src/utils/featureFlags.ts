@@ -124,6 +124,39 @@ const FLAG_ENV = {
    * and off in production until it's turned on there.
    */
   cardCopiesByPrinting: "NEXT_PUBLIC_FEATURE_CARD_COPIES_BY_PRINTING",
+  /**
+   * A card back per look (Mat, Dec 20 2026): the back that holds a card's
+   * place while its picture loads is a Magic Vault sleeve drawn for the look
+   * you're in, and one look shows the real Magic back instead
+   * (src/components/cardBacks). Settings shows all three. Needs themes on.
+   * Follows aiScanDebug while unset, so it's on in previews and off in
+   * production until it's turned on there.
+   */
+  cardBacks: "NEXT_PUBLIC_FEATURE_CARD_BACKS",
+  /**
+   * Forgiving card search in the add-cards panels (Mat, Dec 19): finds names
+   * spelled a bit off, lists your own cards first, puts cards legal in a
+   * deck's format before the rest, and the arrow keys and Enter move through
+   * the names. Follows aiScanDebug while unset, so it's on in previews and
+   * off in production until it's turned on there.
+   */
+  addSuggest: "NEXT_PUBLIC_FEATURE_ADD_SUGGEST",
+  /**
+   * Foil and non-foil copies of one card side by side in a collection
+   * (issue 182, Reid): "+ Foil" on a card adds a foil copy next to the
+   * non-foil one, "Make 1 foil" splits one copy off, and the add panel can add
+   * a printing as foil. Follows aiScanDebug while unset, so it's on in
+   * previews and off in production until it's turned on there.
+   */
+  splitFinishes: "NEXT_PUBLIC_FEATURE_SPLIT_FINISHES",
+  /**
+   * "+1" on a deck card you already own enough of (issue 198, Reid): adds
+   * one more copy to the deck page's collection, so you can log extra copies
+   * without leaving the deck. Needs deckToCollection too. Follows aiScanDebug
+   * while unset, so it's on in previews and off in production until it's
+   * turned on there.
+   */
+  deckAddCopies: "NEXT_PUBLIC_FEATURE_DECK_ADD_COPIES",
 } as const;
 
 export type FeatureFlag = keyof typeof FLAG_ENV;
@@ -155,6 +188,10 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     scanSymbolSized: process.env.NEXT_PUBLIC_FEATURE_SCAN_SYMBOL_SIZED,
     deckSharing: process.env.NEXT_PUBLIC_FEATURE_DECK_SHARING,
     cardCopiesByPrinting: process.env.NEXT_PUBLIC_FEATURE_CARD_COPIES_BY_PRINTING,
+    cardBacks: process.env.NEXT_PUBLIC_FEATURE_CARD_BACKS,
+    addSuggest: process.env.NEXT_PUBLIC_FEATURE_ADD_SUGGEST,
+    splitFinishes: process.env.NEXT_PUBLIC_FEATURE_SPLIT_FINISHES,
+    deckAddCopies: process.env.NEXT_PUBLIC_FEATURE_DECK_ADD_COPIES,
   };
 }
 
@@ -174,6 +211,10 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   scanSymbolSized: "aiScanDebug",
   deckSharing: "aiScanDebug",
   cardCopiesByPrinting: "aiScanDebug",
+  cardBacks: "aiScanDebug",
+  addSuggest: "aiScanDebug",
+  splitFinishes: "aiScanDebug",
+  deckAddCopies: "aiScanDebug",
 };
 
 /** Flags that are on while their own variable is unset (or blank). */

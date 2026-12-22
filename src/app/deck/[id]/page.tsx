@@ -223,6 +223,8 @@ export default function DeckPage() {
   const collectionTarget = useCollectionTarget(
     deckToCollection && deckQuery.data?.isOwner === true && ownershipQuery.isSuccess,
   );
+  // "+1" on a card you own enough of (issue 198, Reid), same deal.
+  const deckAddCopies = deckToCollection && isFeatureEnabled("deckAddCopies");
   const [addingMissing, setAddingMissing] = useState<ReadonlySet<string>>(new Set());
 
   // A need count's one tap: the copies you're short of go to the picked collection.
@@ -719,8 +721,8 @@ export default function DeckPage() {
 
               <section ref={setCardsSection} aria-label="Cards" className="flex flex-col gap-4">
                 <h2 className="sr-only">Cards</h2>
-                {canAddToCollection && owned && (owned.missing > 0 || (deckCopies && missingBarShown)) && (
-                  <MissingCardsBar missing={owned.missing} collection={collectionTarget} />
+                {canAddToCollection && owned && (owned.missing > 0 || deckAddCopies || (deckCopies && missingBarShown)) && (
+                  <MissingCardsBar missing={owned.missing} collection={collectionTarget} addCopies={deckAddCopies} />
                 )}
                 <DeckCardList
                   cards={deck.cards}
@@ -748,6 +750,11 @@ export default function DeckPage() {
                       : undefined
                   }
                   onAddMissing={canAddToCollection && collectionTarget.target ? (card) => void addMissing(card) : undefined}
+                  onAddCopy={
+                    canAddToCollection && deckAddCopies && collectionTarget.target
+                      ? (card) => void addMissing(card)
+                      : undefined
+                  }
                   addMissingTo={collectionTarget.targetName}
                   addingMissing={addingMissing}
                 />

@@ -7,7 +7,15 @@ import {
 } from "~/server/api/trpc";
 import { affiliateConfig } from "~/server/affiliate";
 import { buildCardSearch, type CardSearchRow } from "~/server/search/buildCardSearch";
-import { buildNameSearch, setReadings, type AddQuery, type NameRow } from "~/server/search/addSearch";
+import {
+    buildHistorySearch,
+    buildNameSearch,
+    buildSuggestSearch,
+    setReadings,
+    type AddQuery,
+    type NameRow,
+    type SuggestRow,
+} from "~/server/search/addSearch";
 import { cacheScryfallCards } from "~/server/scryfall/cacheCards";
 import {
     isScryfallFallbackEnabled,
@@ -32,6 +40,9 @@ export const PRICE_HISTORY_LIMIT = 400;
 export const ADD_NAMES_PAGE = 20;
 /** Names from a set-code reading ("swiftfoot cma") shown above the rest. */
 const ADD_SET_NAMES = 10;
+
+/** Most names from your own collections and decks at the top of the forgiving search. */
+const ADD_HISTORY_NAMES = 5;
 /** Printings per page in the add panels' second step. */
 export const ADD_PRINTINGS_PAGE = 30;
 
@@ -46,6 +57,8 @@ const addRowSelect = {
     released_at: true,
     image_uris: true,
     card_faces: true,
+    // So the collection's add panel can offer "+ Foil" (issue 182).
+    finishes: true,
 } as const;
 
 /** The columns the card page's printings list reads. */
@@ -149,15 +162,6 @@ export const cardRouter = createTRPCRouter({
                 message: "Couldn't load rulings right now",
             });
         }),
-    findMany: publicProcedure.input(z.object({ cardIds: z.string().array() })).query(async ({ ctx, input }) => {
-        const cards = await ctx.prisma.card.findMany({
-            where: {
-                id: { in: input.cardIds },
-            }
-        })
-
-        return cards;
-    }),
     search: publicProcedure
         .meta({ description: "Searching for card based on name alone.", })
         .input(
@@ -184,6 +188,9 @@ export const cardRouter = createTRPCRouter({
                 orderBy: {
                     id: 'asc',
                 },
+                // Only what the search results and the scanner show. A full
+                // Card row is ~3.8 KB, and this returns up to 101 of them.
+                select: { id: true, name: true, image_uris: true, card_faces: true },
             });
             let items = await findLocal();
 
@@ -219,16 +226,35 @@ export const cardRouter = createTRPCRouter({
             z.object({
                 q: z.string().trim().min(2).max(200),
                 cursor: z.number().int().min(0).max(2000).nullish(),
+                // The forgiving search (addSuggest flag, Mat Dec 19): names
+                // spelled a bit off, your own cards first, and in a deck the
+                // cards legal in its format before the rest.
+                suggest: z.boolean().optional(),
+                format: z.string().max(40).optional(),
             }),
         )
         .query(async ({ ctx, input }) => {
             const { q } = input;
             const offset = input.cursor ?? 0;
+            const suggest = input.suggest === true;
             const plainSearch = () =>
-                ctx.prisma.$queryRaw<NameRow[]>(
-                    buildNameSearch({ name: q }, { limit: ADD_NAMES_PAGE + 1, offset }),
+                ctx.prisma.$queryRaw<(NameRow & Partial<SuggestRow>)[]>(
+                    suggest
+                        ? buildSuggestSearch(q, { limit: ADD_NAMES_PAGE + 1, offset, format: input.format })
+                        : buildNameSearch({ name: q }, { limit: ADD_NAMES_PAGE + 1, offset }),
                 );
             let plain = await plainSearch();
+
+            // Names from your own collections and decks, first on the first
+            // page and left out of every page after.
+            const userId = ctx.session?.user?.id;
+            const history: SuggestRow[] =
+                suggest && userId
+                    ? await ctx.prisma.$queryRaw<SuggestRow[]>(
+                          buildHistorySearch(userId, q, { limit: ADD_HISTORY_NAMES, format: input.format }),
+                      )
+                    : [];
+            const historyNames = new Set(history.map((row) => row.name));
 
             // "swiftfoot cma" or "cma 233": names from that set go near the
             // top, and picking one opens just that set's printings.
@@ -272,9 +298,15 @@ export const cardRouter = createTRPCRouter({
             plain = plain.slice(0, ADD_NAMES_PAGE);
             const typed = q.toLowerCase();
             const exact = plain.filter((row) => row.name.toLowerCase() === typed);
-            const rest = plain.filter((row) => row.name.toLowerCase() !== typed);
-            const ordered = [
-                ...exact.map((row) => ({ row, query: undefined })),
+            const rest = plain.filter((row) => row.name.toLowerCase() !== typed && !historyNames.has(row.name));
+            const mine = offset === 0 ? history.filter((row) => row.name.toLowerCase() !== typed) : [];
+            const exactNames = new Set(exact.map((row) => row.name));
+            // Your own names first (Mat: "history matches first, then others"),
+            // the exact name leading each group.
+            const ordered: { row: NameRow & Partial<SuggestRow>; query: AddQuery | undefined; yours?: boolean }[] = [
+                ...exact.filter((row) => historyNames.has(row.name)).map((row) => ({ row, query: undefined, yours: true })),
+                ...mine.filter((row) => !exactNames.has(row.name)).map((row) => ({ row, query: undefined, yours: true })),
+                ...exact.filter((row) => !historyNames.has(row.name)).map((row) => ({ row, query: undefined })),
                 ...fromSet,
                 ...rest.map((row) => ({ row, query: undefined })),
             ];
@@ -285,7 +317,7 @@ export const cardRouter = createTRPCRouter({
             });
             const byId = new Map(cards.map((card) => [card.id, card]));
             return {
-                items: ordered.flatMap(({ row, query }) => {
+                items: ordered.flatMap(({ row, query, yours }) => {
                     const card = byId.get(row.id);
                     if (!card) return [];
                     return [{
@@ -295,6 +327,10 @@ export const cardRouter = createTRPCRouter({
                         set: query?.set ?? null,
                         number: query?.number ?? null,
                         card,
+                        /** In your own collections or decks (forgiving search only). */
+                        yours: yours === true,
+                        /** Legal in the deck's format; null when not asked or not known. */
+                        legal: row.legal ?? null,
                     }];
                 }),
                 nextCursor: hasMore ? offset + ADD_NAMES_PAGE : null,

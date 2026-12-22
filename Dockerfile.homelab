@@ -1,4 +1,4 @@
-# Production image for the homelab (bananajuice). See docs/homelab.md.
+# Production image for self-hosting with compose.homelab.yaml. See docs/self-hosting.md.
 # The plain Dockerfile next to this one is the local dev setup (npm run dev).
 # Debian, not Alpine: the picture indexer (npm run embed:cards) uses
 # onnxruntime-node, which ships glibc builds only.
@@ -29,7 +29,7 @@ ENV NEXT_PUBLIC_FEATURE_AI_SCAN=$NEXT_PUBLIC_FEATURE_AI_SCAN \
     NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG=$NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG
 
 # Env vars are checked when the server starts, not at build time, so the image
-# holds no secrets. bananajuice has 4 GB of RAM, so cap the build's heap.
+# holds no secrets. A small home server may have 4 GB of RAM, so cap the build's heap.
 ENV SKIP_ENV_VALIDATION=true \
     NEXT_TELEMETRY_DISABLED=1 \
     NODE_OPTIONS=--max-old-space-size=2048
