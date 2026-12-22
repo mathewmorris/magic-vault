@@ -271,13 +271,22 @@ test("+ on a deck card keeps the cards where they were", async ({ page }) => {
     await page.waitForLoadState("networkidle");
 
     const views = page.getByRole("group", { name: "View" });
-    for (const view of ["Cards", "Art", "List"]) {
+    // Counterspell too: the test user owns fewer than the deck will want, so its
+    // badge turns into a shortfall ("own 1 of 2 · add") as you tap, the case
+    // Mat hit (1 of 4 owned).
+    const runs = [
+      { view: "Cards", card: "Lightning Bolt" },
+      { view: "Cards", card: "Counterspell" },
+      { view: "Art", card: "Lightning Bolt" },
+      { view: "List", card: "Lightning Bolt" },
+    ];
+    for (const { view, card } of runs) {
       const viewButton = views.getByRole("button", { name: view, exact: true });
       if (!(await viewButton.count())) continue;
       await viewButton.click();
       await page.waitForTimeout(500);
-      // Lightning Bolt sits top left in the grid views; the card under it is what a slipped thumb hits.
-      const label = "Lightning Bolt (Main deck)";
+      // The cards under and beside it are what a slipped thumb hits.
+      const label = `${card} (Main deck)`;
       const inMenu = view === "List";
       const openMenu = async () => {
         if (!inMenu) return;
@@ -311,20 +320,21 @@ test("+ on a deck card keeps the cards where they were", async ({ page }) => {
       const headerAfter = await page.locator("header").first().boundingBox();
       const result = {
         view,
+        card,
         plusBefore: before?.y,
         plusAfterEachTap: tops,
         headerHeight: [header?.height, headerAfter?.height],
         cardsBefore,
         cardsAfter,
       };
-      note(`plus ${view}`, result);
-      await shot(page, `iphone-deck-plus-${view.toLowerCase()}`);
+      note(`plus ${view} ${card}`, result);
+      await shot(page, `iphone-deck-plus-${view.toLowerCase()}-${card.toLowerCase().replace(/\W+/g, "-")}`);
       if (inMenu) await page.keyboard.press("Escape");
       for (const top of tops) {
-        expect.soft(Math.abs(top - (before?.y ?? 0)), `+ moved on screen in ${view} view`).toBeLessThan(2);
+        expect.soft(Math.abs(top - (before?.y ?? 0)), `+ on ${card} moved on screen in ${view} view`).toBeLessThan(2);
       }
       cardsBefore.forEach((top, i) =>
-        expect.soft(Math.abs((cardsAfter[i] ?? top) - top), `card ${i + 1} moved in ${view} view`).toBeLessThan(2),
+        expect.soft(Math.abs((cardsAfter[i] ?? top) - top), `card ${i + 1} moved after + on ${card} in ${view} view`).toBeLessThan(2),
       );
       // Back to 1 for the next view.
       for (let i = 0; i < 3; i++) {
