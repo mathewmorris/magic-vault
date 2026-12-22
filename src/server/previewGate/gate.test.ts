@@ -1,4 +1,5 @@
 import {
+  areCodesSetUp,
   closedDoorHtml,
   codeOwner,
   isAutomation,
@@ -31,14 +32,14 @@ describe("isPreviewGateOn", () => {
 });
 
 describe("isOpenPath", () => {
-  test("lets Vercel's own paths and the door through", () => {
-    for (const path of ["/.well-known/vercel-user-meta", "/_vercel/insights/view", "/api/preview-pass"]) {
+  test("lets Vercel's own paths, the door and the logo through", () => {
+    for (const path of ["/.well-known/vercel-user-meta", "/_vercel/insights/view", "/api/preview-pass", "/magicvault-logo.png"]) {
       expect(isOpenPath(path)).toBe(true);
     }
   });
 
   test("never matches the app's pages or API", () => {
-    for (const path of ["/", "/preview-login", "/api/preview-login", "/api/preview-passx", "/api/preview-pass/x", "/api/trpc/x", "/_next/static/a.js", "/_vercelx"]) {
+    for (const path of ["/", "/preview-login", "/api/preview-login", "/api/preview-passx", "/api/preview-pass/x", "/api/trpc/x", "/_next/static/a.js", "/_next/image", "/_vercelx", "/x/magicvault-logo.png"]) {
       expect(isOpenPath(path)).toBe(false);
     }
   });
@@ -114,15 +115,30 @@ describe("passes", () => {
 });
 
 describe("closedDoorHtml", () => {
+  const env = { PREVIEW_PASSCODES: "mat=blue moose pancakes", NEXTAUTH_SECRET: SECRET };
+
   test("is a code box that posts to the door, with no link out", () => {
-    const html = closedDoorHtml();
+    const html = closedDoorHtml({ env });
     expect(html).toContain('action="/api/preview-pass"');
     expect(html).toContain('name="code"');
     expect(html).not.toContain("http");
-    expect(html).not.toContain("didn't work");
+    expect(html).not.toContain('class="note"');
   });
 
   test("says so after a wrong code", () => {
-    expect(closedDoorHtml("wrong")).toContain("That code didn't work");
+    const html = closedDoorHtml({ wrongCode: true, env });
+    expect(html).toContain("That code didn't work");
+    expect(html).not.toContain("No preview codes are set up");
+  });
+
+  test("says so when no code could work, without giving any away", () => {
+    for (const shut of [{}, { ...env, PREVIEW_PASSCODES: "mat=short" }, { ...env, NEXTAUTH_SECRET: undefined }]) {
+      expect(areCodesSetUp(shut)).toBe(false);
+      const html = closedDoorHtml({ wrongCode: true, env: shut });
+      expect(html).toContain("No preview codes are set up on this build yet");
+      expect(html).toContain("That code didn't work");
+      expect(html).not.toContain("moose");
+    }
+    expect(areCodesSetUp(env)).toBe(true);
   });
 });

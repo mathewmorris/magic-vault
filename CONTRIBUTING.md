@@ -87,7 +87,7 @@ Either way, it's at http://localhost:3000. The tRPC API explorer is at http://lo
 ### 4. Sign in
 
 - **Email link:** type any email on the sign-in page, then open the link from Mailcatcher at http://localhost:1080.
-- **Test users, like on previews:** add `VERCEL_ENV=preview PREVIEW_LOGIN=on` in front of `npm run dev` (or put both in `.env.local`). **Sign in** then opens `/preview-login`, where you pick one of four test users with ready-made collections and decks. This is the same switch the CI browser tests use.
+- **Test users, like on previews:** add `VERCEL_ENV=preview PREVIEW_LOGIN=on` in front of `npm run dev` (or put both in `.env.local`). **Select user** at the top then takes the place of Sign in and Sign out. It opens `/preview-login`, where you pick one of four test users with ready-made collections and decks. This is the same switch the CI browser tests use.
 
 Google, Discord and GitHub sign-in won't work locally. The placeholder IDs aren't real OAuth apps.
 
@@ -189,7 +189,7 @@ Magic Vault is unofficial Fan Content permitted under the [Wizards of the Coast 
 1. **Branch off `main`** and keep the PR about one thing. Small PRs get reviewed faster.
 2. **Run the checks** before you push: `npm run lint`, `npx tsc --noEmit` and `npm test`. Touched the database or a tRPC router? Run `npm run test:integration` too.
 3. **Open the PR and fill in the template**: before and after, the issue it closes, how you tested it.
-4. **Try it on the preview.** Vercel posts a preview link on the PR. Sign in there as a test user and click through what you changed. The Look check workflow also walks the preview and saves screenshots as an artifact.
+4. **Try it on the preview.** Vercel posts a preview link on the PR. It asks for a preview code first. Then pick a test user and click through what you changed. The Look check workflow also walks the preview and saves screenshots as an artifact.
 5. **Add screenshots for anything visual**, taken from the preview. Phone width too if the layout changed.
 6. **Get CI green.** On every PR it runs lint, unit tests and a build, integration tests, a browser run of the scanner, the Collections, Decks and cards, Judge Call, Link previews and Preview login guard browser tests, and Rulings when app code changes. The Scryfall broker tests and the homelab picture index check only run when their files change.
 7. **Mat reviews and merges.** PRs are squash-merged into `main`.

@@ -38,6 +38,14 @@ export function isPreviewLoginAllowedFor(
   }
 }
 
+/** The same check for server pages, which read the host from headers(). */
+export function isPreviewLoginOnHost(
+  host: string | null,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return isPreviewLoginEnabled(env) && !isProductionHost(host ?? "");
+}
+
 export function isProductionHost(host: string): boolean {
   return PRODUCTION_HOSTS.includes(host.toLowerCase().replace(/:\d+$/, ""));
 }

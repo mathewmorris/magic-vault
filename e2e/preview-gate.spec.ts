@@ -1,4 +1,11 @@
-import { expect, request as playwrightRequest, test, type APIRequestContext } from "@playwright/test";
+import {
+  expect,
+  request as playwrightRequest,
+  test,
+  type APIRequestContext,
+  type Browser,
+  type Page,
+} from "@playwright/test";
 
 /**
  * The preview gate (src/middleware.ts): anyone without a pass gets a closed
@@ -12,17 +19,24 @@ import { expect, request as playwrightRequest, test, type APIRequestContext } fr
  * - look-check.yml, against the real preview, with only CI's automation key
  *   (E2E_PREVIEW_KEY): strangers are turned away, the key gets in.
  *
- * Every request here goes through a fresh context with no key header, so the
- * config's x-preview-key never leaks in.
+ * Everything here starts from a fresh context with no cookies, so the key
+ * cookie the config sets up never gets a stranger in.
  */
 const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 const automationKey = process.env.E2E_GATE_KEY ?? process.env.E2E_PREVIEW_KEY;
 const code = process.env.E2E_GATE_CODE;
 
+const SHOTS = process.env.E2E_SHOTS;
+
 const HTML = { accept: "text/html,application/xhtml+xml" };
+const NO_COOKIES = { cookies: [], origins: [] };
 
 async function stranger(): Promise<APIRequestContext> {
-  return playwrightRequest.newContext({ baseURL, extraHTTPHeaders: {} });
+  return playwrightRequest.newContext({ baseURL, storageState: NO_COOKIES });
+}
+
+async function strangersBrowser(browser: Browser): Promise<Page> {
+  return (await browser.newContext({ baseURL, storageState: NO_COOKIES })).newPage();
 }
 
 test.describe("preview gate: strangers", () => {
@@ -64,10 +78,28 @@ test.describe("preview gate: strangers", () => {
     await ctx.dispose();
   });
 
-  test("automation gets in with the key header", async () => {
-    const ctx = await playwrightRequest.newContext({ baseURL, extraHTTPHeaders: { "x-preview-key": automationKey! } });
-    expect((await ctx.get("/about", { headers: HTML, maxRedirects: 0 })).status()).toBe(200);
-    await ctx.dispose();
+  test("in a browser: a wrong code stays at the door and says so", async ({ browser }, testInfo) => {
+    const page = await strangersBrowser(browser);
+    await page.goto("/decks");
+    await expect(page.getByRole("heading", { name: "Closed for now" })).toBeVisible();
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/door-${testInfo.project.name}.jpg`, type: "jpeg", quality: 82 });
+
+    await page.getByLabel("Preview code").fill("nope, not it");
+    await page.getByRole("button", { name: "Select user" }).click();
+    await expect(page.getByText("That code didn't work")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Closed for now" })).toBeVisible();
+    await page.context().close();
+  });
+
+  test("automation gets in with the key, in a header or a cookie", async () => {
+    for (const key of [
+      { "x-preview-key": automationKey! },
+      { cookie: `mv_preview_key=${encodeURIComponent(automationKey!)}` },
+    ]) {
+      const ctx = await stranger();
+      expect((await ctx.get("/about", { headers: { ...HTML, ...key }, maxRedirects: 0 })).status()).toBe(200);
+      await ctx.dispose();
+    }
   });
 });
 
@@ -84,25 +116,37 @@ test.describe("preview gate: preview code", () => {
     await ctx.dispose();
   });
 
-  test("in a browser: code, then pick Vic, and you're Vic", async ({ browser }) => {
-    const context = await browser.newContext({ baseURL, extraHTTPHeaders: {} });
-    const page = await context.newPage();
+  test("in a browser: code, pick Vic, then Select user goes back to the picker", async ({ browser }) => {
+    const page = await strangersBrowser(browser);
     await page.goto("/decks");
-    await expect(page.getByRole("heading", { name: "Closed for now" })).toBeVisible();
-
-    await page.getByLabel("Preview code").fill("nope, not it");
-    await page.getByRole("button", { name: "Select user" }).click();
-    await expect(page.getByText("That code didn't work")).toBeVisible();
-
     await page.getByLabel("Preview code").fill(code!);
     await page.getByRole("button", { name: "Select user" }).click();
     await page.waitForURL((url) => url.pathname === "/preview-login");
     await expect(page.getByRole("heading", { name: "Pick a test user" })).toBeVisible();
+    // Next resizes the logo with a request of its own, which carries no pass.
+    const logo = page.getByRole("img", { name: /^Logo/ });
+    await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
 
     await page.getByRole("button", { name: "Sign in as Vic" }).click();
     await page.waitForURL((url) => url.pathname === "/");
     const session = (await (await page.request.get("/api/auth/session")).json()) as { user?: { email?: string } };
     expect(session.user?.email).toBe("vic@preview.magic-vault.invalid");
-    await context.close();
+
+    // Inside, the header offers Select user and never Sign in or Sign out.
+    const selectUser = page.getByRole("button", { name: "Select user", exact: true });
+    await expect(selectUser).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Sign (in|out)$/ })).toHaveCount(0);
+
+    // Straight to the picker: no code again, no signing out first.
+    await selectUser.click();
+    await page.waitForURL((url) => url.pathname === "/preview-login");
+    await expect(page.getByRole("heading", { name: "Pick a test user" })).toBeVisible();
+
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Browse signed out" }).click();
+    await page.waitForURL((url) => url.pathname === "/");
+    expect(await (await page.request.get("/api/auth/session")).json()).toEqual({});
+    await expect(selectUser).toBeVisible();
+    await page.context().close();
   });
 });

@@ -26,7 +26,8 @@ jobs:
       E2E_PREVIEW_LOGIN: "on"
       # Previews are closed to anyone without a preview code (src/middleware.ts).
       # CI gets in with the automation key, the same value as
-      # PREVIEW_AUTOMATION_KEY on Vercel's Preview environment, sent as a header.
+      # PREVIEW_AUTOMATION_KEY on Vercel's Preview environment, kept in a cookie
+      # for the preview alone (playwright.config.ts).
       E2E_PREVIEW_KEY: ${{ secrets.PREVIEW_AUTOMATION_KEY }}
       E2E_LOOK_SHOTS: "1"
       E2E_SHOTS: e2e-shots

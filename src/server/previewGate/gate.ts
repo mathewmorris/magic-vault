@@ -10,8 +10,9 @@
  *    per person: `mat=some long phrase,reid=another long phrase`. Taking a
  *    name out ends that person's passes on the next deploy.
  *
- * Nothing in a link gets anyone in. Automation (the look check) sends
- * PREVIEW_AUTOMATION_KEY in the x-preview-key header, never in a link.
+ * Nothing in a link gets anyone in. Automation sends PREVIEW_AUTOMATION_KEY
+ * in the x-preview-key header, or in the mv_preview_key cookie when it drives
+ * a browser (the look check). Never in a link.
  * Nothing here runs on production.
  *
  * Runs in middleware, so this file only uses Web Crypto (no node: imports).
@@ -19,6 +20,12 @@
 
 export const PASS_COOKIE = "mv_preview_pass";
 export const KEY_HEADER = "x-preview-key";
+/**
+ * The automation key for tests that drive a browser. A browser only sends this
+ * to the preview. An extra header goes to every site the page loads from too,
+ * like Scryfall's card images, and hands them the key.
+ */
+export const KEY_COOKIE = "mv_preview_key";
 /** Passes last 30 days on a preview. */
 export const PASS_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 /** Shorter automation keys are ignored, so a placeholder can't open anything. */
@@ -45,9 +52,16 @@ export function isPreviewGateOn(env: Env = process.env): boolean {
  * - Vercel's own (the toolbar and comments check who you are through them,
  *   analytics posts to them). Vercel answers these, not the app.
  * - The door itself, which checks the code.
+ * - The logo. Next's image resizer fetches it on its own, without the visitor's
+ *   pass, so behind the gate it's a broken image. It's public on the live site.
  */
 export function isOpenPath(pathname: string): boolean {
-  return pathname.startsWith("/_vercel/") || pathname.startsWith("/.well-known/vercel") || pathname === DOOR_PATH;
+  return (
+    pathname.startsWith("/_vercel/") ||
+    pathname.startsWith("/.well-known/vercel") ||
+    pathname === DOOR_PATH ||
+    pathname === "/magicvault-logo.png"
+  );
 }
 
 /** Lowercase, single spaces: phones capitalize and add spaces on their own. */
@@ -66,6 +80,11 @@ export function parsePasscodes(raw: string | undefined): Map<string, string> {
     if (/^[a-z0-9_-]+$/.test(name) && code.length >= MIN_CODE_LENGTH) codes.set(name, code);
   }
   return codes;
+}
+
+/** False when no code could work: none are set, or there's no secret to sign passes with. */
+export function areCodesSetUp(env: Env = process.env): boolean {
+  return parsePasscodes(env.PREVIEW_PASSCODES).size > 0 && Boolean(env.NEXTAUTH_SECRET);
 }
 
 /** Whose code this is, or null. Checks every code so timing gives nothing away. */
@@ -88,7 +107,7 @@ export function sameText(a: string, b: string): boolean {
   return diff === 0;
 }
 
-/** True when the header carries the automation key. */
+/** True when the header or cookie carries the automation key. */
 export function isAutomation(candidate: string | null | undefined, env: Env = process.env): boolean {
   const key = env.PREVIEW_AUTOMATION_KEY ?? "";
   if (key.length < MIN_KEY_LENGTH || !candidate) return false;
@@ -148,11 +167,15 @@ export async function passOwner(
   return name && names.has(name) ? name : null;
 }
 
-export type ClosedDoorNote = "none" | "wrong";
-
-/** The page everyone without a pass sees. Plain HTML, so it needs nothing else from the site. */
-export function closedDoorHtml(note: ClosedDoorNote = "none"): string {
-  const message = note === "wrong" ? `<p class="note" role="alert">That code didn't work. Try again.</p>` : "";
+/**
+ * The page everyone without a pass sees. Plain HTML, so it needs nothing else
+ * from the site. Says so when no codes are set up, or every code just looks wrong.
+ */
+export function closedDoorHtml({ wrongCode = false, env = process.env }: { wrongCode?: boolean; env?: Env } = {}): string {
+  const wrong = wrongCode ? `<p class="note" role="alert">That code didn't work. Try again.</p>` : "";
+  const notSetUp = areCodesSetUp(env)
+    ? ""
+    : `<p class="note">No preview codes are set up on this build yet, so nobody can get in.</p>`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -175,8 +198,8 @@ export function closedDoorHtml(note: ClosedDoorNote = "none"): string {
 <main>
   <h1>Closed for now</h1>
   <p>This is a private test build of Magic Vault. Enter your preview code, then pick a test user (Nova, Casey, Dana or Vic) like always.</p>
-  <p>It remembers this device for 30 days.</p>
-  ${message}
+  <p>It remembers this device for 30 days on this preview link.</p>
+  ${notSetUp}${wrong}
   <form method="post" action="${DOOR_PATH}">
     <label for="code">Preview code</label>
     <input id="code" name="code" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required>

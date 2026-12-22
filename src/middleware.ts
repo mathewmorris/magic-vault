@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import {
+  KEY_COOKIE,
   KEY_HEADER,
   PASS_COOKIE,
   closedDoorHtml,
@@ -20,7 +21,7 @@ import { isProductionHost } from "~/server/previewLogin/enabled";
 export async function middleware(req: NextRequest) {
   if (!isPreviewGateOn() || isProductionHost(req.nextUrl.hostname)) return NextResponse.next();
   if (isOpenPath(req.nextUrl.pathname)) return NextResponse.next();
-  if (isAutomation(req.headers.get(KEY_HEADER))) return NextResponse.next();
+  if (isAutomation(req.headers.get(KEY_HEADER) ?? req.cookies.get(KEY_COOKIE)?.value)) return NextResponse.next();
 
   const names = new Set(parsePasscodes(process.env.PREVIEW_PASSCODES).keys());
   if (await passOwner(req.cookies.get(PASS_COOKIE)?.value, process.env.NEXTAUTH_SECRET, names)) {

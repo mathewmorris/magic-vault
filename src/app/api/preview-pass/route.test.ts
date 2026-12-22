@@ -52,7 +52,10 @@ test("a wrong code gets the door again and no cookie", async () => {
 
 test("no codes set means nobody gets in", async () => {
   delete env.PREVIEW_PASSCODES;
-  expect((await POST(post("blue moose pancakes"))).status).toBe(401);
+  const res = await POST(post("blue moose pancakes"));
+  expect(res.status).toBe(401);
+  expect(res.headers.get("set-cookie")).toBeNull();
+  expect(await res.text()).toContain("No preview codes are set up");
 });
 
 test("a post from another site is refused", async () => {

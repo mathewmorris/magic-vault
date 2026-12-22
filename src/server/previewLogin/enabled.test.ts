@@ -1,6 +1,7 @@
 import {
   isPreviewLoginAllowedFor,
   isPreviewLoginEnabled,
+  isPreviewLoginOnHost,
   isProductionHost,
   isSameOriginPost,
   previewAuthPages,
@@ -69,6 +70,20 @@ describe("isPreviewLoginAllowedFor", () => {
   test("isProductionHost ignores a port", () => {
     expect(isProductionHost("magic-vault.mathewmorris.com:443")).toBe(true);
     expect(isProductionHost("magic-vault-git-x-magicians.vercel.app")).toBe(false);
+  });
+});
+
+describe("isPreviewLoginOnHost", () => {
+  test("is on for preview hosts and off for production's, port or not", () => {
+    expect(isPreviewLoginOnHost("magic-vault-git-x-magicians.vercel.app", ON)).toBe(true);
+    expect(isPreviewLoginOnHost("magic-vault.mathewmorris.com", ON)).toBe(false);
+    expect(isPreviewLoginOnHost("magic-vault.mathewmorris.com:443", ON)).toBe(false);
+  });
+
+  test("is off when the env is, whatever the host", () => {
+    expect(isPreviewLoginOnHost("magic-vault-git-x-magicians.vercel.app", { ...ON, VERCEL_ENV: "production" })).toBe(false);
+    expect(isPreviewLoginOnHost("magic-vault-git-x-magicians.vercel.app", { VERCEL_ENV: "preview" })).toBe(false);
+    expect(isPreviewLoginOnHost(null, {})).toBe(false);
   });
 });
 

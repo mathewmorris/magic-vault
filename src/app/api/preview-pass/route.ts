@@ -48,7 +48,7 @@ export async function POST(req: Request) {
   const secret = process.env.NEXTAUTH_SECRET;
   if (!owner || !secret) {
     await new Promise((resolve) => setTimeout(resolve, WRONG_CODE_DELAY_MS));
-    return new NextResponse(closedDoorHtml("wrong"), { status: 401, headers: doorHeaders });
+    return new NextResponse(closedDoorHtml({ wrongCode: true }), { status: 401, headers: doorHeaders });
   }
 
   const url = new URL("/preview-login", req.url);
