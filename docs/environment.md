@@ -76,7 +76,7 @@ A flag is on when its value is `true`, `1`, `on` or `yes` (any case), and off ot
 | `NEXT_PUBLIC_FEATURE_CARD_BACKS` | Follows `AI_SCAN_DEBUG` | A card back per look: the back that shows while a card's picture loads is a Magic Vault sleeve for the look you're in, and Lamplight shows the real Magic back (Scryfall's). Settings shows all three. Needs themes on. |
 | `NEXT_PUBLIC_FEATURE_ADD_SUGGEST` | Follows `AI_SCAN_DEBUG` | Forgiving search in the add-cards panels: names spelled a bit off, your own cards first, cards legal in a deck's format first, arrow keys and Enter move through the names. |
 | `NEXT_PUBLIC_FEATURE_SPLIT_FINISHES` | Follows `AI_SCAN_DEBUG` | Foil and non-foil copies of one card side by side in a collection (issue 182): "+ Foil" on a card, "Make 1 foil" to split one copy off, and Add foil in the add panel. |
-| `NEXT_PUBLIC_FEATURE_DECK_ADD_ONE` | Follows `AI_SCAN_DEBUG` | "+1" next to a deck card you own too few of (Mat's note on PR 172): adds just one copy to the deck page's collection, and the count's own button says how many it adds ("add 3"). |
+| `NEXT_PUBLIC_FEATURE_DECK_COUNT_MENU` | Follows `AI_SCAN_DEBUG` | Tapping a deck card's count ("own 1 of 4") opens a menu (issue 206): +N to complete the set, +1, -1 and remove, on the picked collection's copies of that exact printing and finish. A bottom drawer on a phone. |
 | `NEXT_PUBLIC_FEATURE_THEMES` | On | The three Late Shift looks with the switcher in the nav. `off` keeps the classic look. Tailwind reads it too. |
 
 "Follows `AI_SCAN_DEBUG`" means it's on wherever the debug view is on (previews) and off in production, until it gets its own value there.
