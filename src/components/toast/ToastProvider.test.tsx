@@ -7,10 +7,15 @@ import { ToastProvider } from "./ToastProvider";
 import { DEFAULT_DURATIONS } from "./toastState";
 import { useToast } from "./useToast";
 
+const undo = jest.fn();
+
 function Trigger() {
   const toast = useToast();
   return (
     <>
+      <button type="button" onClick={() => toast.success("Removed it", { action: { label: "Undo", onClick: undo } })}>
+        with undo
+      </button>
       <button type="button" onClick={() => toast.success("Saved it")}>
         success
       </button>
@@ -39,6 +44,15 @@ describe("ToastProvider", () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  test("a toast can carry a button, like Undo, that runs and closes it", () => {
+    setup();
+    fireEvent.click(screen.getByText("with undo"));
+    expect(screen.getByRole("status").textContent).toContain("Removed it");
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   test("shows a success toast as a polite status", () => {

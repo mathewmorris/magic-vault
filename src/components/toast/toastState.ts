@@ -6,6 +6,8 @@ export type Toast = {
   message: string;
   /** How long the toast stays up, in milliseconds. */
   duration: number;
+  /** A button on the toast, like Undo. */
+  action?: { label: string; onClick: () => void };
 };
 
 export type ToastAction =
@@ -47,7 +49,8 @@ export function createToast(
   type: ToastType,
   message: string,
   duration: number = DEFAULT_DURATIONS[type],
+  action?: Toast["action"],
 ): Toast {
   counter += 1;
-  return { id: `toast-${counter}`, type, message, duration };
+  return { id: `toast-${counter}`, type, message, duration, ...(action ? { action } : {}) };
 }

@@ -26,11 +26,13 @@ export type CountMenuProps = {
   where: string;
   busy: boolean;
   onAdd: (quantity: number) => void;
+  /** Takes one copy of this printing out of the picked collection (the page's toast has Undo). */
+  onTakeOne: () => Promise<void>;
   /**
-   * Takes one copy (or, with all, every copy) of this printing out of the
-   * picked collection. Resolves to an undo when it worked.
+   * Takes the card off the deck, every copy on this board (the page's toast
+   * has Undo). Left out, there's no remove button.
    */
-  onRemove: (all: boolean) => Promise<(() => Promise<void>) | undefined>;
+  onRemoveFromDeck?: () => void;
   /** The pill's own look, and what it says ("own 1 of 4"). */
   className: string;
   children: ReactNode;
@@ -46,8 +48,10 @@ const drawerButton =
  * The deck card's count pill, as a menu (issue 206, step 1). Tap "own 1 of 4"
  * and four buttons open around it: top +3 completes the set, left -1, right
  * +1, bottom remove. On a phone the same tap opens a bottom drawer with the
- * same four. Every button changes the picked collection's copies of the deck
- * card's exact printing and finish, never the deck itself.
+ * same four. +3, -1 and +1 change the picked collection's copies of the deck
+ * card's exact printing and finish. Remove takes the card off the deck and
+ * leaves your collection alone: Mat wants taking copies out of a collection
+ * to be one at a time, with -1 (issue 206).
  */
 export default function CountMenu({
   card,
@@ -55,13 +59,13 @@ export default function CountMenu({
   where,
   busy,
   onAdd,
-  onRemove,
+  onTakeOne,
+  onRemoveFromDeck,
   className,
   children,
   pillLabel,
 }: CountMenuProps) {
   const [open, setOpen] = useState<"ring" | "drawer" | null>(null);
-  const [undo, setUndo] = useState<{ text: string; run: () => Promise<void> } | null>(null);
   const [working, setWorking] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   const drawerRef = useSwipeDownToClose(() => setOpen(null));
@@ -93,23 +97,10 @@ export default function CountMenu({
         ? `None of this printing (${printing.toLowerCase()}) in ${where} yet.`
         : `${inTarget} of this printing (${printing.toLowerCase()}) in ${where}.`;
 
-  async function remove(all: boolean) {
+  async function takeOne() {
     setWorking(true);
     try {
-      const run = await onRemove(all);
-      const count = all ? (inTarget ?? 0) : 1;
-      setUndo(run ? { text: `Took ${count} out.`, run } : null);
-    } finally {
-      setWorking(false);
-    }
-  }
-
-  async function runUndo() {
-    if (!undo) return;
-    setWorking(true);
-    try {
-      await undo.run();
-      setUndo(null);
+      await onTakeOne();
     } finally {
       setWorking(false);
     }
@@ -139,7 +130,7 @@ export default function CountMenu({
             disabled={disabled || none}
             aria-label={`Take one ${name} out of ${where}`}
             title={none ? `None of this printing in ${where}` : `Take one out of ${where}`}
-            onClick={() => void remove(false)}
+            onClick={() => void takeOne()}
           >
             -1
           </button>
@@ -158,18 +149,21 @@ export default function CountMenu({
           </button>
         );
       case "remove":
-        return (
+        return onRemoveFromDeck ? (
           <button
             type="button"
             className={look}
-            disabled={disabled || none}
-            aria-label={`Remove every ${name} from ${where}`}
-            title={none ? `None of this printing in ${where}` : `Remove all ${inTarget} from ${where}`}
-            onClick={() => void remove(true)}
+            disabled={disabled}
+            aria-label={`Remove ${name} from the deck`}
+            title="Take it off the deck (your collection keeps its copies)"
+            onClick={() => {
+              setOpen(null);
+              onRemoveFromDeck();
+            }}
           >
             remove
           </button>
-        );
+        ) : null;
     }
   }
   const pinkRing = `${ringButton} border-pink-500 text-pink-600 dark:text-pink-300`;
@@ -177,21 +171,7 @@ export default function CountMenu({
 
   const footer = (
     <span className={`text-xs ${mutedText}`} role="status">
-      {undo ? (
-        <>
-          {undo.text}{" "}
-          <button
-            type="button"
-            className="font-semibold text-pink-600 underline dark:text-pink-300"
-            disabled={disabled}
-            onClick={() => void runUndo()}
-          >
-            Undo
-          </button>
-        </>
-      ) : (
-        status
-      )}
+      {status}
     </span>
   );
 
@@ -209,7 +189,6 @@ export default function CountMenu({
             return;
           }
           const phone = typeof window.matchMedia === "function" && window.matchMedia(DRAWER_QUERY).matches;
-          setUndo(null);
           setOpen(phone ? "drawer" : "ring");
         }}
       >
@@ -236,7 +215,7 @@ export default function CountMenu({
           </button>
           {action("plus", ringButton)}
           <span />
-          {action("remove", ringButton)}
+          {action("remove", ringButton) ?? <span />}
           <span />
           {/* A fixed width, so the buttons don't shift when this line changes. */}
           <span className="col-span-3 min-h-8 text-center">{footer}</span>

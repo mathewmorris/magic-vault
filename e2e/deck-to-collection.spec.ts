@@ -154,6 +154,16 @@ test("a deck's missing cards go into a collection from the deck page", async ({ 
       await expect(page.getByText(`Took 1 Lightning Bolt out of ${collectionName}.`).first()).toBeVisible();
       await expect.poll(boltsMissing).toBe(missingOf("Lightning Bolt"));
       await expect(minus).toBeDisabled();
+
+      // Remove takes the card off the deck, not out of a collection, and the toast's Undo puts it back.
+      await page.getByRole("button", { name: "Remove Lightning Bolt from the deck" }).click();
+      const removed = page.getByRole("status").filter({ hasText: "Removed Lightning Bolt from the deck." });
+      await expect(removed).toBeVisible();
+      await shot(page, "count-menu-removed-undo");
+      await expect.poll(boltsMissing).toBeUndefined();
+      await removed.getByRole("button", { name: "Undo" }).click();
+      await expect(page.getByText("Put Lightning Bolt back in the deck.").first()).toBeVisible();
+      await expect.poll(boltsMissing).toBe(missingOf("Lightning Bolt"));
       await closeCopies(page);
 
       // On a phone the same tap opens a bottom drawer.
