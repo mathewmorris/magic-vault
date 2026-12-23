@@ -227,7 +227,7 @@ describe("with whole cards on", () => {
       ["delver", { owned: 1 }],
     ]) as unknown as Parameters<typeof DeckCardList>[0]["ownership"];
     const onAddMissing = jest.fn();
-    const onRemove = jest.fn(async () => undefined);
+    const onRemove = jest.fn(() => Promise.resolve(undefined));
     const handlers = {
       onIncrement: jest.fn(),
       onDecrement: jest.fn(),
