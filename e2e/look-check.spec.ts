@@ -50,7 +50,9 @@ function logBadResponses(page: Page) {
   page.on("response", async (response) => {
     if (response.status() < 400) return;
     const request = response.request();
-    const headers = await request.allHeaders().catch(() => ({}));
+    const headers = await request.allHeaders().catch((): Record<string, string> => ({}));
+    // The log is public, and the cookies hold CI's preview key.
+    delete headers.cookie;
     const body = await response.text().catch(() => "");
     console.log(
       `BAD_RESPONSE ${response.status()} ${request.method()} ${response.url()} type=${request.resourceType()} ` +
@@ -583,6 +585,54 @@ test.describe("dark and light", () => {
 
     await page.getByRole("button", { name: "Light mode" }).click();
     await expect(html).toHaveAttribute("data-mode", "dark");
+  });
+});
+
+test.describe("Select user", () => {
+  test("switches from Vic to Casey without signing out, then browses signed out", async ({ page }) => {
+    const problems = watchPage(page);
+    logBadResponses(page);
+    trackOptionsProbes(page);
+    await useLook(page, DEFAULT_THEME);
+    const selectUser = page.getByRole("button", { name: "Select user", exact: true });
+    const whoAmI = async () =>
+      ((await (await page.request.get("/api/auth/session")).json()) as { user?: { name?: string } }).user?.name;
+
+    await signIn(page, "Vic");
+    expect(await whoAmI()).toBe("Vic Vintage");
+    await expect(page.getByRole("button", { name: /^Sign (in|out)$/ })).toHaveCount(0);
+    await shot(page, "select-user-header");
+
+    await selectUser.click();
+    await page.waitForURL((url) => url.pathname === "/preview-login");
+    await expectLooksRight(page, problems, "picker");
+    await shot(page, "select-user-picker");
+    await page.getByRole("button", { name: "Sign in as Casey" }).click();
+    await page.waitForURL((url) => url.pathname === "/");
+    expect(await whoAmI()).toBe("Casey Collector");
+
+    await selectUser.click();
+    await page.waitForURL((url) => url.pathname === "/preview-login");
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Browse signed out" }).click();
+    await page.waitForURL((url) => url.pathname === "/");
+    expect(await whoAmI()).toBeUndefined();
+    await expect(selectUser).toBeVisible();
+  });
+
+  test.describe("on a phone", () => {
+    test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+    test("header and picker fit", async ({ page }) => {
+      await useLook(page, DEFAULT_THEME);
+      await signIn(page, "Vic");
+      await expectNoSideScroll(page, "Vic home");
+      await shot(page, "phone-select-user-header");
+      await page.getByRole("button", { name: "Select user", exact: true }).tap();
+      await page.waitForURL((url) => url.pathname === "/preview-login");
+      await expectNoSideScroll(page, "picker");
+      await shot(page, "phone-select-user-picker", true);
+    });
   });
 });
 

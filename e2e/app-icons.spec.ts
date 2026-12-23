@@ -83,7 +83,7 @@ test.describe("app icons", () => {
     const at = (path: string) => new URL(path, baseURL).toString();
     // A stand-in Home Screen: iOS rounds the corners at about 22.5%.
     await page.setViewportSize({ width: 820, height: 330 });
-    await page.setContent(`
+    const homeScreen = `
       <body style="margin:0;background:linear-gradient(#b7c3d3,#8f9db1);font:13px -apple-system,system-ui,sans-serif;color:#fff">
         <div style="display:flex;align-items:flex-end;gap:40px;padding:36px">
           ${[
@@ -107,7 +107,12 @@ test.describe("app icons", () => {
             <figcaption style="margin-top:8px;text-shadow:0 1px 2px #0006">Android round</figcaption>
           </figure>
         </div>
-      </body>`);
+      </body>`;
+    // Served from the app's own address. On a blank page (setContent) the icons
+    // count as another site's, and the browser keeps back the cookie that gets
+    // CI into a preview.
+    await page.route("**/home-screen", (route) => route.fulfill({ contentType: "text/html", body: homeScreen }));
+    await page.goto("/home-screen");
     await page.waitForFunction(() => [...document.images].every((img) => img.complete && img.naturalWidth > 0));
     const image = await page.screenshot({ type: "png", ...(SHOTS ? { path: `${SHOTS}/app-icons.png` } : {}) });
     if (PRINT_SHOTS) console.log(`E2E_IMAGE app-icons data:image/png;base64,${image.toString("base64")}`);

@@ -1,18 +1,20 @@
 import { type Metadata } from "next";
 import { Chakra_Petch, IBM_Plex_Mono, Manrope, Pixelify_Sans, Space_Grotesk } from "next/font/google";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import Link from "next/link";
 import Image from "next/image";
 import { Analytics } from "@vercel/analytics/react";
 
 import AuthButton from "~/components/AuthButton";
 import JudgeCall from "~/components/judgeCall/JudgeCall";
+import SelectUserButton from "~/components/SelectUserButton";
 import { githubConfigFor } from "~/server/judgeCall/config";
 import SupportLink from "~/components/SupportLink";
 import ThemeSwitcher from "~/components/theme/ThemeSwitcher";
 import { env } from "~/env";
 import { getServerAuthSession } from "~/server/auth";
 import { siteUrl } from "~/server/linkPreview/siteUrl";
+import { isPreviewLoginOnHost } from "~/server/previewLogin/enabled";
 import { isFeatureEnabled } from "~/utils/featureFlags";
 import {
   MODE_BOOT_SCRIPT,
@@ -72,6 +74,9 @@ export default async function RootLayout({
   children: React.ReactNode;
 }) {
   const session = await getServerAuthSession();
+
+  // Previews have test users instead of accounts, so no Sign in or Sign out there.
+  const pickUser = isPreviewLoginOnHost((await headers()).get("host"));
 
   // Themes flag off: the classic look, exactly as before.
   const themesOn = isFeatureEnabled("themes");
@@ -152,7 +157,7 @@ export default async function RootLayout({
                       {link.label}
                     </Link>
                   ))}
-                  <AuthButton />
+                  {pickUser ? <SelectUserButton /> : <AuthButton />}
                   {theme && <ThemeSwitcher initial={theme} initialMode={mode} />}
                 </div>
               </div>

@@ -53,6 +53,12 @@ test.describe("test-user login is refused", () => {
     expect(response.headers().location ?? "").not.toContain("preview-login");
   });
 
+  test("the header keeps its normal Sign in", async ({ page }) => {
+    await page.goto("/about");
+    await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Select user" })).toHaveCount(0);
+  });
+
   test("nobody is signed in after trying", async ({ page }) => {
     await page.request.post("/api/preview-login", { form: { userId: "preview-user-vintage" }, maxRedirects: 0 });
     const session = await page.request.get("/api/auth/session");
