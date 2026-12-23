@@ -155,6 +155,14 @@ test("a deck's missing cards go into a collection from the deck page", async ({ 
       await expect.poll(boltsMissing).toBe(missingOf("Lightning Bolt"));
       await expect(minus).toBeDisabled();
       await closeCopies(page);
+
+      // On a phone the same tap opens a bottom drawer.
+      await page.setViewportSize({ width: 393, height: 852 });
+      await openCopies(page, "Lightning Bolt");
+      await expect(page.getByRole("dialog", { name: "Your Lightning Bolt copies" })).toHaveAttribute("aria-modal", "true");
+      await shot(page, "count-menu-phone-drawer");
+      await closeCopies(page);
+      await page.setViewportSize({ width: 1440, height: 900 });
     }
 
     const counterspells = missingOf("Counterspell");
