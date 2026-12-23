@@ -1,6 +1,6 @@
 name: Preview login guard
 # Proves the pick-a-test-user login can't be reached outside a real preview.
-# One build, started three ways: production (with the flag set, to show the
+# One build, started four ways (the fourth with the preview gate on): production (with the flag set, to show the
 # flag alone isn't enough), a preview without the flag, and a real preview.
 # e2e/preview-login-guard.spec.ts drives each over HTTP in Chromium.
 on:
@@ -43,7 +43,8 @@ jobs:
       - name: Install
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          # WebKit too: the preview gate run checks the link as an iPhone.
+          npx playwright install --with-deps chromium webkit
 
       - name: Database
         run: npx prisma migrate deploy
@@ -71,6 +72,21 @@ jobs:
           VERCEL_ENV: "preview"
           PREVIEW_LOGIN: "on"
           E2E_EXPECT_PREVIEW_LOGIN: "on"
+        run: bash .github/scripts/guard-run.sh
+
+      # The preview gate (src/middleware.ts), with made-up preview codes and
+      # automation key: strangers get the closed door everywhere, a right
+      # code gets a pass and the test-user picker, a wrong one gets nothing.
+      - name: Preview gate
+        env:
+          VERCEL_ENV: "preview"
+          PREVIEW_LOGIN: "on"
+          PREVIEW_GATE: "on"
+          PREVIEW_PASSCODES: "mat=guard code for mat,reid=guard code for reid"
+          PREVIEW_AUTOMATION_KEY: "guard-automation-key-0123456789abcdef"
+          E2E_GATE_KEY: "guard-automation-key-0123456789abcdef"
+          E2E_GATE_CODE: "Guard Code For Reid"
+          GUARD_SPEC: "e2e/preview-gate.spec.ts"
         run: bash .github/scripts/guard-run.sh
 
       - name: No test users made outside the real preview

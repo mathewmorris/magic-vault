@@ -55,5 +55,6 @@ describe("Preview login page", () => {
       expect(html).toContain(`Sign in as ${name}`);
     }
     expect(html.match(/action="\/api\/preview-login"/g)).toHaveLength(4);
+    expect(html).toContain("Browse signed out");
   });
 });

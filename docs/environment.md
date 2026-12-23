@@ -29,9 +29,13 @@ Every setting the app reads. For local dev, copy `.env.example` to `.env.local` 
 |---|---|---|
 | `VERCEL_ENV` | No | Set by Vercel (`preview` or `production`). Unset locally. |
 | `PREVIEW_LOGIN` | No | `on` turns on the pick-a-test-user sign-in at `/preview-login`, but only together with `VERCEL_ENV=preview`, and never on a production host. Set on Vercel's Preview environment and in the CI browser tests. Locally, set both to sign in as a test user. |
+| `PREVIEW_PASSCODES` | On Vercel Preview | Who gets past the preview gate (`src/middleware.ts`): one code per person, as `name=code` pairs, comma separated, e.g. `mat=some long phrase,reid=another long phrase`. Every Vercel preview shows a closed-door page with one box; the right code gives a 30-day pass on that preview and goes straight to the test-user picker. Codes under 12 characters are ignored, and can't contain commas. Caps and extra spaces don't matter. Unset means nobody gets in, and the door says so. Changes only reach a preview when it's redeployed; taking a name out then ends that person's passes. Needs `NEXTAUTH_SECRET` set on Preview too, to sign the passes. |
+| `PREVIEW_AUTOMATION_KEY` | On Vercel Preview | Lets automation (the look check) past the preview gate when sent in the `x-preview-key` header or, from a browser, the `mv_preview_key` cookie. Never put it in a link. Keys under 24 characters are ignored. |
+| `PREVIEW_GATE` | No | `on` turns the preview gate on outside Vercel, for the gate's own CI test. |
 | `SCRYFALL_FALLBACK` | No | `off` keeps card search local. On by default (off under Jest): a search with no local match asks Scryfall and saves the cards it finds. |
 | `E2E_BASE_URL` | No | Where Playwright points. Defaults to `http://localhost:3000`. |
 | `E2E_PREVIEW_LOGIN` | No | `on` runs the e2e specs that sign in as test users. |
+| `E2E_PREVIEW_KEY` | No | The preview automation key. Playwright keeps it in a cookie for the preview, so specs can run against a real one and no other site sees the key. |
 
 ## Optional extras
 
@@ -91,6 +95,7 @@ Set in the repo's Actions settings, not in `.env`. Only maintainers need these.
 |---|---|---|
 | `DATABASE_URL` | Secret | Migrate database (on merge to `main`) and the nightly Scryfall card sync. |
 | `PREVIEW_DATABASE_URL` | Secret | Card image embeddings, when it targets the preview database. |
+| `PREVIEW_AUTOMATION_KEY` | Secret | The look check's way past the preview gate; the same value as `PREVIEW_AUTOMATION_KEY` on Vercel Preview. |
 | `AI_SCAN_INDEX_ENABLED` | Variable | `true` lets the nightly Card image embeddings job run against production. |
 
 Self-hosting with `compose.homelab.yaml` has its own env file, `.env.homelab.example`. See [self-hosting.md](self-hosting.md).

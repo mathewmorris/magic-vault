@@ -71,7 +71,8 @@ async function fillCall(page: Page, happened: string, expected: string) {
 
 test("signed-out visitors don't get the Judge Call button", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  // Previews say "Select user" there instead.
+  await expect(page.getByRole("button", { name: /^(Sign in|Select user)$/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Judge Call/ })).toHaveCount(0);
 });
 
