@@ -45,6 +45,8 @@ jobs:
       NEXT_PUBLIC_FEATURE_DECK_TO_COLLECTION: "on"
       # "+1" for another copy of a card you own (issue 198), like on previews.
       NEXT_PUBLIC_FEATURE_DECK_ADD_COPIES: "on"
+      # "+1" on a card you own too few of (Mat's note on PR 172), like on previews.
+      NEXT_PUBLIC_FEATURE_DECK_ADD_ONE: "on"
       # Owned copies while building: built decks, proxies (Dec 6), like on previews.
       NEXT_PUBLIC_FEATURE_DECK_COPIES: "on"
       # A card back per look (Dec 20), like on previews.

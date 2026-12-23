@@ -173,9 +173,17 @@ function OwnedBadge({
   }`;
   const title = `You own ${entry.owned} in your collections, in any printing`;
   const text = `own ${covered} of ${count}`;
+  const need = count - covered;
+  const addOne = need > 1 && handlers.onAddMissing !== undefined && isFeatureEnabled("deckAddOne");
   const badge =
     covered < count && handlers.onAddMissing ? (
-      <AddMissingButton row={row} need={count - covered} handlers={handlers} className={`${className} ${addable}`}>
+      <AddMissingButton
+        row={row}
+        need={need}
+        handlers={handlers}
+        className={`${className} ${addable}`}
+        addText={addOne ? `add ${need}` : undefined}
+      >
         {text}
       </AddMissingButton>
     ) : (
@@ -183,10 +191,12 @@ function OwnedBadge({
         {text}
       </span>
     );
-  // "+1" when you own enough already (issue 198).
+  // "+1" when you own enough already (issue 198), or just one of the copies you're short (Mat, PR 172).
   const more =
     covered >= count && handlers.onAddCopy ? (
       <AddCopyButton row={row} handlers={handlers} className={addCopyPill} />
+    ) : addOne ? (
+      <AddOneButton row={row} handlers={handlers} className={addCopyPill} />
     ) : null;
   const copies = isFeatureEnabled("deckCopies");
   // With "+1" or the copies marks in the row it wraps instead of pushing a phone's
@@ -476,6 +486,7 @@ function AddMissingButton({
   className,
   children,
   compact = false,
+  addText = "add",
 }: {
   row: Row;
   need: number;
@@ -484,6 +495,8 @@ function AddMissingButton({
   children: ReactNode;
   /** Just the children, no "· add": for the Stacked view, where the pill sits on the card's name. */
   compact?: boolean;
+  /** The word after the dot, when it should say more than "add" (like "add 3"). */
+  addText?: string;
 }) {
   const { view } = row;
   const finish = finishToAdd(row);
@@ -509,7 +522,7 @@ function AddMissingButton({
             ·
           </span>
           <span aria-hidden="true" className="underline decoration-dotted underline-offset-2">
-            add
+            {addText}
           </span>
         </>
       )}
@@ -544,6 +557,31 @@ function AddCopyButton({ row, handlers, className }: { row: Row; handlers: Handl
       title={`Add another copy to ${where}`}
       onClick={() =>
         handlers.onAddCopy?.({ cardId: view.id, name: view.name, finish: finishToAdd(row), quantity: 1 })
+      }
+    >
+      {adding ? "..." : "+1"}
+    </button>
+  );
+}
+
+/**
+ * "+1" next to a card you own too few of: adds just one of the copies you're
+ * short, to the page's collection. Owning 1 of 4 doesn't mean you're getting
+ * the other 3 (Mat's note on PR 172). Only shown when you're short 2 or more.
+ */
+function AddOneButton({ row, handlers, className }: { row: Row; handlers: Handlers; className: string }) {
+  const { view } = row;
+  const adding = handlers.addingMissing?.has(view.id) ?? false;
+  const where = handlers.addMissingTo ?? "your collection";
+  return (
+    <button
+      type="button"
+      className={`${className} ${addable}`}
+      disabled={adding}
+      aria-label={`Add just one ${view.name} to ${where}`}
+      title={`Add just one copy to ${where}`}
+      onClick={() =>
+        handlers.onAddMissing?.({ cardId: view.id, name: view.name, finish: finishToAdd(row), quantity: 1 })
       }
     >
       {adding ? "..." : "+1"}
@@ -880,10 +918,24 @@ function NeedBadge({
         need {need}
       </span>
     );
-  if (!copies) return badge;
+  // "+1" for just one of the copies you're short (Mat, PR 172).
+  const one =
+    need > 1 && handlers.onAddMissing && isFeatureEnabled("deckAddOne") ? (
+      <AddOneButton row={row} handlers={handlers} className={`${addCopyPill} py-0`} />
+    ) : null;
+  if (!copies) {
+    if (!one) return badge;
+    return (
+      <>
+        {badge}
+        {one}
+      </>
+    );
+  }
   return (
     <>
       {badge}
+      {one}
       <PrintingMark row={row} entry={entry} count={count} handlers={handlers} />
       <ElsewhereMark row={row} entry={entry} count={count} />
       <ProxyMark proxies={proxies} />
@@ -1088,6 +1140,8 @@ function StackedCard({
   const copies = isFeatureEnabled("deckCopies");
   const canAddMissing = need > 0 && Boolean(handlers?.onAddMissing);
   const canAddCopy = Boolean(owned) && need <= 0 && Boolean(handlers?.onAddCopy);
+  // "+1" for just one of the copies you're short (Mat, PR 172).
+  const canAddOne = need > 1 && Boolean(handlers?.onAddMissing) && isFeatureEnabled("deckAddOne");
   const src = view.cardImages[0] ?? null;
   return (
     // Each card after the first slides up over the one before, leaving that one's
@@ -1138,6 +1192,13 @@ function StackedCard({
             >
               +{need}
             </AddMissingButton>
+          )}
+          {canAddOne && handlers && (
+            <AddOneButton
+              row={row}
+              handlers={handlers}
+              className="rounded-full bg-gray-950/80 px-1.5 text-xs font-bold tabular-nums text-white shadow"
+            />
           )}
           {canAddCopy && handlers && (
             <AddCopyButton

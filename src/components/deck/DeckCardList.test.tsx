@@ -168,7 +168,7 @@ describe("with whole cards on", () => {
     const row = screen.getByRole("link", { name: "Lightning Bolt" }).closest("li")!;
     expect(row.textContent).toMatch(/^2xLightning Bolt/);
     expect(within(row).getByText("Instant")).toBeTruthy();
-    expect(within(row).queryByRole("button", { name: /^Add one/ })).toBeNull();
+    expect(within(row).queryByRole("button", { name: /^Add just one/ })).toBeNull();
 
     fireEvent.click(within(row).getByRole("button", { name: "Edit Lightning Bolt (Main deck)" }));
     fireEvent.click(within(row).getByRole("button", { name: "Add one Lightning Bolt (Main deck)" }));
@@ -219,6 +219,61 @@ describe("with whole cards on", () => {
     const bolt = screen.getByRole("link", { name: "Lightning Bolt" }).closest("li")!;
     fireEvent.click(within(bolt).getByRole("button", { name: "Add another Lightning Bolt to Deck staples" }));
     expect(onAddCopy).toHaveBeenCalledTimes(2);
+  });
+
+  test("+1 adds just one of the copies you're short, with the flag on (Mat, PR 172)", () => {
+    const ADD_ONE = "NEXT_PUBLIC_FEATURE_DECK_ADD_ONE";
+    const before = process.env[ADD_ONE];
+    process.env[ADD_ONE] = "on";
+    try {
+      const ownership = new Map([
+        ["bolt", { owned: 0 }],
+        ["delver", { owned: 0 }],
+      ]) as unknown as Parameters<typeof DeckCardList>[0]["ownership"];
+      const onAddMissing = jest.fn();
+      const handlers = {
+        onIncrement: jest.fn(),
+        onDecrement: jest.fn(),
+        onMove: jest.fn(),
+        onAddMissing,
+        addMissingTo: "Deck staples",
+      };
+      render(<DeckCardList cards={cards} format="standard" ownership={ownership} {...handlers} />);
+
+      // Cards view: short 2 Bolts, so "add 2" adds both and "+1" adds one.
+      const all = screen.getByRole("button", { name: "Add 2 Lightning Bolt to Deck staples" });
+      expect(all.textContent).toBe("own 0 of 2·add 2");
+      fireEvent.click(screen.getByRole("button", { name: "Add just one Lightning Bolt to Deck staples" }));
+      expect(onAddMissing).toHaveBeenCalledWith({ cardId: "bolt", name: "Lightning Bolt", finish: "nonfoil", quantity: 1 });
+      // Short only 1 Delver: its own button already adds just one.
+      expect(screen.queryByRole("button", { name: /^Add just one Delver/ })).toBeNull();
+
+      // List view: the same +1 beside "need 2".
+      fireEvent.click(screen.getByRole("button", { name: "List" }));
+      const bolt = screen.getByRole("link", { name: "Lightning Bolt" }).closest("li")!;
+      fireEvent.click(within(bolt).getByRole("button", { name: "Add just one Lightning Bolt to Deck staples" }));
+      expect(onAddMissing).toHaveBeenCalledTimes(2);
+      expect(onAddMissing).toHaveBeenLastCalledWith(expect.objectContaining({ cardId: "bolt", quantity: 1 }));
+    } finally {
+      if (before === undefined) delete process.env[ADD_ONE];
+      else process.env[ADD_ONE] = before;
+    }
+  });
+
+  test("no +1 on a short card with the flag off", () => {
+    const ADD_ONE = "NEXT_PUBLIC_FEATURE_DECK_ADD_ONE";
+    const before = process.env[ADD_ONE];
+    process.env[ADD_ONE] = "off";
+    try {
+      const ownership = new Map([["bolt", { owned: 0 }]]) as unknown as Parameters<typeof DeckCardList>[0]["ownership"];
+      const handlers = { onIncrement: jest.fn(), onDecrement: jest.fn(), onMove: jest.fn(), onAddMissing: jest.fn() };
+      render(<DeckCardList cards={cards} format="standard" ownership={ownership} {...handlers} />);
+      expect(screen.queryByRole("button", { name: /^Add just one/ })).toBeNull();
+      expect(screen.getByRole("button", { name: /^Add 2 Lightning Bolt/ }).textContent).toBe("own 0 of 2·add");
+    } finally {
+      if (before === undefined) delete process.env[ADD_ONE];
+      else process.env[ADD_ONE] = before;
+    }
   });
 
   test("no +1 without the handler", () => {
