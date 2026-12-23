@@ -114,13 +114,25 @@ test("a deck's missing cards go into a collection from the deck page", async ({ 
     await expect(bar).toContainText(`Missing ${start.totals.missing} cards`);
     await bar.getByLabel("Collection for missing cards").selectOption({ label: collectionName });
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/deck-to-collection-need.png` });
+    // "+1" beside a card you're 2 or more short of adds just one (Mat's note on PR 172).
+    let addedOne = 0;
+    if (process.env.NEXT_PUBLIC_FEATURE_DECK_ADD_ONE !== "off" && missingOf("Lightning Bolt") > 1) {
+      const one = page.getByRole("button", { name: `Add just one Lightning Bolt to ${collectionName}` });
+      await expect(one).toBeVisible();
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/deck-add-one.png` });
+      await one.click();
+      await expect(page.getByText(`Added 1 Lightning Bolt to ${collectionName}.`).first()).toBeVisible();
+      const afterOne = await query<Ownership>(request, "deck.ownership", { deckId: deck.id });
+      expect(afterOne.cards.find((card) => card.name === "Lightning Bolt")?.missing).toBe(missingOf("Lightning Bolt") - 1);
+      addedOne = 1;
+    }
     const counterspells = missingOf("Counterspell");
     await page.getByRole("button", { name: `Add ${counterspells} Counterspell to ${collectionName}` }).click();
     await expect(page.getByText(`Added ${counterspells} Counterspell to ${collectionName}.`).first()).toBeVisible();
     // The count's add button is gone (a "+1" for another copy may take its place).
     await expect(page.getByRole("button", { name: new RegExp(`^Add \\d+ Counterspell to ${collectionName}$`) })).toHaveCount(0);
     const before = await query<Ownership>(request, "deck.ownership", { deckId: deck.id });
-    expect(before.totals.missing).toBe(start.totals.missing - counterspells);
+    expect(before.totals.missing).toBe(start.totals.missing - counterspells - addedOne);
     await expect(bar).toContainText(`Missing ${before.totals.missing} card`);
 
     // The panel adds the rest in one go, starting on the collection picked above.
