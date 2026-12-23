@@ -5,6 +5,8 @@ import { type ToastType } from "./toastState";
 export type ShowToastOptions = {
   /** Override how long the toast stays up, in milliseconds. */
   duration?: number;
+  /** A button on the toast, like Undo. Pressing it runs onClick and closes the toast. */
+  action?: { label: string; onClick: () => void };
 };
 
 export type ToastApi = {

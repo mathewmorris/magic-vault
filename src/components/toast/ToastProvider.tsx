@@ -95,6 +95,18 @@ function ToastItem({
         <span className="sr-only">{srLabelByType[toast.type]} </span>
         {toast.message}
       </p>
+      {toast.action && (
+        <button
+          type="button"
+          onClick={() => {
+            toast.action?.onClick();
+            onDismiss(toast.id);
+          }}
+          className="-my-0.5 shrink-0 rounded-full border border-current px-2.5 py-0.5 text-sm font-semibold text-pink-600 transition hover:bg-pink-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-500 dark:text-pink-300 dark:hover:bg-pink-950/40"
+        >
+          {toast.action.label}
+        </button>
+      )}
       <button
         type="button"
         onClick={() => onDismiss(toast.id)}
@@ -118,7 +130,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
   const show = useCallback(
     (type: ToastType, message: string, options?: ShowToastOptions) => {
-      const toast = createToast(type, message, options?.duration);
+      const toast = createToast(type, message, options?.duration, options?.action);
       dispatch({ type: "add", toast });
       return toast.id;
     },

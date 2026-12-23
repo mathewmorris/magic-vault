@@ -221,13 +221,14 @@ describe("with whole cards on", () => {
     expect(onAddCopy).toHaveBeenCalledTimes(2);
   });
 
-  test("with the count menu, the pill opens +N, -1, +1 and remove for that printing (issue 206)", () => {
+  test("with the count menu, the pill opens +N, -1 and +1 for that printing, and remove from the deck (issue 206)", () => {
     const ownership = new Map([
       ["bolt", { owned: 0 }],
       ["delver", { owned: 1 }],
     ]) as unknown as Parameters<typeof DeckCardList>[0]["ownership"];
     const onAddMissing = jest.fn();
-    const onRemove = jest.fn(() => Promise.resolve(undefined));
+    const onTakeOne = jest.fn(() => Promise.resolve());
+    const onRemoveFromDeck = jest.fn();
     const handlers = {
       onIncrement: jest.fn(),
       onDecrement: jest.fn(),
@@ -235,7 +236,7 @@ describe("with whole cards on", () => {
       onAddMissing,
       onAddCopy: jest.fn(),
       addMissingTo: "Deck staples",
-      countMenu: { inTarget: () => 1, onRemove },
+      countMenu: { inTarget: () => 1, onTakeOne, onRemoveFromDeck },
     };
     render(<DeckCardList cards={cards} format="standard" ownership={ownership} {...handlers} />);
 
@@ -250,7 +251,9 @@ describe("with whole cards on", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add 2 Lightning Bolt to Deck staples" }));
     expect(onAddMissing).toHaveBeenLastCalledWith(expect.objectContaining({ cardId: "bolt", quantity: 2 }));
     fireEvent.click(screen.getByRole("button", { name: "Take one Lightning Bolt out of Deck staples" }));
-    expect(onRemove).toHaveBeenLastCalledWith({ cardId: "bolt", name: "Lightning Bolt", finish: "nonfoil" }, false);
+    expect(onTakeOne).toHaveBeenLastCalledWith({ cardId: "bolt", name: "Lightning Bolt", finish: "nonfoil" });
+    fireEvent.click(screen.getByRole("button", { name: "Remove Lightning Bolt from the deck" }));
+    expect(onRemoveFromDeck).toHaveBeenLastCalledWith({ cardId: "bolt", name: "Lightning Bolt", board: "main" });
   });
 
   test("no +1 without the handler", () => {

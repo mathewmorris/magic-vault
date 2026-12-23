@@ -159,8 +159,9 @@ const FLAG_ENV = {
   deckAddCopies: "NEXT_PUBLIC_FEATURE_DECK_ADD_COPIES",
   /**
    * The deck card's count pill opens a menu (issue 206, step 1): +N to
-   * complete the set, +1, -1 and remove, all on your collection's copies of
-   * that printing. A bottom drawer on a phone. Needs deckToCollection too.
+   * complete the set, +1 and -1 on your collection's copies of that
+   * printing, and remove to take the card off the deck. A bottom drawer on a
+   * phone. Needs deckToCollection too.
    * Follows aiScanDebug while unset, so it's on in previews and off in
    * production until it's turned on there.
    */

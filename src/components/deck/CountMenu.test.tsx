@@ -15,7 +15,8 @@ function renderMenu(overrides: Partial<CountMenuProps> = {}) {
     where: "Trade binder",
     busy: false,
     onAdd: jest.fn(),
-    onRemove: jest.fn(() => Promise.resolve(undefined)),
+    onTakeOne: jest.fn(() => Promise.resolve()),
+    onRemoveFromDeck: jest.fn(),
     className: "pill",
     children: "own 1 of 4",
     ...overrides,
@@ -49,37 +50,34 @@ describe("CountMenu", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  test("-1 and remove take copies out, and Undo puts them back", async () => {
-    const undo = jest.fn(() => Promise.resolve(undefined));
-    const props = renderMenu({ onRemove: jest.fn(() => Promise.resolve(undo)) });
+  test("-1 takes one copy out of the collection; remove takes the card off the deck", async () => {
+    const props = renderMenu();
     open();
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Take one Lightning Bolt out of Trade binder" }));
       await Promise.resolve();
     });
-    expect(props.onRemove).toHaveBeenLastCalledWith(false);
+    expect(props.onTakeOne).toHaveBeenCalledTimes(1);
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Remove every Lightning Bolt from Trade binder" }));
-      await Promise.resolve();
-    });
-    expect(props.onRemove).toHaveBeenLastCalledWith(true);
-    expect(screen.getByText(/Took 2 out\./)).toBeTruthy();
+    // No way to empty the collection from here (Mat, issue 206): -1 is it.
+    expect(screen.queryByRole("button", { name: /^Remove every/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Lightning Bolt from the deck" }));
+    expect(props.onRemoveFromDeck).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-      await Promise.resolve();
-    });
-    expect(undo).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  test("no remove button without a deck to remove it from", () => {
+    renderMenu({ onRemoveFromDeck: undefined });
+    open();
+    expect(screen.queryByRole("button", { name: /from the deck$/ })).toBeNull();
   });
 
   test("with none of this printing in the collection, -1 and remove are off", () => {
     renderMenu({ inTarget: 0 });
     open();
     expect(screen.getByRole("button", { name: /^Take one/ }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("button", { name: /^Remove every/ }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Remove Lightning Bolt from the deck" }).hasAttribute("disabled")).toBe(false);
     expect(screen.getByRole("button", { name: /^Add just one/ }).hasAttribute("disabled")).toBe(false);
     expect(screen.getByText("None of this printing (non-foil) in Trade binder yet.")).toBeTruthy();
   });
@@ -118,7 +116,7 @@ describe("CountMenu", () => {
     fireEvent.click(within(drawer).getByRole("button", { name: "Add 3 Lightning Bolt to Trade binder" }));
     expect(props.onAdd).toHaveBeenCalledWith(3);
     expect(within(drawer).getByRole("button", { name: /^Take one/ })).toBeTruthy();
-    expect(within(drawer).getByRole("button", { name: /^Remove every/ })).toBeTruthy();
+    expect(within(drawer).getByRole("button", { name: "Remove Lightning Bolt from the deck" })).toBeTruthy();
     fireEvent.click(within(drawer).getByRole("button", { name: "Close your Lightning Bolt copies" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });

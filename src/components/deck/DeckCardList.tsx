@@ -105,18 +105,18 @@ type Handlers = {
   /** Card ids being added right now. */
   addingMissing?: ReadonlySet<string>;
   /**
-   * The count pill's menu (issue 206): tap "own 1 of 4" for +N, -1, +1 and
-   * remove on the picked collection's copies of that printing. Needs
-   * onAddMissing too. Left out, the pill adds the missing copies in one tap.
+   * The count pill's menu (issue 206): tap "own 1 of 4" for +N, -1 and +1 on
+   * the picked collection's copies of that printing, and remove from the
+   * deck. Needs onAddMissing too. Left out, the pill adds the missing copies
+   * in one tap.
    */
   countMenu?: {
     /** Copies of this printing and finish in the picked collection; undefined while it loads. */
     inTarget: (cardId: string, finish: Finish) => number | undefined;
-    /** Takes one (or all) out of the picked collection; resolves to an undo when it worked. */
-    onRemove: (
-      card: { cardId: string; name: string; finish: Finish },
-      all: boolean,
-    ) => Promise<(() => Promise<void>) | undefined>;
+    /** Takes one copy out of the picked collection (the page's toast has Undo). */
+    onTakeOne: (card: { cardId: string; name: string; finish: Finish }) => Promise<void>;
+    /** Takes the card off the deck, every copy on this board (the page's toast has Undo). */
+    onRemoveFromDeck?: (row: { cardId: string; name: string; board: DeckBoard }) => void;
   };
   /**
    * Swaps the entry to another printing you own (Mat, PR 172). Left out, the
@@ -560,7 +560,12 @@ function PillMenu({
       where={handlers.addMissingTo ?? "your collection"}
       busy={handlers.addingMissing?.has(view.id) ?? false}
       onAdd={(quantity) => handlers.onAddMissing?.({ ...card, quantity })}
-      onRemove={(all) => handlers.countMenu?.onRemove(card, all) ?? Promise.resolve(undefined)}
+      onTakeOne={() => handlers.countMenu?.onTakeOne(card) ?? Promise.resolve()}
+      onRemoveFromDeck={
+        handlers.countMenu?.onRemoveFromDeck
+          ? () => handlers.countMenu?.onRemoveFromDeck?.({ cardId: view.id, name: view.name, board: row.board })
+          : undefined
+      }
       className={className}
     >
       {children}
