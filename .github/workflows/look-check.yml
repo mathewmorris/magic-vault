@@ -7,7 +7,8 @@ name: Look check
 # and built decks (e2e/deck-copies.spec.ts), check the card page counts
 # each printing on its own (e2e/card-copies.spec.ts), check Commander decks
 # never offer a sideboard (e2e/deck-page.spec.ts), and keep foil and non-foil
-# copies of one card side by side (e2e/collection-finishes.spec.ts). Prints
+# copies of one card side by side (e2e/collection-finishes.spec.ts), and
+# show the heads-up when a newer deploy is live (e2e/update-notice.spec.ts). Prints
 # screenshots to the log as E2E_IMAGE lines and saves them as an artifact.
 on:
   deployment_status:
@@ -77,7 +78,7 @@ jobs:
           # The gate first: strangers get the closed door, CI's key gets in,
           # in Chromium and as an iPhone (WebKit).
           npx playwright test e2e/preview-gate.spec.ts --workers=1 --reporter=list,github
-          npx playwright test e2e/look-check.spec.ts e2e/deck-card-views.spec.ts e2e/deck-to-collection.spec.ts e2e/deck-copies.spec.ts e2e/card-copies.spec.ts e2e/deck-combos.spec.ts e2e/collection-finishes.spec.ts e2e/app-icons.spec.ts e2e/add-panel-keyboard.spec.ts --workers=2 --reporter=list,github
+          npx playwright test e2e/look-check.spec.ts e2e/deck-card-views.spec.ts e2e/deck-to-collection.spec.ts e2e/deck-copies.spec.ts e2e/card-copies.spec.ts e2e/deck-combos.spec.ts e2e/collection-finishes.spec.ts e2e/app-icons.spec.ts e2e/add-panel-keyboard.spec.ts e2e/update-notice.spec.ts --workers=2 --reporter=list,github
           # Commander-style decks never offer a sideboard, on the real preview.
           npx playwright test e2e/deck-page.spec.ts -g "no sideboard in Commander" --workers=2 --reporter=list,github
 
