@@ -199,7 +199,7 @@ export default function CountMenu({
         <span
           role="dialog"
           aria-label={`Your ${name} copies`}
-          className="absolute left-1/2 top-1/2 z-40 grid w-60 -translate-x-1/2 -translate-y-1/2 grid-cols-3 items-center justify-items-center gap-1 rounded-2xl border border-gray-200 bg-white/95 p-1.5 shadow-lg dark:border-gray-800 dark:bg-gray-950/95"
+          className="absolute left-1/2 top-1/2 z-40 grid w-64 -translate-x-1/2 -translate-y-1/2 grid-cols-[1fr_auto_1fr] items-center justify-items-center gap-1 rounded-2xl border border-gray-200 bg-white/95 p-1.5 shadow-lg dark:border-gray-800 dark:bg-gray-950/95"
         >
           <span />
           {action("complete", pinkRing) ?? <span />}
@@ -207,7 +207,7 @@ export default function CountMenu({
           {action("minus", ringButton)}
           <button
             type="button"
-            className={className}
+            className={`${className} whitespace-nowrap`}
             aria-label={`Close your ${name} copies`}
             onClick={() => setOpen(null)}
           >
@@ -222,8 +222,9 @@ export default function CountMenu({
         </span>
       )}
       {open === "drawer" && (
+        // Above the toasts (z-50), so a toast never covers the drawer's buttons.
         <span
-          className="fixed inset-0 z-50 flex items-end bg-gray-950/60"
+          className="fixed inset-0 z-[60] flex items-end bg-gray-950/60"
           onClick={(e) => {
             if (e.target === e.currentTarget) setOpen(null);
           }}
