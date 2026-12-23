@@ -112,7 +112,13 @@ type Handlers = {
    * Opens the "Manage this card" drawer (issue 206, step 2). Given, the owned
    * pill opens the drawer instead of adding the missing copies.
    */
-  onManage?: (card: { cardId: string; name: string; board: DeckBoard }) => void;
+  onManage?: (card: {
+    cardId: string;
+    name: string;
+    board: DeckBoard;
+    /** What today's one-tap add would add, so the drawer can offer it. */
+    missing?: { finish: Finish; quantity: number };
+  }) => void;
 };
 
 type DeckCardListProps = Handlers & {
@@ -179,7 +185,7 @@ function OwnedBadge({
   const title = `You own ${entry.owned} in your collections, in any printing`;
   const text = `own ${covered} of ${count}`;
   const badge = handlers.onManage ? (
-    <ManageButton row={row} handlers={handlers} className={`${className} ${addable}`}>
+    <ManageButton row={row} need={count - covered} handlers={handlers} className={`${className} ${addable}`}>
       {text}
     </ManageButton>
   ) : covered < count && handlers.onAddMissing ? (
@@ -480,11 +486,14 @@ const addable =
 /** The pill as a button that opens the "Manage this card" drawer (issue 206, step 2). */
 function ManageButton({
   row,
+  need,
   handlers,
   className,
   children,
 }: {
   row: Row;
+  /** Copies you're short of; the drawer offers to add them. */
+  need: number;
   handlers: Handlers;
   className: string;
   children: ReactNode;
@@ -497,7 +506,14 @@ function ManageButton({
       aria-label={`Manage ${view.name}`}
       aria-haspopup="dialog"
       title="Manage this card"
-      onClick={() => handlers.onManage?.({ cardId: view.id, name: view.name, board: row.board })}
+      onClick={() =>
+        handlers.onManage?.({
+          cardId: view.id,
+          name: view.name,
+          board: row.board,
+          ...(need > 0 ? { missing: { finish: finishToAdd(row), quantity: need } } : {}),
+        })
+      }
     >
       {children}
     </button>
@@ -523,7 +539,7 @@ function AddMissingButton({
   const { view } = row;
   if (handlers.onManage) {
     return (
-      <ManageButton row={row} handlers={handlers} className={className}>
+      <ManageButton row={row} need={need} handlers={handlers} className={className}>
         {children}
       </ManageButton>
     );

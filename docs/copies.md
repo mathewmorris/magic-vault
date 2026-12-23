@@ -21,11 +21,12 @@ Behind the `copyTracking` flag (`NEXT_PUBLIC_FEATURE_COPY_TRACKING`): on in prev
 
 ## Step 2: the pill opens a Manage drawer
 
-Same flag. On your own deck, tapping the owned pill ("own 1 of 2", "need 1") opens a **Manage** drawer instead of adding the missing copies. It's read only for now:
+Same flag. On your own deck, tapping the owned pill ("own 1 of 2", "need 1") opens a **Manage** drawer instead of adding the missing copies straight away. Apart from that add, it's read only for now:
 
 - **This deck:** one line per copy the deck card asks for: *here* (a copy sitting in this deck), *proxy*, *would go here* (the free copy the placement review would put here), *in [deck]* or *would go to [deck]* (your copy belongs to another deck), or *missing*.
 - **Your other copies** of the card, any printing, and where each one is.
 - **History:** the latest moves of those copies.
+- **Add missing:** today's one-tap add of the copies you're short of moved into the drawer, until the smart adds replace it (step 4).
 
 Nothing is placed in a deck yet, so most slots read *would go here* until the review step. The pill's own text stays as it is today for the same reason. The drawer is a side panel on wide screens and a bottom sheet on phones, and floats over the list so nothing underneath moves. Opening it also brings your copies in step with your collection.
 

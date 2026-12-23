@@ -763,7 +763,27 @@ export default function DeckPage() {
                   addingMissing={addingMissing}
                   onManage={copyTracking && isOwner ? setManaging : undefined}
                 />
-                {managing && <CardDrawer deckId={deck.id} card={managing} onClose={() => setManaging(null)} />}
+                {managing && (
+                  <CardDrawer
+                    deckId={deck.id}
+                    card={managing}
+                    onClose={() => setManaging(null)}
+                    addMissing={
+                      canAddToCollection && collectionTarget.target && managing.missing
+                        ? {
+                            to: collectionTarget.targetName,
+                            adding: addingMissing.has(managing.cardId),
+                            onAdd: () => {
+                              const { missing } = managing;
+                              if (!missing) return;
+                              setManaging(null);
+                              void addMissing({ cardId: managing.cardId, name: managing.name, ...missing });
+                            },
+                          }
+                        : undefined
+                    }
+                  />
+                )}
               </section>
 
               {deckCombos && (

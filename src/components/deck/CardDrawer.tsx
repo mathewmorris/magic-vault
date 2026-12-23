@@ -8,13 +8,24 @@ import { mutedText } from "~/components/home/styles";
 import { api } from "~/utils/api";
 import { copyLabel, summaryLine, type Slot } from "~/utils/copies/slots";
 import { type DeckBoard } from "~/utils/deck/checkDeck";
+import { type Finish } from "~/utils/price";
 
-export type ManagedCard = { cardId: string; name: string; board: DeckBoard };
+export type ManagedCard = {
+  cardId: string;
+  name: string;
+  board: DeckBoard;
+  missing?: { finish: Finish; quantity: number };
+};
 
 type CardDrawerProps = {
   deckId: string;
   card: ManagedCard;
   onClose: () => void;
+  /**
+   * Today's one-tap add of the missing copies, kept here until the smart
+   * adds land (step 4). Left out, there's no add button.
+   */
+  addMissing?: { to: string; adding: boolean; onAdd: () => void };
 };
 
 const BOARD_NAMES: Record<DeckBoard, string> = { commander: "commander", main: "main deck", side: "sideboard" };
@@ -89,7 +100,7 @@ const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "num
  * Read only for now. A side panel on wide screens, a bottom sheet on phones;
  * it floats over the list, so nothing underneath moves.
  */
-export default function CardDrawer({ deckId, card, onClose }: CardDrawerProps) {
+export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDrawerProps) {
   const headingId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const utils = api.useUtils();
@@ -154,6 +165,18 @@ export default function CardDrawer({ deckId, card, onClose }: CardDrawerProps) {
           ×
         </button>
       </div>
+
+      {card.missing && addMissing && (
+        <button
+          type="button"
+          className="self-start rounded-full bg-pink-600 px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-pink-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-300 disabled:opacity-50"
+          disabled={addMissing.adding}
+          aria-label={`Add ${card.missing.quantity} ${card.name} to ${addMissing.to}`}
+          onClick={addMissing.onAdd}
+        >
+          {addMissing.adding ? "Adding..." : `Add ${card.missing.quantity} missing to ${addMissing.to}`}
+        </button>
+      )}
 
       {query.isLoading ? (
         <p className={`text-sm ${mutedText}`}>Loading your copies...</p>

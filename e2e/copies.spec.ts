@@ -20,6 +20,8 @@ async function shot(page: Page, name: string) {
 
 test.skip(process.env.E2E_PREVIEW_LOGIN !== "on", "needs the preview test-user login");
 test.skip(process.env.NEXT_PUBLIC_FEATURE_COPY_TRACKING === "off", "copy tracking flag is off");
+// Both tests sync the same test user's copies, so they take turns.
+test.describe.configure({ mode: "serial" });
 
 async function signIn(page: Page, name: string) {
   await page.goto("/preview-login");

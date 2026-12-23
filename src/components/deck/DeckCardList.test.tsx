@@ -204,7 +204,12 @@ describe("with whole cards on", () => {
 
     // Cards view: the short card's pill opens the drawer.
     fireEvent.click(screen.getByRole("button", { name: "Manage Lightning Bolt" }));
-    expect(onManage).toHaveBeenCalledWith({ cardId: "bolt", name: "Lightning Bolt", board: "main" });
+    expect(onManage).toHaveBeenCalledWith({
+      cardId: "bolt",
+      name: "Lightning Bolt",
+      board: "main",
+      missing: { finish: "nonfoil", quantity: 1 },
+    });
 
     // List view: the "need 1" pill does too, and nothing gets added.
     fireEvent.click(screen.getByRole("button", { name: "List" }));
