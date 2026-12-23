@@ -12,6 +12,24 @@ import { watchPage } from "./pageWatch";
 // screenshots there.
 
 const SHOTS = process.env.E2E_SHOTS;
+// E2E_LOOK_SHOTS=1 prints screenshots to the log as E2E_IMAGE lines (the preview walk).
+const PRINT_SHOTS = process.env.E2E_LOOK_SHOTS === "1";
+
+/** A picture of the page around an element, saved and/or printed to the log. */
+async function shotAround(page: Page, name: string, box: { x: number; y: number; width: number; height: number }) {
+  if (!SHOTS && !PRINT_SHOTS) return;
+  const viewport = page.viewportSize() ?? { width: 1440, height: 900 };
+  const x = Math.max(0, box.x - 320);
+  const y = Math.max(0, box.y - 420);
+  const clip = {
+    x,
+    y,
+    width: Math.min(viewport.width - x, box.width + 640),
+    height: Math.min(viewport.height - y, box.height + 480),
+  };
+  const image = await page.screenshot({ type: "jpeg", quality: 82, clip, ...(SHOTS ? { path: `${SHOTS}/${name}.jpg` } : {}) });
+  if (PRINT_SHOTS) console.log(`E2E_IMAGE ${name} data:image/jpeg;base64,${image.toString("base64")}`);
+}
 const USER = process.env.E2E_USER ?? "Vic";
 
 test.skip(process.env.E2E_PREVIEW_LOGIN !== "on", "needs the preview test-user login");
@@ -118,10 +136,13 @@ test("a deck's missing cards go into a collection from the deck page", async ({ 
     let addedOne = 0;
     if (process.env.NEXT_PUBLIC_FEATURE_DECK_ADD_ONE !== "off" && missingOf("Lightning Bolt") > 1) {
       const one = page.getByRole("button", { name: `Add just one Lightning Bolt to ${collectionName}` });
+      await one.scrollIntoViewIfNeeded();
       await expect(one).toBeVisible();
-      if (SHOTS) await page.screenshot({ path: `${SHOTS}/deck-add-one.png` });
+      const box = await one.boundingBox();
+      if (box) await shotAround(page, "deck-add-one-before", box);
       await one.click();
       await expect(page.getByText(`Added 1 Lightning Bolt to ${collectionName}.`).first()).toBeVisible();
+      if (box) await shotAround(page, "deck-add-one-after", box);
       const afterOne = await query<Ownership>(request, "deck.ownership", { deckId: deck.id });
       expect(afterOne.cards.find((card) => card.name === "Lightning Bolt")?.missing).toBe(missingOf("Lightning Bolt") - 1);
       addedOne = 1;
