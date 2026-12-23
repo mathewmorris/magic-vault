@@ -28,6 +28,7 @@ import {
 import { copiesInOtherDecks, ownedOtherPrinting, printingLabel, type OwnershipEntry } from "~/utils/deck/ownership";
 import { isFeatureEnabled } from "~/utils/featureFlags";
 import { cardFinishes, defaultFinish, formatUsd, isFinish, type Finish } from "~/utils/price";
+import { useNeverShorter } from "~/utils/useNeverShorter";
 import { useStoredState } from "~/utils/useStoredState";
 import CardPeek, { Faces, type PeekedCard } from "./CardPeek";
 import { searchInputProps } from "~/components/searchInputProps";
@@ -187,11 +188,14 @@ function OwnedBadge({
     covered >= count && handlers.onAddCopy ? (
       <AddCopyButton row={row} handlers={handlers} className={addCopyPill} />
     ) : null;
-  // With "+1" in the row it wraps instead of pushing a phone's grid sideways.
-  const wrapper = more
-    ? "inline-flex min-w-0 max-w-full flex-wrap items-center gap-1"
-    : "inline-flex shrink-0 items-center gap-1";
-  if (!isFeatureEnabled("deckCopies")) {
+  const copies = isFeatureEnabled("deckCopies");
+  // With "+1" or the copies marks in the row it wraps instead of pushing a phone's
+  // grid sideways ("own 1 of 4 · add" and "other printing" ran into the next card).
+  const wrapper =
+    more !== null || copies
+      ? "inline-flex min-w-0 max-w-full flex-wrap items-center gap-1"
+      : "inline-flex shrink-0 items-center gap-1";
+  if (!copies) {
     if (!more) return badge;
     return (
       <span className={wrapper}>
@@ -569,7 +573,8 @@ function Controls({ row, label, moveTargets, format, handlers }: Omit<RowProps, 
   const { view, count, board } = row;
   const { disabled, onDecrement, onIncrement, onMove } = handlers;
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    // A tap here keeps this row under your thumb while the lines above it change (useKeepTappedInPlace).
+    <div data-keep-in-place className="flex flex-wrap items-center gap-2">
       <div className="flex items-center gap-1.5">
         <button
           type="button"
@@ -632,6 +637,9 @@ function CardImageTile({ row, label, owned, editable, moveTargets, format, handl
   const twoFaced = images.length > 1;
   const src = images[face] ?? images[0] ?? null;
   const side = face === 0 ? "front" : "back";
+  // "own 1 of 1 +1" turning into "own 1 of 2 · add" can drop a line, which slid
+  // the + up and the next row's card under your thumb on a phone (issue 171).
+  const badges = useNeverShorter<HTMLDivElement>();
   return (
     // min-w-0 so a long "Move to" pick can't widen the grid column past a phone screen.
     <li className="flex min-w-0 flex-col gap-2">
@@ -656,7 +664,7 @@ function CardImageTile({ row, label, owned, editable, moveTargets, format, handl
         )}
       </Link>
       <div className="flex flex-col gap-1.5 px-0.5">
-        <div className="flex flex-wrap items-center gap-2">
+        <div ref={badges.ref} style={badges.style} className="flex flex-wrap items-center gap-2">
           {!editable && (
             <span className="text-sm font-semibold tabular-nums" aria-label={`${label} count`}>
               x{count}
@@ -687,6 +695,8 @@ function CardImageTile({ row, label, owned, editable, moveTargets, format, handl
 /** Art on top, a solid band with everything else under it. Never text over the art. */
 function ArtTile({ row, label, owned, editable, moveTargets, format, handlers }: RowProps) {
   const { view, count } = row;
+  // Same as the Cards view: the badge line never gets shorter under a tap.
+  const badges = useNeverShorter<HTMLDivElement>();
   return (
     <li className="flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm transition hover:shadow-md dark:border-gray-800 dark:bg-gray-950 dark:hover:border-purple-700">
       <Link
@@ -728,7 +738,7 @@ function ArtTile({ row, label, owned, editable, moveTargets, format, handlers }:
           )}
         </div>
         {view.typeLine && <p className={`truncate text-xs ${mutedText}`}>{view.typeLine}</p>}
-        <div className="flex items-center justify-between gap-2">
+        <div ref={badges.ref} style={badges.style} className="flex items-center justify-between gap-2">
           <OwnedBadge row={row} entry={owned} count={row.count} handlers={handlers} />
           <span className="ml-auto">
             <Price row={row} label={label} />

@@ -6,12 +6,18 @@ import { useState } from "react";
 import { KEEP_IN_PLACE_MS, useKeepTappedInPlace } from "./useKeepTappedInPlace";
 
 let resize: () => void = () => undefined;
+let observed: Element[] = [];
 
 class FakeResizeObserver {
   constructor(callback: () => void) {
     resize = callback;
   }
-  observe = jest.fn();
+  observe = jest.fn((el: Element) => {
+    observed.push(el);
+  });
+  unobserve = jest.fn((el: Element) => {
+    observed = observed.filter((item) => item !== el);
+  });
   disconnect = jest.fn();
 }
 
@@ -29,6 +35,26 @@ function List({ enabled = true }: { enabled?: boolean }) {
   );
 }
 
+/** A card tile: the + row is the anchor, inside a band whose lines above it can change. */
+function Tile() {
+  const [root, setRoot] = useState<HTMLElement | null>(null);
+  useKeepTappedInPlace(root, true);
+  return (
+    <section ref={setRoot}>
+      <ul>
+        <li>
+          <div data-testid="band">
+            <p>own 1 of 2</p>
+            <div data-keep-in-place data-testid="controls">
+              <button type="button">+</button>
+            </div>
+          </div>
+        </li>
+      </ul>
+    </section>
+  );
+}
+
 function placeRow(row: Element, top: number) {
   row.getBoundingClientRect = () => ({ top }) as DOMRect;
 }
@@ -39,6 +65,7 @@ describe("useKeepTappedInPlace", () => {
   beforeEach(() => {
     scrollBy.mockReset();
     resize = () => undefined;
+    observed = [];
     window.scrollBy = scrollBy as unknown as typeof window.scrollBy;
     (globalThis as { ResizeObserver?: unknown }).ResizeObserver = FakeResizeObserver;
     jest.useFakeTimers();
@@ -136,5 +163,21 @@ describe("useKeepTappedInPlace", () => {
     act(() => resize());
 
     expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("keeps the + row under your thumb when a line above it in the card changes", () => {
+    // Arrange
+    const { getByTestId, getByRole } = render(<Tile />);
+    const controls = getByTestId("controls");
+    placeRow(controls, 400);
+
+    // Act: the badge line above drops a line; only the card's band changes size.
+    fireEvent.click(getByRole("button"));
+    placeRow(controls, 376);
+    act(() => resize());
+
+    // Assert
+    expect(observed).toContain(getByTestId("band"));
+    expect(scrollBy).toHaveBeenCalledWith(0, -24);
   });
 });
