@@ -103,21 +103,16 @@ const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "num
 export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDrawerProps) {
   const headingId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
-  const utils = api.useUtils();
   const input = { deckId, cardId: card.cardId, board: card.board };
-  const query = api.copies.card.useQuery(input, { staleTime: 10_000 });
-
-  // Bring copies in step with the collection while the drawer loads; if that
-  // changed anything, load again.
-  const sync = api.copies.sync.useMutation({
-    onSuccess: (result) => {
-      if (result.created > 0 || result.retired > 0) void utils.copies.card.invalidate();
-    },
-  });
+  // Bring copies in step with the collection first (usually nothing to do),
+  // so the drawer never shows a count from before your latest adds.
+  const sync = api.copies.sync.useMutation();
   const syncRef = useRef(sync.mutate);
   useEffect(() => {
     syncRef.current();
   }, []);
+  const synced = sync.isSuccess || sync.isError;
+  const query = api.copies.card.useQuery(input, { staleTime: 10_000, enabled: synced });
 
   useEffect(() => {
     panelRef.current?.focus();
@@ -178,7 +173,7 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
         </button>
       )}
 
-      {query.isLoading ? (
+      {!synced || query.isLoading ? (
         <p className={`text-sm ${mutedText}`}>Loading your copies...</p>
       ) : query.isError || !data ? (
         <div className="flex flex-col items-start gap-2">

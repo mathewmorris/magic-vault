@@ -138,9 +138,21 @@ test("the owned pill opens a Manage drawer that shows each copy the deck asks fo
     await page.getByRole("button", { name: `Manage ${card!.name}` }).first().click();
     const drawer = page.getByRole("dialog", { name: `Manage: ${card!.name}` });
     await expect(drawer).toBeVisible();
-    // One copy you own would go here; the second is missing. Nothing moves.
-    await expect(drawer.getByText("2 in deck · 1 would go here · 1 missing · main deck")).toBeVisible();
     await expect(drawer.getByTestId("drawer-slots").getByRole("listitem")).toHaveCount(2);
+    // What the server says for this card, which the drawer shows. The copy we
+    // own fills one slot (here, or in a Built deck that lists the card first).
+    const server = await query<{ counts: Record<string, number> }>(request, "copies.card", {
+      deckId: deck.id,
+      cardId: card!.id,
+      board: "main",
+    });
+    console.log(`drawer counts for ${card!.name}: ${JSON.stringify(server.counts)}`);
+    expect(server.counts.here).toBe(0);
+    expect(server.counts.proposed + server.counts.elsewhere).toBe(1);
+    expect(server.counts.missing).toBe(1);
+    const summary = drawer.getByText(/^2 in deck · /);
+    await expect(summary).toContainText("1 missing");
+    await expect(summary).toContainText(server.counts.proposed ? "1 would go here" : "1 in another deck");
     await expect(drawer.getByTestId("drawer-history")).toContainText("came into your collection");
     await shot(page, "drawer-desktop");
 
@@ -153,7 +165,7 @@ test("the owned pill opens a Manage drawer that shows each copy the deck asks fo
     await page.goto(`/deck/${deck.id}`);
     await page.getByRole("button", { name: `Manage ${card!.name}` }).first().click();
     await expect(drawer).toBeVisible();
-    await expect(drawer.getByText("1 would go here", { exact: false })).toBeVisible();
+    await expect(drawer.getByText(/^2 in deck · /)).toContainText("1 missing");
     const box = await drawer.boundingBox();
     expect(Math.round((box?.y ?? 0) + (box?.height ?? 0))).toBeGreaterThanOrEqual(914);
     await shot(page, "drawer-phone");
