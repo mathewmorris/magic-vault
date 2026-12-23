@@ -220,7 +220,7 @@ export default function CountMenu({
         <span
           role="dialog"
           aria-label={`Your ${name} copies`}
-          className="absolute left-1/2 top-1/2 z-40 grid w-max -translate-x-1/2 -translate-y-1/2 grid-cols-3 items-center justify-items-center gap-1 rounded-2xl border border-gray-200 bg-white/95 p-1.5 shadow-lg dark:border-gray-800 dark:bg-gray-950/95"
+          className="absolute left-1/2 top-1/2 z-40 grid w-60 -translate-x-1/2 -translate-y-1/2 grid-cols-3 items-center justify-items-center gap-1 rounded-2xl border border-gray-200 bg-white/95 p-1.5 shadow-lg dark:border-gray-800 dark:bg-gray-950/95"
         >
           <span />
           {action("complete", pinkRing) ?? <span />}
@@ -238,7 +238,8 @@ export default function CountMenu({
           <span />
           {action("remove", ringButton)}
           <span />
-          <span className="col-span-3 max-w-56 text-center">{footer}</span>
+          {/* A fixed width, so the buttons don't shift when this line changes. */}
+          <span className="col-span-3 min-h-8 text-center">{footer}</span>
         </span>
       )}
       {open === "drawer" && (
