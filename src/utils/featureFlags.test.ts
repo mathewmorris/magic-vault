@@ -60,6 +60,7 @@ describe.each([
   ["judgeAsk", "NEXT_PUBLIC_FEATURE_JUDGE_ASK"],
   ["deckToCollection", "NEXT_PUBLIC_FEATURE_DECK_TO_COLLECTION"],
   ["deckCombos", "NEXT_PUBLIC_FEATURE_DECK_COMBOS"],
+  ["updateNotice", "NEXT_PUBLIC_FEATURE_UPDATE_NOTICE"],
   ["deckCopies", "NEXT_PUBLIC_FEATURE_DECK_COPIES"],
   ["deckAddCopies", "NEXT_PUBLIC_FEATURE_DECK_ADD_COPIES"],
 ] as const)("%s", (flag, envName) => {

@@ -11,10 +11,12 @@ import SelectUserButton from "~/components/SelectUserButton";
 import { githubConfigFor } from "~/server/judgeCall/config";
 import SupportLink from "~/components/SupportLink";
 import ThemeSwitcher from "~/components/theme/ThemeSwitcher";
+import UpdateNotice from "~/components/updateNotice/UpdateNotice";
 import { env } from "~/env";
 import { getServerAuthSession } from "~/server/auth";
 import { siteUrl } from "~/server/linkPreview/siteUrl";
 import { isPreviewLoginOnHost } from "~/server/previewLogin/enabled";
+import { currentBuildId } from "~/utils/buildId";
 import { isFeatureEnabled } from "~/utils/featureFlags";
 import {
   MODE_BOOT_SCRIPT,
@@ -172,6 +174,8 @@ export default async function RootLayout({
             )}
             {/* Signed-in only: reports come with who sent them. */}
             {session && <JudgeCall filesToGitHub={githubConfigFor(session.user.id) !== null} />}
+            {/* Heads-up when a newer deploy is live (issue 133). */}
+            {isFeatureEnabled("updateNotice") && <UpdateNotice buildId={currentBuildId()} />}
             <Analytics />
           </main>
         </Providers>

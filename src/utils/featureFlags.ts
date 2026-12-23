@@ -134,6 +134,14 @@ const FLAG_ENV = {
    */
   cardBacks: "NEXT_PUBLIC_FEATURE_CARD_BACKS",
   /**
+   * A heads-up when a newer deploy is live (issue 133, Mat's Judge Call
+   * report): a small card at the top says Magic Vault got an update, with
+   * Refresh and Later, instead of a refresh changing the page out of nowhere
+   * (src/components/updateNotice). Follows aiScanDebug while unset, so it's
+   * on in previews and off in production until it's turned on there.
+   */
+  updateNotice: "NEXT_PUBLIC_FEATURE_UPDATE_NOTICE",
+  /**
    * Forgiving card search in the add-cards panels (Mat, Dec 19): finds names
    * spelled a bit off, lists your own cards first, puts cards legal in a
    * deck's format before the rest, and the arrow keys and Enter move through
@@ -190,6 +198,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     cardCopiesByPrinting: process.env.NEXT_PUBLIC_FEATURE_CARD_COPIES_BY_PRINTING,
     cardBacks: process.env.NEXT_PUBLIC_FEATURE_CARD_BACKS,
     addSuggest: process.env.NEXT_PUBLIC_FEATURE_ADD_SUGGEST,
+    updateNotice: process.env.NEXT_PUBLIC_FEATURE_UPDATE_NOTICE,
     splitFinishes: process.env.NEXT_PUBLIC_FEATURE_SPLIT_FINISHES,
     deckAddCopies: process.env.NEXT_PUBLIC_FEATURE_DECK_ADD_COPIES,
   };
@@ -213,6 +222,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   cardCopiesByPrinting: "aiScanDebug",
   cardBacks: "aiScanDebug",
   addSuggest: "aiScanDebug",
+  updateNotice: "aiScanDebug",
   splitFinishes: "aiScanDebug",
   deckAddCopies: "aiScanDebug",
 };
