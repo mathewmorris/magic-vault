@@ -107,7 +107,7 @@ export async function cardInDeck(
     const placement = proposedFor.get(copy.id);
     return placement?.deckId === deck.id && placement.board === input.board && placement.cardId === input.cardId;
   });
-  const elsewhere: ElsewhereCopy[] = copies.flatMap((copy) => {
+  const elsewhere = copies.flatMap((copy): ElsewhereCopy[] => {
     if (copy.deckId && copy.deckId !== deck.id) {
       return [{ deckId: copy.deckId, deckName: copy.deck?.name ?? "another deck", proposed: false, copy: toSlotCopy(copy) }];
     }
