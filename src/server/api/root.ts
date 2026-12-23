@@ -7,6 +7,7 @@ import { deckSynergyRouter } from "~/server/api/routers/deckSynergy";
 import { scanRouter } from "~/server/api/routers/scan";
 import { achievementRouter } from "~/server/api/routers/achievement";
 import { judgeCallRouter } from "~/server/api/routers/judgeCall";
+import { copiesRouter } from "~/server/api/routers/copies";
 
 /**
  * This is the primary router for your server.
@@ -21,6 +22,7 @@ export const appRouter = createTRPCRouter({
   scan: scanRouter,
   achievement: achievementRouter,
   judgeCall: judgeCallRouter,
+  copies: copiesRouter,
 });
 
 // export type definition of API

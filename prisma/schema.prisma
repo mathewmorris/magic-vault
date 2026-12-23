@@ -159,6 +159,7 @@ model Collection {
     deletedAt       DateTime?
     cardEntries   CardsOnCollections[]
     valueHistory  CollectionValueSnapshot[]
+    copies        CardCopy[]
 }
 
 // What a collection was worth on one day, from the nightly price snapshot
@@ -221,6 +222,7 @@ model Deck {
     // look at it, read only. Off by default, so decks stay private.
     shareEnabled  Boolean   @default(false)
     cardEntries   CardsOnDecks[]
+    copies        CardCopy[]
 
     @@index([userId])
 }
@@ -241,6 +243,9 @@ model CardsOnDecks {
     /// How many of count are proxies: stand-ins that don't use an owned copy.
     /// Read as at most count.
     proxies       Int       @default(0)
+    /// Only this exact printing fills the entry (issue 206). Off, any free
+    /// copy of the card does, the same printing first.
+    exactPrinting Boolean   @default(false)
     createdAt     DateTime  @default(now())
     updatedAt     DateTime  @updatedAt
 
@@ -287,6 +292,60 @@ model User {
     decks         Deck[]
     achievements  UserAchievement[]
     judgeCalls    JudgeCall[]
+    cardCopies    CardCopy[]
+    /// Where new copies go when you add a card you didn't have (issue 206).
+    /// One of your collections; empty until you pick one.
+    defaultCollectionId String?
+}
+
+/// One real copy of a card you own (issue 206): the physical card, so a deck
+/// can hold it and it can keep a history. While the copyTracking flag rolls
+/// out, CardsOnCollections stays the source of the counts and these rows are
+/// kept in step with it (src/server/copies/sync.ts).
+model CardCopy {
+    id            String     @id @default(cuid())
+    userId        String
+    collectionId  String
+    cardId        String
+    /// "nonfoil", "foil" or "etched", like CardsOnCollections.finish.
+    finish        String     @default("nonfoil")
+    condition     String     @default("NM")
+    language      String     @default("en")
+    /// The deck this copy sits in, and on which board. Empty when it's free.
+    deckId        String?
+    board         String?
+    /// When the copy left your collection (lost, sold, given away, or the
+    /// collection's count went down). Kept, not deleted, so its history stays.
+    leftAt        DateTime?
+    createdAt     DateTime   @default(now())
+    updatedAt     DateTime   @updatedAt
+    user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+    collection    Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+    deck          Deck?      @relation(fields: [deckId], references: [id], onDelete: SetNull)
+    events        CopyEvent[]
+
+    @@index([userId])
+    @@index([collectionId, cardId, finish])
+    @@index([deckId])
+}
+
+/// What happened to a copy, newest last (issue 206): added, removed, placed
+/// in a deck or freed from one. deckId and deckName are copied in, not
+/// linked, so the history outlives a deleted deck.
+model CopyEvent {
+    id            String    @id @default(cuid())
+    copyId        String
+    userId        String
+    /// "added", "removed", "placed" or "freed".
+    kind          String
+    deckId        String?
+    deckName      String?
+    board         String?
+    createdAt     DateTime  @default(now())
+    copy          CardCopy  @relation(fields: [copyId], references: [id], onDelete: Cascade)
+
+    @@index([copyId, createdAt])
+    @@index([userId, createdAt])
 }
 
 // Achievements a user has earned. The keys live in
