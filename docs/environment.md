@@ -77,6 +77,7 @@ A flag is on when its value is `true`, `1`, `on` or `yes` (any case), and off ot
 | `NEXT_PUBLIC_FEATURE_UPDATE_NOTICE` | Follows `AI_SCAN_DEBUG` | A heads-up when a newer deploy is live (issue 133): a small card at the top with Refresh and Later. The page checks `/api/version` when it opens, when the tab comes back, and every 15 minutes. Quiet off Vercel, since the build id (`VERCEL_DEPLOYMENT_ID`, baked in by `next.config.js`) is empty there. |
 | `NEXT_PUBLIC_FEATURE_ADD_SUGGEST` | Follows `AI_SCAN_DEBUG` | Forgiving search in the add-cards panels: names spelled a bit off, your own cards first, cards legal in a deck's format first, arrow keys and Enter move through the names. |
 | `NEXT_PUBLIC_FEATURE_SPLIT_FINISHES` | Follows `AI_SCAN_DEBUG` | Foil and non-foil copies of one card side by side in a collection (issue 182): "+ Foil" on a card, "Make 1 foil" to split one copy off, and Add foil in the add panel. |
+| `NEXT_PUBLIC_FEATURE_DECK_COUNT_MENU` | Follows `AI_SCAN_DEBUG` | Tapping a deck card's count ("own 1 of 4") opens a menu (issue 206): +N to complete the set, +1 and -1 on the picked collection's copies of that exact printing and finish, and remove to take the card off the deck (with Undo). A bottom drawer on a phone. |
 | `NEXT_PUBLIC_FEATURE_THEMES` | On | The three Late Shift looks with the switcher in the nav. `off` keeps the classic look. Tailwind reads it too. |
 
 "Follows `AI_SCAN_DEBUG`" means it's on wherever the debug view is on (previews) and off in production, until it gets its own value there.

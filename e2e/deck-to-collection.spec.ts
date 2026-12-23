@@ -12,6 +12,28 @@ import { watchPage } from "./pageWatch";
 // screenshots there.
 
 const SHOTS = process.env.E2E_SHOTS;
+// E2E_LOOK_SHOTS=1 prints screenshots to the log as E2E_IMAGE lines (the preview walk).
+const PRINT_SHOTS = process.env.E2E_LOOK_SHOTS === "1";
+// The count pill opens a menu (issue 206): on in previews and in CI.
+const COUNT_MENU = process.env.NEXT_PUBLIC_FEATURE_DECK_COUNT_MENU !== "off";
+
+async function shot(page: Page, name: string) {
+  if (!SHOTS && !PRINT_SHOTS) return;
+  const image = await page.screenshot({ type: "jpeg", quality: 82, ...(SHOTS ? { path: `${SHOTS}/${name}.jpg` } : {}) });
+  if (PRINT_SHOTS) console.log(`E2E_IMAGE ${name} data:image/jpeg;base64,${image.toString("base64")}`);
+}
+
+/** With the count menu on, a card's count opens it; otherwise its buttons are right there. */
+async function openCopies(page: Page, card: string) {
+  if (!COUNT_MENU) return;
+  const pill = page.getByRole("button", { name: `Your ${card} copies` }).first();
+  if ((await pill.getAttribute("aria-expanded")) !== "true") await pill.click();
+  await expect(page.getByRole("dialog", { name: `Your ${card} copies` })).toBeVisible();
+}
+
+async function closeCopies(page: Page) {
+  if (COUNT_MENU) await page.keyboard.press("Escape");
+}
 const USER = process.env.E2E_USER ?? "Vic";
 
 test.skip(process.env.E2E_PREVIEW_LOGIN !== "on", "needs the preview test-user login");
@@ -114,9 +136,50 @@ test("a deck's missing cards go into a collection from the deck page", async ({ 
     await expect(bar).toContainText(`Missing ${start.totals.missing} cards`);
     await bar.getByLabel("Collection for missing cards").selectOption({ label: collectionName });
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/deck-to-collection-need.png` });
+    // The count menu (issue 206): +1 adds just one, -1 takes it back out.
+    if (COUNT_MENU && missingOf("Lightning Bolt") > 1) {
+      await openCopies(page, "Lightning Bolt");
+      await shot(page, "count-menu-open");
+      await page.getByRole("button", { name: `Add just one Lightning Bolt to ${collectionName}` }).click();
+      await expect(page.getByText(`Added 1 Lightning Bolt to ${collectionName}.`).first()).toBeVisible();
+      const boltsMissing = async () =>
+        (await query<Ownership>(request, "deck.ownership", { deckId: deck.id })).cards.find(
+          (card) => card.name === "Lightning Bolt",
+        )?.missing;
+      await expect.poll(boltsMissing).toBe(missingOf("Lightning Bolt") - 1);
+      const minus = page.getByRole("button", { name: `Take one Lightning Bolt out of ${collectionName}` });
+      await expect(minus).toBeEnabled();
+      await shot(page, "count-menu-after-plus-one");
+      await minus.click();
+      await expect(page.getByText(`Took 1 Lightning Bolt out of ${collectionName}.`).first()).toBeVisible();
+      await expect.poll(boltsMissing).toBe(missingOf("Lightning Bolt"));
+      await expect(minus).toBeDisabled();
+
+      // Remove takes the card off the deck, not out of a collection, and the toast's Undo puts it back.
+      await page.getByRole("button", { name: "Remove Lightning Bolt from the deck" }).click();
+      const removed = page.getByRole("status").filter({ hasText: "Removed Lightning Bolt from the deck." });
+      await expect(removed).toBeVisible();
+      await shot(page, "count-menu-removed-undo");
+      await expect.poll(boltsMissing).toBeUndefined();
+      await removed.getByRole("button", { name: "Undo" }).click();
+      await expect(page.getByText("Put Lightning Bolt back in the deck.").first()).toBeVisible();
+      await expect.poll(boltsMissing).toBe(missingOf("Lightning Bolt"));
+      await closeCopies(page);
+
+      // On a phone the same tap opens a bottom drawer.
+      await page.setViewportSize({ width: 393, height: 852 });
+      await openCopies(page, "Lightning Bolt");
+      await expect(page.getByRole("dialog", { name: "Your Lightning Bolt copies" })).toHaveAttribute("aria-modal", "true");
+      await shot(page, "count-menu-phone-drawer");
+      await closeCopies(page);
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
+
     const counterspells = missingOf("Counterspell");
+    await openCopies(page, "Counterspell");
     await page.getByRole("button", { name: `Add ${counterspells} Counterspell to ${collectionName}` }).click();
     await expect(page.getByText(`Added ${counterspells} Counterspell to ${collectionName}.`).first()).toBeVisible();
+    await closeCopies(page);
     // The count's add button is gone (a "+1" for another copy may take its place).
     await expect(page.getByRole("button", { name: new RegExp(`^Add \\d+ Counterspell to ${collectionName}$`) })).toHaveCount(0);
     const before = await query<Ownership>(request, "deck.ownership", { deckId: deck.id });
@@ -160,15 +223,21 @@ test("a deck's missing cards go into a collection from the deck page", async ({ 
     // "+1" adds one more copy of a card you already own enough of (issue 198).
     if (addCopies) {
       const ownedBolts = after.cards.find((card) => card.name === "Lightning Bolt")?.owned ?? 0;
+      await openCopies(page, "Lightning Bolt");
       const plusOne = page.getByRole("button", { name: `Add another Lightning Bolt to ${collectionName}` });
       await expect(plusOne).toBeVisible();
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/deck-add-copy.png` });
       await plusOne.click();
       await expect(page.getByText(`Added 1 Lightning Bolt to ${collectionName}.`).first()).toBeVisible();
       await expect(plusOne).toBeEnabled();
-      const more = await query<Ownership>(request, "deck.ownership", { deckId: deck.id });
-      expect(more.cards.find((card) => card.name === "Lightning Bolt")?.owned).toBe(ownedBolts + 1);
-      expect(more.totals.missing).toBe(0);
+      // Polled: an "Added 1 Lightning Bolt" toast can still be up from the count menu above.
+      await expect
+        .poll(async () => {
+          const more = await query<Ownership>(request, "deck.ownership", { deckId: deck.id });
+          return [more.cards.find((card) => card.name === "Lightning Bolt")?.owned, more.totals.missing];
+        })
+        .toEqual([ownedBolts + 1, 0]);
+      await closeCopies(page);
     }
 
     // Opening it again, nothing is missing, so it starts on every card.

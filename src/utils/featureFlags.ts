@@ -165,6 +165,15 @@ const FLAG_ENV = {
    * turned on there.
    */
   deckAddCopies: "NEXT_PUBLIC_FEATURE_DECK_ADD_COPIES",
+  /**
+   * The deck card's count pill opens a menu (issue 206, step 1): +N to
+   * complete the set, +1 and -1 on your collection's copies of that
+   * printing, and remove to take the card off the deck. A bottom drawer on a
+   * phone. Needs deckToCollection too.
+   * Follows aiScanDebug while unset, so it's on in previews and off in
+   * production until it's turned on there.
+   */
+  deckCountMenu: "NEXT_PUBLIC_FEATURE_DECK_COUNT_MENU",
 } as const;
 
 export type FeatureFlag = keyof typeof FLAG_ENV;
@@ -201,6 +210,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     updateNotice: process.env.NEXT_PUBLIC_FEATURE_UPDATE_NOTICE,
     splitFinishes: process.env.NEXT_PUBLIC_FEATURE_SPLIT_FINISHES,
     deckAddCopies: process.env.NEXT_PUBLIC_FEATURE_DECK_ADD_COPIES,
+    deckCountMenu: process.env.NEXT_PUBLIC_FEATURE_DECK_COUNT_MENU,
   };
 }
 
@@ -225,6 +235,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   updateNotice: "aiScanDebug",
   splitFinishes: "aiScanDebug",
   deckAddCopies: "aiScanDebug",
+  deckCountMenu: "aiScanDebug",
 };
 
 /** Flags that are on while their own variable is unset (or blank). */

@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
-import { createEvent, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 
 import DeckCardList, { type DeckCardEntry } from "./DeckCardList";
 
@@ -219,6 +219,44 @@ describe("with whole cards on", () => {
     const bolt = screen.getByRole("link", { name: "Lightning Bolt" }).closest("li")!;
     fireEvent.click(within(bolt).getByRole("button", { name: "Add another Lightning Bolt to Deck staples" }));
     expect(onAddCopy).toHaveBeenCalledTimes(2);
+  });
+
+  test("with the count menu, the pill opens +N, -1 and +1 for that printing, and remove from the deck (issue 206)", async () => {
+    const ownership = new Map([
+      ["bolt", { owned: 0 }],
+      ["delver", { owned: 1 }],
+    ]) as unknown as Parameters<typeof DeckCardList>[0]["ownership"];
+    const onAddMissing = jest.fn();
+    const onTakeOne = jest.fn(() => Promise.resolve());
+    const onRemoveFromDeck = jest.fn();
+    const handlers = {
+      onIncrement: jest.fn(),
+      onDecrement: jest.fn(),
+      onMove: jest.fn(),
+      onAddMissing,
+      onAddCopy: jest.fn(),
+      addMissingTo: "Deck staples",
+      countMenu: { inTarget: () => 1, onTakeOne, onRemoveFromDeck },
+    };
+    render(<DeckCardList cards={cards} format="standard" ownership={ownership} {...handlers} />);
+
+    // No bare "add" on the pill, and no separate +1 beside a card you own enough of.
+    const pill = screen.getByRole("button", { name: "Your Lightning Bolt copies" });
+    expect(pill.textContent).toBe("own 0 of 2");
+    expect(screen.queryByRole("button", { name: /^Add another/ })).toBeNull();
+
+    fireEvent.click(pill);
+    fireEvent.click(screen.getByRole("button", { name: "Add just one Lightning Bolt to Deck staples" }));
+    expect(onAddMissing).toHaveBeenLastCalledWith({ cardId: "bolt", name: "Lightning Bolt", finish: "nonfoil", quantity: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Add 2 Lightning Bolt to Deck staples" }));
+    expect(onAddMissing).toHaveBeenLastCalledWith(expect.objectContaining({ cardId: "bolt", quantity: 2 }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Take one Lightning Bolt out of Deck staples" }));
+      await Promise.resolve();
+    });
+    expect(onTakeOne).toHaveBeenLastCalledWith({ cardId: "bolt", name: "Lightning Bolt", finish: "nonfoil" });
+    fireEvent.click(screen.getByRole("button", { name: "Remove Lightning Bolt from the deck" }));
+    expect(onRemoveFromDeck).toHaveBeenLastCalledWith({ cardId: "bolt", name: "Lightning Bolt", board: "main" });
   });
 
   test("no +1 without the handler", () => {

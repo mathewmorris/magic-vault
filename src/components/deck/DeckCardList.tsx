@@ -31,6 +31,7 @@ import { cardFinishes, defaultFinish, formatUsd, isFinish, type Finish } from "~
 import { useNeverShorter } from "~/utils/useNeverShorter";
 import { useStoredState } from "~/utils/useStoredState";
 import CardPeek, { Faces, type PeekedCard } from "./CardPeek";
+import CountMenu from "./CountMenu";
 import { searchInputProps } from "~/components/searchInputProps";
 
 export type DeckCardEntry = RouterOutputs["deck"]["getById"]["cards"][number];
@@ -104,6 +105,20 @@ type Handlers = {
   /** Card ids being added right now. */
   addingMissing?: ReadonlySet<string>;
   /**
+   * The count pill's menu (issue 206): tap "own 1 of 4" for +N, -1 and +1 on
+   * the picked collection's copies of that printing, and remove from the
+   * deck. Needs onAddMissing too. Left out, the pill adds the missing copies
+   * in one tap.
+   */
+  countMenu?: {
+    /** Copies of this printing and finish in the picked collection; undefined while it loads. */
+    inTarget: (cardId: string, finish: Finish) => number | undefined;
+    /** Takes one copy out of the picked collection (the page's toast has Undo). */
+    onTakeOne: (card: { cardId: string; name: string; finish: Finish }) => Promise<void>;
+    /** Takes the card off the deck, every copy on this board (the page's toast has Undo). */
+    onRemoveFromDeck?: (row: { cardId: string; name: string; board: DeckBoard }) => void;
+  };
+  /**
    * Swaps the entry to another printing you own (Mat, PR 172). Left out, the
    * other-printing note has no switch button.
    */
@@ -173,8 +188,12 @@ function OwnedBadge({
   }`;
   const title = `You own ${entry.owned} in your collections, in any printing`;
   const text = `own ${covered} of ${count}`;
-  const badge =
-    covered < count && handlers.onAddMissing ? (
+  const menu = Boolean(handlers.countMenu && handlers.onAddMissing);
+  const badge = menu ? (
+    <PillMenu row={row} need={Math.max(0, count - covered)} handlers={handlers} className={`${className} ${addable}`}>
+      {text}
+    </PillMenu>
+  ) : covered < count && handlers.onAddMissing ? (
       <AddMissingButton row={row} need={count - covered} handlers={handlers} className={`${className} ${addable}`}>
         {text}
       </AddMissingButton>
@@ -185,7 +204,7 @@ function OwnedBadge({
     );
   // "+1" when you own enough already (issue 198).
   const more =
-    covered >= count && handlers.onAddCopy ? (
+    !menu && covered >= count && handlers.onAddCopy ? (
       <AddCopyButton row={row} handlers={handlers} className={addCopyPill} />
     ) : null;
   const copies = isFeatureEnabled("deckCopies");
@@ -514,6 +533,43 @@ function AddMissingButton({
         </>
       )}
     </button>
+  );
+}
+
+/** The count pill as the menu (issue 206), wired to the deck page's handlers. */
+function PillMenu({
+  row,
+  need,
+  handlers,
+  className,
+  children,
+}: {
+  row: Row;
+  need: number;
+  handlers: Handlers;
+  className: string;
+  children: ReactNode;
+}) {
+  const { view } = row;
+  const finish = finishToAdd(row);
+  const card = { cardId: view.id, name: view.name, finish };
+  return (
+    <CountMenu
+      card={{ ...card, need }}
+      inTarget={handlers.countMenu?.inTarget(view.id, finish)}
+      where={handlers.addMissingTo ?? "your collection"}
+      busy={handlers.addingMissing?.has(view.id) ?? false}
+      onAdd={(quantity) => handlers.onAddMissing?.({ ...card, quantity })}
+      onTakeOne={() => handlers.countMenu?.onTakeOne(card) ?? Promise.resolve()}
+      onRemoveFromDeck={
+        handlers.countMenu?.onRemoveFromDeck
+          ? () => handlers.countMenu?.onRemoveFromDeck?.({ cardId: view.id, name: view.name, board: row.board })
+          : undefined
+      }
+      className={className}
+    >
+      {children}
+    </CountMenu>
   );
 }
 
@@ -866,7 +922,16 @@ function NeedBadge({
     );
   }
   const className = "shrink-0 text-xs font-semibold text-red-600 dark:text-red-400";
-  const badge = handlers.onAddMissing ? (
+  const badge = handlers.countMenu && handlers.onAddMissing ? (
+      <PillMenu
+        row={row}
+        need={need}
+        handlers={handlers}
+        className={`${className} ${addable} rounded-full px-1.5 py-0.5 hover:bg-red-50 dark:hover:bg-red-950/40`}
+      >
+        need {need}
+      </PillMenu>
+    ) : handlers.onAddMissing ? (
       <AddMissingButton
         row={row}
         need={need}
@@ -1128,7 +1193,17 @@ function StackedCard({
           {copies && owned && <PrintingMark row={row} entry={owned} count={count} handlers={handlers} onCard />}
           {copies && owned && <ElsewhereMark row={row} entry={owned} count={count} onCard />}
           {copies && <ProxyMark proxies={proxies} onCard />}
-          {need > 0 && handlers?.onAddMissing && (
+          {need > 0 && handlers?.onAddMissing && handlers.countMenu && (
+            <PillMenu
+              row={row}
+              need={need}
+              handlers={handlers}
+              className={`rounded-full bg-red-600 px-1.5 text-xs font-bold tabular-nums text-white shadow ${addable}`}
+            >
+              +{need}
+            </PillMenu>
+          )}
+          {need > 0 && handlers?.onAddMissing && !handlers.countMenu && (
             <AddMissingButton
               row={row}
               need={need}
