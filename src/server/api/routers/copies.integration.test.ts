@@ -50,6 +50,20 @@ describe("copies procedures (integration)", () => {
     expect(history.events.map((event) => event.kind)).toEqual(["added", "removed"]);
   });
 
+  test("two syncs at once never double the copies", async () => {
+    const me = await createUser();
+    await addCard("bolt-m10", "bolt");
+    const binder = await createCollection(me.id);
+    await prisma.cardsOnCollections.create({ data: { collectionId: binder.id, cardId: "bolt-m10", count: 3 } });
+
+    const results = await Promise.all([callerFor(me.id).copies.sync(), callerFor(me.id).copies.sync()]);
+
+    // One sync makes the 3 copies; the other waits for it and finds nothing to do.
+    expect(results.map((result) => result.created).sort()).toEqual([0, 3]);
+    expect(await prisma.cardCopy.count({ where: { userId: me.id, leftAt: null } })).toBe(3);
+    expect(await prisma.copyEvent.count({ where: { userId: me.id } })).toBe(3);
+  });
+
   test("a copy leaving a deck gets a freed event with the deck's name", async () => {
     const me = await createUser();
     await addCard("bolt-m10", "bolt");

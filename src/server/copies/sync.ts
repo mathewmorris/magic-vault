@@ -1,11 +1,15 @@
 import { randomUUID } from "node:crypto";
 
-import { type PrismaClient } from "@prisma/client";
+import { type Prisma, type PrismaClient } from "@prisma/client";
 
 import { ownershipKey } from "~/utils/deck/ownership";
 import { planSync, proposePlacements, type PlacementProposal } from "~/utils/copies/plan";
 
 type Db = PrismaClient;
+type Tx = Prisma.TransactionClient;
+
+/** First half of the advisory lock key, so these locks never clash with others. */
+const SYNC_LOCK_SPACE = 206;
 
 /** Rows written per statement, so a big collection doesn't make one huge query. */
 const CHUNK = 500;
@@ -28,17 +32,28 @@ export type SyncResult = { created: number; retired: number; live: number };
  * so recovering a collection brings its copies back as they were.
  */
 export async function syncCopies(db: Db, userId: string): Promise<SyncResult> {
+  return db.$transaction(
+    async (tx) => {
+      // One sync per user at a time: a second one waits here until the first
+      // commits, then reads what it wrote, so two at once can't double copies.
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(${SYNC_LOCK_SPACE}::int4, hashtext(${userId}))`;
+      return syncInside(tx, userId);
+    },
+    // Big collections write thousands of rows; give them room.
+    { maxWait: 15_000, timeout: 60_000 },
+  );
+}
+
+async function syncInside(tx: Tx, userId: string): Promise<SyncResult> {
   const live = { collection: { userId, deletedAt: null } };
-  const [rows, copies] = await Promise.all([
-    db.cardsOnCollections.findMany({
-      where: live,
-      select: { collectionId: true, cardId: true, finish: true, condition: true, language: true, count: true },
-    }),
-    db.cardCopy.findMany({
-      where: { userId, leftAt: null, collection: { deletedAt: null } },
-      select: { id: true, collectionId: true, cardId: true, finish: true, deckId: true, createdAt: true },
-    }),
-  ]);
+  const rows = await tx.cardsOnCollections.findMany({
+    where: live,
+    select: { collectionId: true, cardId: true, finish: true, condition: true, language: true, count: true },
+  });
+  const copies = await tx.cardCopy.findMany({
+    where: { userId, leftAt: null, collection: { deletedAt: null } },
+    select: { id: true, collectionId: true, cardId: true, finish: true, deckId: true, board: true, createdAt: true },
+  });
   const plan = planSync(rows, copies);
   if (plan.create.length === 0 && plan.retire.length === 0) {
     return { created: 0, retired: 0, live: copies.length };
@@ -48,17 +63,10 @@ export async function syncCopies(db: Db, userId: string): Promise<SyncResult> {
   const created = plan.create.map((copy) => ({ ...copy, id: randomUUID(), userId, createdAt: now, updatedAt: now }));
   const deckIds = [...new Set(plan.retire.flatMap((copy) => (copy.deckId ? [copy.deckId] : [])))];
   const decks = deckIds.length
-    ? await db.deck.findMany({ where: { id: { in: deckIds } }, select: { id: true, name: true } })
+    ? await tx.deck.findMany({ where: { id: { in: deckIds } }, select: { id: true, name: true } })
     : [];
   const deckName = new Map(decks.map((deck) => [deck.id, deck.name]));
-  const retiredBoards = new Map(
-    (
-      await db.cardCopy.findMany({
-        where: { id: { in: plan.retire.filter((copy) => copy.deckId).map((copy) => copy.id) } },
-        select: { id: true, board: true },
-      })
-    ).map((copy) => [copy.id, copy.board]),
-  );
+  const boardOf = new Map(copies.map((copy) => [copy.id, copy.board]));
 
   const events = [
     ...created.map((copy) => ({ copyId: copy.id, userId, kind: "added", createdAt: now })),
@@ -71,7 +79,7 @@ export async function syncCopies(db: Db, userId: string): Promise<SyncResult> {
               kind: "freed",
               deckId: copy.deckId,
               deckName: deckName.get(copy.deckId) ?? null,
-              board: retiredBoards.get(copy.id) ?? null,
+              board: boardOf.get(copy.id) ?? null,
               createdAt: now,
             },
           ]
@@ -81,16 +89,14 @@ export async function syncCopies(db: Db, userId: string): Promise<SyncResult> {
     ]),
   ];
 
-  await db.$transaction([
-    ...chunks(created).map((data) => db.cardCopy.createMany({ data })),
-    ...chunks(plan.retire.map((copy) => copy.id)).map((ids) =>
-      db.cardCopy.updateMany({
-        where: { id: { in: ids }, leftAt: null },
-        data: { leftAt: now, deckId: null, board: null },
-      }),
-    ),
-    ...chunks(events).map((data) => db.copyEvent.createMany({ data })),
-  ]);
+  for (const data of chunks(created)) await tx.cardCopy.createMany({ data });
+  for (const ids of chunks(plan.retire.map((copy) => copy.id))) {
+    await tx.cardCopy.updateMany({
+      where: { id: { in: ids }, leftAt: null },
+      data: { leftAt: now, deckId: null, board: null },
+    });
+  }
+  for (const data of chunks(events)) await tx.copyEvent.createMany({ data });
 
   return { created: created.length, retired: plan.retire.length, live: copies.length + created.length - plan.retire.length };
 }

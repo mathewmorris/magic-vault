@@ -9,6 +9,7 @@ The plan and Mat's answers live on issue 206. This page covers what's built so f
 Behind the `copyTracking` flag (`NEXT_PUBLIC_FEATURE_COPY_TRACKING`): on in previews, off in production. No screens change.
 
 - **Counts stay the source of truth for now.** `CardsOnCollections` still holds how many of each printing and finish you have. `copies.sync` makes one `CardCopy` per copy those counts describe, and retires extras when a count goes down.
+- **One sync at a time.** Each sync takes a lock for that user (a Postgres advisory lock) and does its reads and writes in one transaction, so two syncs at once can't make double copies. The second waits for the first, then finds nothing left to do.
 - **Copies are never deleted.** A copy that leaves gets `leftAt` set and a "removed" event, so its history stays. Free copies leave first, newest first, so a deck keeps its cards as long as it can. A copy leaving a deck gets a "freed" event first, with the deck's name.
 - **Deleted collections are left alone.** Their copies stay as they were, so recovering the collection brings them back.
 - **Proposed placements, not applied.** `copies.proposal` works out where your free copies would go in your existing decks. Nothing moves until you review it (a later step). The order:
