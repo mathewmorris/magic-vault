@@ -165,6 +165,15 @@ const FLAG_ENV = {
    * turned on there.
    */
   deckAddCopies: "NEXT_PUBLIC_FEATURE_DECK_ADD_COPIES",
+  /**
+   * Real copies (issue 206, step 1): each card you own becomes its own copy
+   * that a deck can hold, with a history. Step 1 has no screens: the copies
+   * are kept in step with your collection counts, and the app can propose
+   * where your copies go in your decks without moving anything. Follows
+   * aiScanDebug while unset, so it's on in previews and off in production
+   * until it's turned on there.
+   */
+  copyTracking: "NEXT_PUBLIC_FEATURE_COPY_TRACKING",
 } as const;
 
 export type FeatureFlag = keyof typeof FLAG_ENV;
@@ -201,6 +210,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     updateNotice: process.env.NEXT_PUBLIC_FEATURE_UPDATE_NOTICE,
     splitFinishes: process.env.NEXT_PUBLIC_FEATURE_SPLIT_FINISHES,
     deckAddCopies: process.env.NEXT_PUBLIC_FEATURE_DECK_ADD_COPIES,
+    copyTracking: process.env.NEXT_PUBLIC_FEATURE_COPY_TRACKING,
   };
 }
 
@@ -225,6 +235,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   updateNotice: "aiScanDebug",
   splitFinishes: "aiScanDebug",
   deckAddCopies: "aiScanDebug",
+  copyTracking: "aiScanDebug",
 };
 
 /** Flags that are on while their own variable is unset (or blank). */
