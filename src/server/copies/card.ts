@@ -93,7 +93,7 @@ export async function cardInDeck(
       setCode: printing?.set ?? null,
       collectorNumber: printing?.collector_number ?? null,
       finish: copy.finish,
-      collectionName: copy.collection.name,
+      collectionName: copy.collection.name ?? "a collection",
     };
   };
   const copyById = new Map(copies.map((copy) => [copy.id, copy]));
