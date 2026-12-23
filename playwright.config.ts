@@ -18,11 +18,11 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
     },
     {
-      // Safari's engine, as an iPhone. Only the scanner's load check runs
-      // here (CI installs WebKit for that job alone).
+      // Safari's engine, as an iPhone. Only the scanner's load check and the
+      // iPhone check run here (CI installs WebKit for those jobs alone).
       name: "webkit",
       use: { ...devices["iPhone 15"] },
-      testMatch: /scan-safari\.spec\.ts$/,
+      testMatch: /(scan-safari|iphone)\.spec\.ts$/,
     },
   ],
 });
