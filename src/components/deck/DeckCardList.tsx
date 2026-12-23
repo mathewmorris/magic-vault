@@ -908,7 +908,7 @@ function NeedBadge({
     );
   }
   const className = "shrink-0 text-xs font-semibold text-red-600 dark:text-red-400";
-  const badge = handlers.onAddMissing || handlers.onManage ? (
+  const badge = (handlers.onAddMissing ?? handlers.onManage) ? (
       <AddMissingButton
         row={row}
         need={need}
