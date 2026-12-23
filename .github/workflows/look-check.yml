@@ -75,3 +75,63 @@ jobs:
         with:
           name: look-shots
           path: e2e-shots
+
+  iphone:
+    # Mat's phone notes (issue 171) in Safari's engine, as an iPhone 15: the
+    # pages fit the screen, the add panel's search box holds still while you
+    # type, and + on a deck card doesn't move the cards (e2e/iphone.spec.ts).
+    # Chromium can't show the last two (it keeps a tapped row in place itself).
+    name: iPhone check on the preview
+    if: github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Preview'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      E2E_BASE_URL: ${{ github.event.deployment_status.target_url }}
+      E2E_PREVIEW_LOGIN: "on"
+      E2E_LOOK_SHOTS: "1"
+      E2E_SHOTS: e2e-shots
+    steps:
+      - name: Is this still the branch's newest commit?
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.deployment.sha }}
+        run: |
+          heads=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}/branches-where-head" --jq 'map(.name) | join(" ")' || echo "unknown")
+          if [ -z "$heads" ]; then
+            echo "A newer commit is on this branch. Skipping."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v5
+        if: steps.gate.outputs.current == 'true'
+        with:
+          ref: ${{ github.event.deployment.sha }}
+
+      - uses: actions/setup-node@v5
+        if: steps.gate.outputs.current == 'true'
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        if: steps.gate.outputs.current == 'true'
+        run: |
+          npm ci
+          npx playwright install --with-deps webkit
+
+      - name: Walk the preview as an iPhone
+        if: steps.gate.outputs.current == 'true'
+        run: |
+          mkdir -p e2e-shots
+          npx playwright test e2e/iphone.spec.ts --project=webkit --workers=2
+
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.gate.outputs.current == 'true'
+        with:
+          name: iphone-shots
+          path: e2e-shots
