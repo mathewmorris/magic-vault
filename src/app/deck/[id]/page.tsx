@@ -16,7 +16,8 @@ import DeckImportPanel from "~/components/deck/DeckImportPanel";
 import DeckStats from "~/components/deck/DeckStats";
 import DeckToCollectionPanel from "~/components/deck/DeckToCollectionPanel";
 import MissingCardsBar from "~/components/deck/MissingCardsBar";
-import { useCollectionTarget } from "~/components/deck/useCollectionTarget";
+import { NEW_COLLECTION, useCollectionTarget } from "~/components/deck/useCollectionTarget";
+import { isCondition } from "~/utils/import/values";
 import { mutedText, panel, primaryAction, secondaryAction } from "~/components/home/styles";
 import { useToast } from "~/components/toast";
 import { api } from "~/utils/api";
@@ -244,6 +245,65 @@ export default function DeckPage() {
         return next;
       });
     }
+  }
+  // The count pill's menu (issue 206): +N, -1, +1 and remove on the picked
+  // collection's copies of that exact printing. Same deal.
+  const countMenuOn = deckToCollection && isFeatureEnabled("deckCountMenu");
+  const menuTarget = collectionTarget.target;
+  const targetCards = api.collection.cards.useQuery(
+    { collectionId: menuTarget ?? "" },
+    { enabled: countMenuOn && menuTarget !== null && menuTarget !== NEW_COLLECTION },
+  );
+  const targetEntries = useMemo(
+    () => new Map((targetCards.data ?? []).map((entry) => [`${entry.card.id}:${entry.finish}`, entry])),
+    [targetCards.data],
+  );
+  const removeFromCollection = api.collection.removeCard.useMutation();
+  const restoreToCollection = api.collection.applyImport.useMutation();
+  async function refreshOwned() {
+    await Promise.all([utils.collection.invalidate(), utils.deck.ownership.invalidate()]);
+  }
+  /** Copies of this printing and finish in the picked collection; undefined while it loads. */
+  function inTarget(cardId: string, finish: Finish): number | undefined {
+    if (menuTarget === NEW_COLLECTION) return 0;
+    if (!targetCards.data) return undefined;
+    return targetEntries.get(`${cardId}:${finish}`)?.count ?? 0;
+  }
+  /** -1 or remove from the count menu; resolves to an undo that puts the copies back as they were. */
+  async function removeCopies(card: { cardId: string; name: string; finish: Finish }, all: boolean) {
+    const target = menuTarget;
+    const entry = targetEntries.get(`${card.cardId}:${card.finish}`);
+    if (!target || target === NEW_COLLECTION || !entry) return undefined;
+    const collectionName = collectionTarget.nameOf(target);
+    const quantity = all ? entry.count : 1;
+    try {
+      await removeFromCollection.mutateAsync({ collectionId: target, cardId: card.cardId, finish: card.finish, all });
+      await refreshOwned();
+      toast.success(`Took ${quantity} ${card.name} out of ${collectionName}.`);
+    } catch (error) {
+      toast.error(mutationErrorMessage(`take ${card.name} out of your collection`, error));
+      return undefined;
+    }
+    return async () => {
+      try {
+        await restoreToCollection.mutateAsync({
+          collectionId: target,
+          rows: [
+            {
+              cardId: card.cardId,
+              finish: card.finish,
+              condition: isCondition(entry.condition) ? entry.condition : "NM",
+              language: entry.language,
+              quantity,
+            },
+          ],
+        });
+        await refreshOwned();
+        toast.success(`Put ${quantity} ${card.name} back in ${collectionName}.`);
+      } catch (error) {
+        toast.error(mutationErrorMessage(`put ${card.name} back`, error));
+      }
+    };
   }
   // Combos and synergy picks (issue 160), same.
   const deckCombos = isFeatureEnabled("deckCombos");
@@ -753,6 +813,11 @@ export default function DeckPage() {
                   onAddCopy={
                     canAddToCollection && deckAddCopies && collectionTarget.target
                       ? (card) => void addMissing(card)
+                      : undefined
+                  }
+                  countMenu={
+                    countMenuOn && canAddToCollection && collectionTarget.target
+                      ? { inTarget, onRemove: removeCopies }
                       : undefined
                   }
                   addMissingTo={collectionTarget.targetName}
