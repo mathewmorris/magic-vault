@@ -1,0 +1,107 @@
+import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+
+// Real copies, step 1 (issue 206), on a preview as a test user. No screens
+// yet, so this drives the copies calls: a fresh collection with 2 copies of a
+// card and a built deck that wants 1. Sync makes the copies, the proposal puts
+// one in the deck (nothing moves), and lowering the count retires a copy
+// while keeping its history. Cleans up after.
+//
+// Set E2E_BASE_URL to run it against a preview.
+
+const USER = process.env.E2E_USER ?? "Casey";
+
+test.skip(process.env.E2E_PREVIEW_LOGIN !== "on", "needs the preview test-user login");
+test.skip(process.env.NEXT_PUBLIC_FEATURE_COPY_TRACKING === "off", "copy tracking flag is off");
+
+async function signIn(page: Page, name: string) {
+  await page.goto("/preview-login");
+  await page.getByRole("button", { name: new RegExp(name) }).click();
+  await page.waitForURL((url) => url.pathname === "/");
+  await page.waitForLoadState("networkidle");
+}
+
+type TrpcResult<T> = { result: { data: { json: T } } };
+
+async function mutate<T>(request: APIRequestContext, path: string, input?: unknown): Promise<T> {
+  const response = await request.post(`/api/trpc/${path}`, {
+    data: { json: input ?? null },
+    headers: { "content-type": "application/json" },
+  });
+  expect(response.ok(), `${path} answered ${response.status()}`).toBe(true);
+  return ((await response.json()) as TrpcResult<T>).result.data.json;
+}
+
+async function query<T>(request: APIRequestContext, path: string, input?: unknown): Promise<T> {
+  const encoded = encodeURIComponent(JSON.stringify({ json: input ?? null }));
+  const response = await request.get(`/api/trpc/${path}?input=${encoded}`);
+  expect(response.ok(), `${path} answered ${response.status()}`).toBe(true);
+  return ((await response.json()) as TrpcResult<T>).result.data.json;
+}
+
+/** Plain old cards in every preview database. */
+const CANDIDATES = ["Craw Wurm", "Hill Giant", "Air Elemental", "Serra Angel", "Shivan Dragon", "Giant Growth"];
+
+/** A card the test user owns no copy of, so no other deck can claim ours. */
+async function pickCard(request: APIRequestContext) {
+  for (const name of CANDIDATES) {
+    const { items } = await query<{ items: { id: string; name: string }[] }>(request, "card.search", { name, limit: 20 });
+    const card = items.find((item) => item.name === name);
+    if (!card) continue;
+    const owned = await query<Record<string, { anyPrinting: number }>>(request, "card.owned", { cardIds: [card.id] });
+    if ((owned[card.id]?.anyPrinting ?? 0) === 0) return card;
+  }
+  return null;
+}
+
+type Summary = { copies: number; placed: number; free: number; counts: number; inStep: boolean };
+type Proposal = {
+  placements: { copyId: string; deckId: string; board: string; cardId: string; copyCardId: string; otherVersion: boolean }[];
+  decks: { deckId: string; filled: number; missing: number }[];
+};
+
+test("copies follow the collection counts, and a built deck gets a proposed copy", async ({ page }) => {
+  await signIn(page, USER);
+  const request = page.request;
+
+  const card = await pickCard(request);
+  test.skip(!card, `${USER} already owns every card this test can use`);
+  const stamp = Date.now().toString(36);
+  const collection = await mutate<{ id: string }>(request, "collection.create", {
+    name: `E2E Copies ${stamp}`,
+    cards: [card!.id, card!.id],
+  });
+  const deck = await mutate<{ id: string }>(request, "deck.create", { name: `E2E Copies ${stamp}`, format: "modern" });
+
+  try {
+    await mutate(request, "deck.addCard", { deckId: deck.id, cardId: card!.id, board: "main" });
+    await mutate(request, "deck.setBuilt", { id: deck.id, built: true });
+
+    await mutate(request, "copies.sync");
+    const summary = await query<Summary>(request, "copies.summary");
+    expect(summary.inStep).toBe(true);
+    expect(summary.copies).toBe(summary.counts);
+
+    // The built deck gets one of our copies; nothing has moved.
+    const proposal = await query<Proposal>(request, "copies.proposal");
+    const ours = proposal.placements.filter((placement) => placement.deckId === deck.id);
+    expect(ours).toEqual([expect.objectContaining({ cardId: card!.id, copyCardId: card!.id, otherVersion: false })]);
+    expect(proposal.decks.find((d) => d.deckId === deck.id)).toMatchObject({ filled: 1, missing: 0 });
+    expect((await query<Summary>(request, "copies.summary")).placed).toBe(summary.placed);
+
+    // One copy leaves the collection: it's retired, its history kept.
+    await mutate(request, "collection.removeCard", { collectionId: collection.id, cardId: card!.id });
+    const result = await mutate<{ created: number; retired: number }>(request, "copies.sync");
+    expect(result).toMatchObject({ created: 0, retired: 1 });
+    expect((await query<Summary>(request, "copies.summary")).inStep).toBe(true);
+    const history = await query<{ events: { kind: string }[] }>(
+      request,
+      "copies.history",
+      { copyId: ours[0]!.copyId },
+    );
+    // Either copy may be the one that left; both keep their history.
+    expect(history.events[0]?.kind).toBe("added");
+  } finally {
+    await mutate(request, "deck.softDelete", { deckId: deck.id });
+    await mutate(request, "collection.softDelete", { collectionId: collection.id });
+  }
+});

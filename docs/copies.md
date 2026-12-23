@@ -1,0 +1,29 @@
+# Real copies (issue 206)
+
+Magic Vault is moving from counts to real copies. Today a collection says "3 Lightning Bolt" and decks only compare against that number. With real copies, each card you own is its own row (`CardCopy`), and a deck pulls copies out of your collection. One copy sits in one deck at a time, and every copy keeps a history (`CopyEvent`).
+
+The plan and Mat's answers live on issue 206. This page covers what's built so far.
+
+## Step 1: copies, where they sit, history
+
+Behind the `copyTracking` flag (`NEXT_PUBLIC_FEATURE_COPY_TRACKING`): on in previews, off in production. No screens change.
+
+- **Counts stay the source of truth for now.** `CardsOnCollections` still holds how many of each printing and finish you have. `copies.sync` makes one `CardCopy` per copy those counts describe, and retires extras when a count goes down.
+- **One sync at a time.** Each sync takes a lock for that user (a Postgres advisory lock) and does its reads and writes in one transaction, so two syncs at once can't make double copies. The second waits for the first, then finds nothing left to do.
+- **Copies are never deleted.** A copy that leaves gets `leftAt` set and a "removed" event, so its history stays. Free copies leave first, newest first, so a deck keeps its cards as long as it can. A copy leaving a deck gets a "freed" event first, with the deck's name.
+- **Deleted collections are left alone.** Their copies stay as they were, so recovering the collection brings them back.
+- **Proposed placements, not applied.** `copies.proposal` works out where your free copies would go in your existing decks. Nothing moves until you review it (a later step). The order:
+  - Built decks first, then the deck you changed most recently.
+  - Commander, then main, then side.
+  - Each slot takes the same printing and finish, then the same printing in another finish, then any other printing of the card, unless the deck row asks for its exact printing (`CardsOnDecks.exactPrinting`).
+  - Proxies fill their slots without a copy. A copy is never taken from another deck.
+- `copies.summary` shows how many copies you have, how many sit in a deck, and whether they match your counts. `copies.history` shows one copy's events, oldest first.
+
+## Data
+
+- `CardCopy`: user, collection, printing (`cardId`), finish, condition, language, the deck and board it sits in (if any), and `leftAt`.
+- `CopyEvent`: kind (`added`, `removed`, `placed`, `freed`), the deck and its name at the time, the board, and when.
+- `User.defaultCollectionId`: where new copies will go (the "Add to collection" button, a later step). Empty for now.
+- `CardsOnDecks.exactPrinting`: a deck card that wants its exact printing, not any version. Off by default.
+
+The migration only adds tables and columns. It doesn't fill anything in: copies are made by `copies.sync` behind the flag.

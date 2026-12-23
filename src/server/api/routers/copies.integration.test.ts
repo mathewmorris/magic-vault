@@ -1,0 +1,144 @@
+import { afterEach, beforeEach, describe, expect, test } from "@jest/globals";
+
+import { callerFor, createCollection, createUser, prisma } from "~/test/integration/helpers";
+
+// Real copies (issue 206, step 1) against a real Postgres database.
+const FLAG = "NEXT_PUBLIC_FEATURE_COPY_TRACKING";
+const original = process.env[FLAG];
+beforeEach(() => {
+  process.env[FLAG] = "on";
+});
+afterEach(() => {
+  if (original === undefined) delete process.env[FLAG];
+  else process.env[FLAG] = original;
+});
+
+const addCard = (id: string, oracle: string) =>
+  prisma.card.create({
+    data: {
+      id,
+      name: `Card ${oracle}`,
+      scryfall_uri: `https://scryfall.com/card/${id}`,
+      image_status: "highres_scan",
+      layout: "normal",
+      oracle_id: oracle,
+      finishes: ["nonfoil", "foil"],
+    },
+  });
+
+describe("copies procedures (integration)", () => {
+  test("sync makes one copy per count, then keeps them in step", async () => {
+    const me = await createUser();
+    await addCard("bolt-m10", "bolt");
+    const binder = await createCollection(me.id);
+    await prisma.cardsOnCollections.create({ data: { collectionId: binder.id, cardId: "bolt-m10", count: 3 } });
+    const caller = callerFor(me.id);
+
+    expect(await caller.copies.sync()).toEqual({ created: 3, retired: 0, live: 3 });
+    expect(await caller.copies.summary()).toEqual({ copies: 3, placed: 0, free: 3, counts: 3, inStep: true });
+    // Running it again changes nothing.
+    expect(await caller.copies.sync()).toEqual({ created: 0, retired: 0, live: 3 });
+
+    // The count goes down: one copy leaves, and keeps its history.
+    await prisma.cardsOnCollections.update({
+      where: { collectionId_cardId_finish: { collectionId: binder.id, cardId: "bolt-m10", finish: "nonfoil" } },
+      data: { count: 2 },
+    });
+    expect(await caller.copies.sync()).toEqual({ created: 0, retired: 1, live: 2 });
+    const left = await prisma.cardCopy.findFirstOrThrow({ where: { userId: me.id, leftAt: { not: null } } });
+    const history = await caller.copies.history({ copyId: left.id });
+    expect(history.events.map((event) => event.kind)).toEqual(["added", "removed"]);
+  });
+
+  test("two syncs at once never double the copies", async () => {
+    const me = await createUser();
+    await addCard("bolt-m10", "bolt");
+    const binder = await createCollection(me.id);
+    await prisma.cardsOnCollections.create({ data: { collectionId: binder.id, cardId: "bolt-m10", count: 3 } });
+
+    const results = await Promise.all([callerFor(me.id).copies.sync(), callerFor(me.id).copies.sync()]);
+
+    // One sync makes the 3 copies; the other waits for it and finds nothing to do.
+    expect(results.map((result) => result.created).sort()).toEqual([0, 3]);
+    expect(await prisma.cardCopy.count({ where: { userId: me.id, leftAt: null } })).toBe(3);
+    expect(await prisma.copyEvent.count({ where: { userId: me.id } })).toBe(3);
+  });
+
+  test("a copy leaving a deck gets a freed event with the deck's name", async () => {
+    const me = await createUser();
+    await addCard("bolt-m10", "bolt");
+    const binder = await createCollection(me.id);
+    await prisma.cardsOnCollections.create({ data: { collectionId: binder.id, cardId: "bolt-m10", count: 1 } });
+    const deck = await prisma.deck.create({ data: { name: "Burn", userId: me.id } });
+    const caller = callerFor(me.id);
+    await caller.copies.sync();
+    const copy = await prisma.cardCopy.findFirstOrThrow({ where: { userId: me.id } });
+    await prisma.cardCopy.update({ where: { id: copy.id }, data: { deckId: deck.id, board: "main" } });
+
+    await prisma.cardsOnCollections.deleteMany({ where: { collectionId: binder.id } });
+    await caller.copies.sync();
+
+    const history = await caller.copies.history({ copyId: copy.id });
+    expect(history.copy.deckId).toBeNull();
+    expect(history.events.map((event) => [event.kind, event.deckName])).toEqual([
+      ["added", null],
+      ["freed", "Burn"],
+      ["removed", null],
+    ]);
+  });
+
+  test("copies in a deleted collection are left alone", async () => {
+    const me = await createUser();
+    await addCard("bolt-m10", "bolt");
+    const binder = await createCollection(me.id);
+    await prisma.cardsOnCollections.create({ data: { collectionId: binder.id, cardId: "bolt-m10", count: 2 } });
+    const caller = callerFor(me.id);
+    await caller.copies.sync();
+    await prisma.collection.update({ where: { id: binder.id }, data: { deletedAt: new Date() } });
+
+    expect(await caller.copies.sync()).toEqual({ created: 0, retired: 0, live: 0 });
+    expect(await prisma.cardCopy.count({ where: { userId: me.id, leftAt: null } })).toBe(2);
+  });
+
+  test("proposal puts free copies in built decks first, any version, and moves nothing", async () => {
+    const me = await createUser();
+    await addCard("bolt-m10", "bolt");
+    await addCard("bolt-a25", "bolt");
+    const binder = await createCollection(me.id);
+    await prisma.cardsOnCollections.create({ data: { collectionId: binder.id, cardId: "bolt-a25", count: 1 } });
+    const planning = await prisma.deck.create({ data: { name: "Planning", userId: me.id } });
+    const built = await prisma.deck.create({ data: { name: "Built", userId: me.id, built: true } });
+    await prisma.cardsOnDecks.createMany({
+      data: [
+        { deckId: planning.id, cardId: "bolt-m10", board: "main", count: 1 },
+        { deckId: built.id, cardId: "bolt-m10", board: "main", count: 1 },
+      ],
+    });
+    const caller = callerFor(me.id);
+    await caller.copies.sync();
+
+    const proposal = await caller.copies.proposal();
+
+    expect(proposal.placements).toEqual([
+      expect.objectContaining({ deckId: built.id, cardId: "bolt-m10", copyCardId: "bolt-a25", otherVersion: true }),
+    ]);
+    expect(proposal.decks.find((d) => d.deckId === planning.id)).toMatchObject({ filled: 0, missing: 1 });
+    expect(proposal.cardNames["bolt-a25"]).toBe("Card bolt");
+    expect(await prisma.cardCopy.count({ where: { userId: me.id, deckId: { not: null } } })).toBe(0);
+  });
+
+  test("off when the flag is off, and you only see your own copies", async () => {
+    const me = await createUser();
+    const someoneElse = await createUser();
+    await addCard("bolt-m10", "bolt");
+    const theirs = await createCollection(someoneElse.id);
+    await prisma.cardsOnCollections.create({ data: { collectionId: theirs.id, cardId: "bolt-m10", count: 1 } });
+    await callerFor(someoneElse.id).copies.sync();
+    const theirCopy = await prisma.cardCopy.findFirstOrThrow({ where: { userId: someoneElse.id } });
+
+    await expect(callerFor(me.id).copies.history({ copyId: theirCopy.id })).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    process.env[FLAG] = "off";
+    await expect(callerFor(me.id).copies.sync()).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+});
