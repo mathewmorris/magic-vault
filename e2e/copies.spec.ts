@@ -9,6 +9,14 @@ import { test, expect, type APIRequestContext, type Page } from "@playwright/tes
 // Set E2E_BASE_URL to run it against a preview.
 
 const USER = process.env.E2E_USER ?? "Casey";
+const SHOTS = process.env.E2E_SHOTS;
+const PRINT_SHOTS = process.env.E2E_LOOK_SHOTS === "1";
+
+async function shot(page: Page, name: string) {
+  if (!SHOTS && !PRINT_SHOTS) return;
+  const image = await page.screenshot({ type: "jpeg", quality: 82, ...(SHOTS ? { path: `${SHOTS}/${name}.jpg` } : {}) });
+  if (PRINT_SHOTS) console.log(`E2E_IMAGE ${name} data:image/jpeg;base64,${image.toString("base64")}`);
+}
 
 test.skip(process.env.E2E_PREVIEW_LOGIN !== "on", "needs the preview test-user login");
 test.skip(process.env.NEXT_PUBLIC_FEATURE_COPY_TRACKING === "off", "copy tracking flag is off");
@@ -100,6 +108,56 @@ test("copies follow the collection counts, and a built deck gets a proposed copy
     );
     // Either copy may be the one that left; both keep their history.
     expect(history.events[0]?.kind).toBe("added");
+  } finally {
+    await mutate(request, "deck.softDelete", { deckId: deck.id });
+    await mutate(request, "collection.softDelete", { collectionId: collection.id });
+  }
+});
+
+test("the owned pill opens a Manage drawer that shows each copy the deck asks for", async ({ page }) => {
+  await signIn(page, USER);
+  const request = page.request;
+
+  const card = await pickCard(request);
+  test.skip(!card, `${USER} already owns every card this test can use`);
+  const stamp = Date.now().toString(36);
+  const collection = await mutate<{ id: string }>(request, "collection.create", {
+    name: `E2E Drawer ${stamp}`,
+    cards: [card!.id],
+  });
+  const deck = await mutate<{ id: string }>(request, "deck.create", { name: `E2E Drawer ${stamp}`, format: "modern" });
+
+  try {
+    await mutate(request, "deck.addCard", { deckId: deck.id, cardId: card!.id, board: "main" });
+    await mutate(request, "deck.addCard", { deckId: deck.id, cardId: card!.id, board: "main" });
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/deck/${deck.id}`);
+    await page.getByRole("button", { name: `Manage ${card!.name}` }).first().click();
+    const drawer = page.getByRole("dialog", { name: `Manage: ${card!.name}` });
+    await expect(drawer).toBeVisible();
+    // One copy you own would go here; the second is missing. Nothing moves.
+    await expect(drawer.getByText("2 in deck · 1 would go here · 1 missing · main deck")).toBeVisible();
+    await expect(drawer.getByTestId("drawer-slots").getByRole("listitem")).toHaveCount(2);
+    await expect(drawer.getByTestId("drawer-history")).toContainText("came into your collection");
+    await shot(page, "drawer-desktop");
+
+    // Escape closes it.
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+
+    // A phone: a bottom sheet.
+    await page.setViewportSize({ width: 412, height: 915 });
+    await page.goto(`/deck/${deck.id}`);
+    await page.getByRole("button", { name: `Manage ${card!.name}` }).first().click();
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByText("1 would go here", { exact: false })).toBeVisible();
+    const box = await drawer.boundingBox();
+    expect(Math.round((box?.y ?? 0) + (box?.height ?? 0))).toBeGreaterThanOrEqual(914);
+    await shot(page, "drawer-phone");
+
+    // Still nothing placed in a deck.
+    expect((await query<Summary>(request, "copies.summary")).placed).toBe(0);
   } finally {
     await mutate(request, "deck.softDelete", { deckId: deck.id });
     await mutate(request, "collection.softDelete", { collectionId: collection.id });

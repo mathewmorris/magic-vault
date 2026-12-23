@@ -2,7 +2,7 @@
 
 Magic Vault is moving from counts to real copies. Today a collection says "3 Lightning Bolt" and decks only compare against that number. With real copies, each card you own is its own row (`CardCopy`), and a deck pulls copies out of your collection. One copy sits in one deck at a time, and every copy keeps a history (`CopyEvent`).
 
-The plan and Mat's answers live on issue 206. This page covers what's built so far.
+The plan and Mat's answers live on issue 206. This page covers what's built so far (steps 1 and 2).
 
 ## Step 1: copies, where they sit, history
 
@@ -18,6 +18,16 @@ Behind the `copyTracking` flag (`NEXT_PUBLIC_FEATURE_COPY_TRACKING`): on in prev
   - Each slot takes the same printing and finish, then the same printing in another finish, then any other printing of the card, unless the deck row asks for its exact printing (`CardsOnDecks.exactPrinting`).
   - Proxies fill their slots without a copy. A copy is never taken from another deck.
 - `copies.summary` shows how many copies you have, how many sit in a deck, and whether they match your counts. `copies.history` shows one copy's events, oldest first.
+
+## Step 2: the pill opens a Manage drawer
+
+Same flag. On your own deck, tapping the owned pill ("own 1 of 2", "need 1") opens a **Manage** drawer instead of adding the missing copies. It's read only for now:
+
+- **This deck:** one line per copy the deck card asks for: *here* (a copy sitting in this deck), *proxy*, *would go here* (the free copy the placement review would put here), *in [deck]* or *would go to [deck]* (your copy belongs to another deck), or *missing*.
+- **Your other copies** of the card, any printing, and where each one is.
+- **History:** the latest moves of those copies.
+
+Nothing is placed in a deck yet, so most slots read *would go here* until the review step. The pill's own text stays as it is today for the same reason. The drawer is a side panel on wide screens and a bottom sheet on phones, and floats over the list so nothing underneath moves. Opening it also brings your copies in step with your collection.
 
 ## Data
 

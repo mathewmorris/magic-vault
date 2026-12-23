@@ -192,6 +192,28 @@ describe("with whole cards on", () => {
     expect(delverRow.textContent).not.toMatch(/need|own/);
   });
 
+  test("with the Manage drawer on, the owned pill opens it instead of adding (issue 206)", () => {
+    const ownership = new Map([
+      ["bolt", { owned: 1 }],
+      ["delver", { owned: 3 }],
+    ]) as unknown as Parameters<typeof DeckCardList>[0]["ownership"];
+    const onManage = jest.fn();
+    const onAddMissing = jest.fn();
+    const handlers = { onIncrement: jest.fn(), onDecrement: jest.fn(), onMove: jest.fn(), onAddMissing, onManage };
+    render(<DeckCardList cards={cards} format="standard" ownership={ownership} {...handlers} />);
+
+    // Cards view: the short card's pill opens the drawer.
+    fireEvent.click(screen.getByRole("button", { name: "Manage Lightning Bolt" }));
+    expect(onManage).toHaveBeenCalledWith({ cardId: "bolt", name: "Lightning Bolt", board: "main" });
+
+    // List view: the "need 1" pill does too, and nothing gets added.
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    const bolt = screen.getByRole("link", { name: "Lightning Bolt" }).closest("li")!;
+    fireEvent.click(within(bolt).getByRole("button", { name: "Manage Lightning Bolt" }));
+    expect(onManage).toHaveBeenCalledTimes(2);
+    expect(onAddMissing).not.toHaveBeenCalled();
+  });
+
   test("+1 adds another copy of a card you already own enough of (issue 198)", () => {
     const ownership = new Map([
       ["bolt", { owned: 2 }],

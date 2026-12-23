@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import Spinner from "~/components/Spinner";
 import { COLOR_SWATCH } from "~/components/collection/ui";
 import DeckAddPanel from "~/components/deck/DeckAddPanel";
+import CardDrawer, { type ManagedCard } from "~/components/deck/CardDrawer";
 import DeckCardList from "~/components/deck/DeckCardList";
 import DeckCombos from "~/components/deck/DeckCombos";
 import DeckName, { DeckFormatSelect } from "~/components/deck/DeckName";
@@ -205,6 +206,9 @@ export default function DeckPage() {
   // Copies you own and where they are (built decks, proxies): behind a flag
   // until Mat turns it on in production.
   const deckCopies = isFeatureEnabled("deckCopies");
+  // Real copies (issue 206, step 2): the owned pill opens the Manage drawer.
+  const copyTracking = isFeatureEnabled("copyTracking");
+  const [managing, setManaging] = useState<ManagedCard | null>(null);
   // Taps in the card list stay put on a phone while the counts above them change.
   const [cardsSection, setCardsSection] = useState<HTMLElement | null>(null);
   // The missing-cards bar stays once it's shown on this deck, so getting the
@@ -757,7 +761,9 @@ export default function DeckPage() {
                   }
                   addMissingTo={collectionTarget.targetName}
                   addingMissing={addingMissing}
+                  onManage={copyTracking && isOwner ? setManaging : undefined}
                 />
+                {managing && <CardDrawer deckId={deck.id} card={managing} onClose={() => setManaging(null)} />}
               </section>
 
               {deckCombos && (

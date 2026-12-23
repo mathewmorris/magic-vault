@@ -1,0 +1,60 @@
+import { describe, expect, test } from "@jest/globals";
+
+import { buildSlots, copyLabel, slotCounts, summaryLine, type SlotCopy } from "./slots";
+
+const copy = (copyId: string, extra: Partial<SlotCopy> = {}): SlotCopy => ({
+  copyId,
+  cardId: "bolt-m10",
+  setCode: "m10",
+  collectorNumber: "146",
+  finish: "nonfoil",
+  collectionName: "Binder",
+  ...extra,
+});
+
+describe("buildSlots", () => {
+  test("fills in order: here, proxies, would go here, another deck, then missing", () => {
+    const slots = buildSlots({
+      count: 6,
+      proxies: 1,
+      here: [copy("a")],
+      proposedHere: [copy("b")],
+      elsewhere: [{ deckId: "elves", deckName: "Elves", proposed: false, copy: copy("c") }],
+    });
+    expect(slots.map((slot) => slot.state)).toEqual(["here", "proxy", "proposed", "elsewhere", "missing", "missing"]);
+    expect(slotCounts(slots)).toEqual({ here: 1, proposed: 1, proxy: 1, elsewhere: 1, missing: 2 });
+  });
+
+  test("never shows more slots than the deck asks for, and proxies never go over the count", () => {
+    const slots = buildSlots({ count: 2, proxies: 5, here: [copy("a")], proposedHere: [copy("b")], elsewhere: [] });
+    expect(slots.map((slot) => slot.state)).toEqual(["here", "proxy"]);
+  });
+
+  test("a count of zero has no slots", () => {
+    expect(buildSlots({ count: 0, proxies: 0, here: [], proposedHere: [], elsewhere: [] })).toEqual([]);
+  });
+});
+
+describe("copyLabel", () => {
+  test("set code in capitals, number and finish", () => {
+    expect(copyLabel(copy("a", { finish: "foil" }))).toBe("M10 146 foil");
+  });
+
+  test("just the finish when the printing has no set stored", () => {
+    expect(copyLabel({ setCode: null, collectorNumber: null, finish: "nonfoil" })).toBe("nonfoil");
+  });
+});
+
+describe("summaryLine", () => {
+  test("names only the parts that aren't zero", () => {
+    expect(summaryLine({ here: 2, proxy: 1, proposed: 0, elsewhere: 0, missing: 1 }, 4)).toBe(
+      "4 in deck · 2 here + 1 proxy · 1 missing",
+    );
+  });
+
+  test("copies not placed yet read as would go here", () => {
+    expect(summaryLine({ here: 0, proxy: 0, proposed: 3, elsewhere: 1, missing: 0 }, 4)).toBe(
+      "4 in deck · 3 would go here · 1 in another deck",
+    );
+  });
+});
