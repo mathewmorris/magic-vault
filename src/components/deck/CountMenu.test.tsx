@@ -15,7 +15,7 @@ function renderMenu(overrides: Partial<CountMenuProps> = {}) {
     where: "Trade binder",
     busy: false,
     onAdd: jest.fn(),
-    onRemove: jest.fn(async () => undefined),
+    onRemove: jest.fn(() => Promise.resolve(undefined)),
     className: "pill",
     children: "own 1 of 4",
     ...overrides,
@@ -50,23 +50,26 @@ describe("CountMenu", () => {
   });
 
   test("-1 and remove take copies out, and Undo puts them back", async () => {
-    const undo = jest.fn(async () => undefined);
-    const props = renderMenu({ onRemove: jest.fn(async () => undo) });
+    const undo = jest.fn(() => Promise.resolve(undefined));
+    const props = renderMenu({ onRemove: jest.fn(() => Promise.resolve(undo)) });
     open();
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Take one Lightning Bolt out of Trade binder" }));
+      await Promise.resolve();
     });
     expect(props.onRemove).toHaveBeenLastCalledWith(false);
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Remove every Lightning Bolt from Trade binder" }));
+      await Promise.resolve();
     });
     expect(props.onRemove).toHaveBeenLastCalledWith(true);
     expect(screen.getByText(/Took 2 out\./)).toBeTruthy();
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      await Promise.resolve();
     });
     expect(undo).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
