@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
-import { createEvent, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 
 import DeckCardList, { type DeckCardEntry } from "./DeckCardList";
 
@@ -221,7 +221,7 @@ describe("with whole cards on", () => {
     expect(onAddCopy).toHaveBeenCalledTimes(2);
   });
 
-  test("with the count menu, the pill opens +N, -1 and +1 for that printing, and remove from the deck (issue 206)", () => {
+  test("with the count menu, the pill opens +N, -1 and +1 for that printing, and remove from the deck (issue 206)", async () => {
     const ownership = new Map([
       ["bolt", { owned: 0 }],
       ["delver", { owned: 1 }],
@@ -250,7 +250,10 @@ describe("with whole cards on", () => {
     expect(onAddMissing).toHaveBeenLastCalledWith({ cardId: "bolt", name: "Lightning Bolt", finish: "nonfoil", quantity: 1 });
     fireEvent.click(screen.getByRole("button", { name: "Add 2 Lightning Bolt to Deck staples" }));
     expect(onAddMissing).toHaveBeenLastCalledWith(expect.objectContaining({ cardId: "bolt", quantity: 2 }));
-    fireEvent.click(screen.getByRole("button", { name: "Take one Lightning Bolt out of Deck staples" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Take one Lightning Bolt out of Deck staples" }));
+      await Promise.resolve();
+    });
     expect(onTakeOne).toHaveBeenLastCalledWith({ cardId: "bolt", name: "Lightning Bolt", finish: "nonfoil" });
     fireEvent.click(screen.getByRole("button", { name: "Remove Lightning Bolt from the deck" }));
     expect(onRemoveFromDeck).toHaveBeenLastCalledWith({ cardId: "bolt", name: "Lightning Bolt", board: "main" });
