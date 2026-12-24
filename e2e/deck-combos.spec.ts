@@ -2,9 +2,10 @@ import { test, expect, type Page } from "@playwright/test";
 
 // The deck page's Combos and synergy panel (issue 160) and the sideboard
 // being gone from Commander decks' add and move choices. The panel asks
-// Commander Spellbook and EDHREC. In CI (look-check.yml) the local server gets
-// stand-ins for both (e2e/look-check/stand-ins.mjs), so a site that's down or
-// turns us away doesn't fail it. Against a preview it asks the real sites.
+// Commander Spellbook, which gets a stand-in in CI (look-check.yml,
+// e2e/look-check/stand-ins.mjs) and is the real site on a preview. The EDHREC
+// picks are made up by the app itself on previews and in CI
+// (src/server/edhrec/standIn.ts), so no test ever asks EDHREC.
 // E2E_LOOK_SHOTS=1 prints screenshots to the log as E2E_IMAGE lines and
 // E2E_SHOTS=<dir> saves them as files.
 
@@ -83,6 +84,7 @@ test("Dana's Muldrotha deck shows its combos, near misses and picks", async ({ p
   expect(picks.count, "EDHREC picks for Muldrotha").toBeGreaterThan(0);
   await expect(panel.getByRole("button", { name: /^Add / }).first()).toBeVisible();
   await expect(panel.getByRole("link", { name: "EDHREC" }).first()).toBeVisible();
+  await expect(panel.getByText(/test picks made up for previews/)).toBeVisible();
   await shot(page, "combos-picks", panel);
 
   // A Commander deck has no sideboard to move to.
