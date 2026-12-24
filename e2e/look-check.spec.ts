@@ -21,11 +21,11 @@ function seededDeck(page: Page) {
     .first();
 }
 
-// Look check: drives a deployed preview (E2E_BASE_URL) as each preview test
-// user and walks the main pages, so a new look is checked on the real build
-// before anyone is pointed at it. Every page must load with no errors, no
+// Look check: drives the built app as each preview test user and walks the
+// main pages, so a new look is checked before anyone is pointed at it. Every page must load with no errors, no
 // failed requests, no broken images in view, the look's fonts loaded and the
-// dark: classes on (light mode flips their colors through the Late Shift package). Run by .github/workflows/look-check.yml on each preview deploy.
+// dark: classes on (light mode flips their colors through the Late Shift package). Run by .github/workflows/look-check.yml on GitHub's machines,
+// and a few of these walks on the real preview by preview-check.yml.
 //
 // Every walk runs once per look (Open Late, Phosphor, Lamplight) in dark mode,
 // with the look picked by its cookie, then a shorter walk per look in light

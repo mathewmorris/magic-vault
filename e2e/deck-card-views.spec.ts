@@ -8,7 +8,7 @@ import { MODE_COOKIE, THEMES, THEME_COOKIE, type ThemeId } from "../src/utils/th
 // and destroys again. Needs the deckCardImages flag on (CI and previews) and
 // the cards from e2e/collections/seed-cards.mjs, which production has too.
 //
-// Run in CI by decks.yml and on each preview by look-check.yml.
+// Run in CI by decks.yml and look-check.yml.
 // E2E_LOOK_SHOTS=1 prints screenshots to the log as E2E_IMAGE lines and
 // E2E_SHOTS=<dir> saves them as files.
 
