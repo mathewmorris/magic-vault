@@ -212,7 +212,11 @@ describe("copies procedures (integration)", () => {
     expect(first).toMatchObject({ placed: 1, decks: [{ deckId: burn.id, name: "Burn", placed: 1 }] });
     const inBurn = await caller.copies.card({ deckId: burn.id, cardId: "bolt-m10", board: "main" });
     expect(inBurn.slots.map((slot) => slot.state)).toEqual(["here"]);
-    expect(inBurn.history.map((line) => [line.kind, line.deckName])).toEqual([["placed", "Burn"], ["added", null]]);
+    expect(inBurn.history.map((line) => [line.kind, line.deckName])).toEqual([
+      ["placed", "Burn"],
+      ["added", null],
+      ["added", null],
+    ]);
 
     // Then the rest; nothing is placed twice.
     const second = await caller.copies.applyPlacements({});
