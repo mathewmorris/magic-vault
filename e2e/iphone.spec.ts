@@ -12,7 +12,7 @@ import { watchPage } from "./pageWatch";
 // 3. "+" on a deck card keeps the card, and the cards around it, where they
 //    were, so the next tap doesn't land on a card image.
 //
-// Runs on each preview (look-check.yml, "iPhone check") as the preview test
+// Runs on each PR (look-check.yml, "iPhone check") as the preview test
 // users. E2E_LOOK_SHOTS=1 prints screenshots as E2E_IMAGE lines and
 // E2E_SHOTS=<dir> saves them. Every measurement is printed as an IPHONE line,
 // so a run shows how far things moved even when it passes.

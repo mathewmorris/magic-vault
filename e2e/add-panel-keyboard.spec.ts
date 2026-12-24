@@ -8,7 +8,7 @@ import { watchPage } from "./pageWatch";
 // the screen down the page to show the search box, the way an iPhone does.
 // A grey box marks where the keyboard would be in the screenshots.
 //
-// Runs on each preview (look-check.yml) as Casey. E2E_LOOK_SHOTS=1 prints
+// Runs on each PR (look-check.yml) as Casey. E2E_LOOK_SHOTS=1 prints
 // screenshots as E2E_IMAGE lines and E2E_SHOTS=<dir> saves them.
 
 const SHOTS = process.env.E2E_SHOTS;

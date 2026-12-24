@@ -12,7 +12,7 @@
  *
  * Nothing in a link gets anyone in. Automation sends PREVIEW_AUTOMATION_KEY
  * in the x-preview-key header, or in the mv_preview_key cookie when it drives
- * a browser (the look check). Never in a link.
+ * a browser (the preview check). Never in a link.
  * Nothing here runs on production.
  *
  * Runs in middleware, so this file only uses Web Crypto (no node: imports).
