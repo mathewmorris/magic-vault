@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
 import { cardInDeck } from "~/server/copies/card";
+import { applyPlacements, placementReview, undoPlacements } from "~/server/copies/placements";
 import { proposeForUser, syncCopies } from "~/server/copies/sync";
 import { DECK_BOARDS } from "~/utils/deck/checkDeck";
 import { isFeatureEnabled } from "~/utils/featureFlags";
@@ -60,6 +61,30 @@ export const copiesRouter = createTRPCRouter({
       return card;
     }),
 
+  // Where your free copies would go in your decks, deck by deck, for you to
+  // review before anything moves (step 2b).
+  placements: protectedProcedure.query(async ({ ctx }) => {
+    assertCopyTracking();
+    return placementReview(ctx.prisma, ctx.session.user.id);
+  }),
+
+  // Puts your free copies into your decks as reviewed: all of them, or only
+  // the decks you pick. Returns an action id for Undo.
+  applyPlacements: protectedProcedure
+    .input(z.object({ deckIds: z.array(z.string().min(1)).max(500).optional() }))
+    .mutation(async ({ ctx, input }) => {
+      assertCopyTracking();
+      return applyPlacements(ctx.prisma, ctx.session.user.id, input.deckIds);
+    }),
+
+  // Takes back one apply: its copies that still sit where it put them come back out free.
+  undoPlacements: protectedProcedure
+    .input(z.object({ actionId: z.string().min(1) }))
+    .mutation(async ({ ctx, input }) => {
+      assertCopyTracking();
+      return undoPlacements(ctx.prisma, ctx.session.user.id, input.actionId);
+    }),
+
   // One copy's history, oldest first.
   history: protectedProcedure.input(z.object({ copyId: z.string().min(1) })).query(async ({ ctx, input }) => {
     assertCopyTracking();
@@ -71,7 +96,7 @@ export const copiesRouter = createTRPCRouter({
     const events = await ctx.prisma.copyEvent.findMany({
       where: { copyId: copy.id },
       orderBy: { createdAt: "asc" },
-      select: { kind: true, deckId: true, deckName: true, board: true, createdAt: true },
+      select: { kind: true, deckId: true, deckName: true, board: true, actionId: true, createdAt: true },
     });
     return { copy, events };
   }),
