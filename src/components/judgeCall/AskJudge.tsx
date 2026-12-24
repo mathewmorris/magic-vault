@@ -242,7 +242,8 @@ function Synergy({ synergy }: { synergy: NonNullable<Answer["synergy"]> }) {
         </div>
       ))}
       <a href={synergy.pageUrl} target="_blank" rel="noreferrer" className={`text-xs ${linkClass}`}>
-        Picks from EDHREC{synergy.asCommander ? ` (${synergy.card} as commander)` : ""}
+        {synergy.testData ? "Test picks, made up for previews. The real ones are on EDHREC" : "Picks from EDHREC"}
+        {synergy.asCommander ? ` (${synergy.card} as commander)` : ""}
       </a>
     </>
   );

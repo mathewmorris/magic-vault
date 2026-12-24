@@ -10,6 +10,7 @@ import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
 import { verifyDeckReadAccess } from "~/server/api/util";
+import { usesEdhrecStandIn } from "~/server/edhrec/standIn";
 import { nameKeys, type DeckCombo, type SynergyPick } from "~/server/synergy/parse";
 import { edhrecPageUrl, findCombos, findSynergyPicks } from "~/server/synergy/sources";
 import { normalImageUrl } from "~/utils/cardImage";
@@ -34,6 +35,8 @@ export type DeckSynergy = {
   commanders: string[];
   /** The commander's EDHREC page, for the credit link. */
   edhrecUrl: string | null;
+  /** The picks are made up, not EDHREC's (previews only). */
+  picksAreTestData: boolean;
   /** Cards named in combos and picks that are in our card table, by lower-case name. */
   cards: Record<string, SynergyCard>;
 };
@@ -75,9 +78,10 @@ export const deckSynergyRouter = createTRPCRouter({
           ? ("no-commander" as const)
           : null;
 
+      const standIn = usesEdhrecStandIn(ctx.host);
       const [combos, picks] = await Promise.all([
         findCombos({ format: deck.format, commanders: uniqueCommanders, main }),
-        picksSkipped ? Promise.resolve([] as SynergyPick[]) : findSynergyPicks(uniqueCommanders, [...commanders, ...main]),
+        picksSkipped ? Promise.resolve([] as SynergyPick[]) : findSynergyPicks(uniqueCommanders, [...commanders, ...main], { standIn }),
       ]);
 
       // Pictures and ids for every card the panel names.
@@ -110,6 +114,7 @@ export const deckSynergyRouter = createTRPCRouter({
         picksSkipped,
         commanders: uniqueCommanders,
         edhrecUrl: picksSkipped ? null : edhrecPageUrl(uniqueCommanders),
+        picksAreTestData: standIn && !picksSkipped,
         cards,
       };
     }),

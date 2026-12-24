@@ -12,7 +12,7 @@ export async function GET(req: Request) {
   }
 
   const session = { user: { id: "CRON_JOB" }, expires: "" };
-  const caller = appRouter.createCaller({ session, prisma });
+  const caller = appRouter.createCaller({ session, prisma, host: null });
 
   try {
     const result = await caller.collection.destroy30DaysOld();
