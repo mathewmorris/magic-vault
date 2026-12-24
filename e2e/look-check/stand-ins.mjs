@@ -5,7 +5,9 @@
 //   NODE_OPTIONS="--import ./e2e/look-check/stand-ins.mjs" npm run start
 //
 // The answers are TEST DATA in the two sites' own shapes. Every other request
-// goes out as usual.
+// goes out as usual, except that card pictures the server resizes itself (on
+// Vercel, Vercel does it) are asked for with a proper User-Agent, since
+// Scryfall answers 400 to Node's own.
 
 const COMBOS = [
   ["Thassa's Oracle", "Demonic Consultation"],
@@ -59,5 +61,8 @@ globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
   if (url.hostname === "backend.commanderspellbook.com") return Response.json(findMyCombos(init.body));
   if (url.hostname === "json.edhrec.com") return Response.json(commanderPage());
+  if (url.hostname === "cards.scryfall.io") {
+    return realFetch(input, { ...init, headers: { "User-Agent": "magic-vault-ci/1.0", Accept: "image/*" } });
+  }
   return realFetch(input, init);
 };

@@ -19,6 +19,8 @@ const SPEC_CARDS = [
   "Goblin Guide",
   "Goblin Matron",
   "Goblin Piledriver",
+  // What typing "Sivan" finds: a name spelled a bit off (add-panel-keyboard.spec.ts).
+  "Shivan Sand-Mage",
   // The combos panel (deck-combos.spec.ts and stand-ins.mjs).
   "Yuriko, the Tiger's Shadow",
   "Thassa's Oracle",
@@ -47,8 +49,15 @@ const REPRINTED = [
 ];
 const PRINTINGS_EACH = 6;
 
-/** Exact printings the specs name. */
-const PRINTINGS = [{ set: "a25", collector_number: "141" }];
+/**
+ * Exact printings: the Lightning Bolt the specs import, and a Sol Ring that
+ * comes in both non-foil and foil, which look-check.spec.ts switches between.
+ * No other printing of a name in here is picked by default.
+ */
+const PRINTINGS = [
+  { name: "Lightning Bolt", set: "a25" },
+  { name: "Sol Ring", set: "cmm" },
+];
 
 const API = "https://api.scryfall.com";
 const headers = { "User-Agent": "magic-vault-ci/1.0", Accept: "application/json", "Content-Type": "application/json" };
@@ -67,7 +76,7 @@ async function scryfall<T>(path: string, init: RequestInit = {}, tries = 5): Pro
   return (await response.json()) as T;
 }
 
-type Identifier = { name: string } | { set: string; collector_number: string };
+type Identifier = { name: string; set?: string };
 
 async function main() {
   const names = new Set([
@@ -75,7 +84,9 @@ async function main() {
     ...SPEC_CARDS,
   ]);
   // Scryfall finds a double-faced card by its front face.
-  const wanted: Identifier[] = [...PRINTINGS, ...[...names].map((name) => ({ name: name.split(" // ")[0]! }))];
+  const wanted: Identifier[] = [...names].map(
+    (name) => PRINTINGS.find((printing) => printing.name === name) ?? { name: name.split(" // ")[0]! },
+  );
 
   const cards: ScryfallCard[] = [];
   for (let i = 0; i < wanted.length; i += 75) {

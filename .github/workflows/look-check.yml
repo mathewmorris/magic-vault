@@ -101,6 +101,9 @@ jobs:
           NODE_OPTIONS="--import ./e2e/look-check/stand-ins.mjs --import ./e2e/look-check/count.mjs" npm run start > e2e-out/server.log 2>&1 &
           for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:3000 && break; sleep 1; done
           curl -sf -o /dev/null http://localhost:3000 || { cat e2e-out/server.log; exit 1; }
+          curl -s -A "Mozilla/5.0 Chrome/120" http://localhost:3000 > e2e-out/home.html
+          python3 -c "h=open('e2e-out/home.html').read(); print('COUNT head ends', h.find('</head>'), 'title meta at', h.find('apple-mobile-web-app-title'), 'manifest at', h.find('manifest.webmanifest'))"
+          curl -s -o /dev/null -w 'COUNT image proxy %{http_code}\n' -G http://localhost:3000/_next/image --data-urlencode "url=$(grep -o 'https://cards.scryfall.io/normal[^\"]*' e2e-out/home.html | head -1)" -d w=256 -d q=75
           # --reporter=github turns test failures into annotations on the check,
           # readable from the PR without opening the run log.
           if [ "${{ matrix.browser }}" = chromium ]; then
