@@ -1,8 +1,8 @@
 name: Look check
 # Walks the whole app as each test user on GitHub's own machine: a local
 # server with previews' feature flags, a fresh database and real cards from
-# Scryfall. This used to run against Vercel previews and used up the free
-# plan's CPU, so previews only get the short check in preview-check.yml now.
+# Scryfall. This used to run against Vercel previews, on every push. The free
+# plan has little CPU, so previews only get the short preview-check.yml now.
 #
 # "Look check" is Chromium: every main page in every look, phone sizes, deck
 # views, copies, combos, finishes, app icons and the update notice. "iPhone

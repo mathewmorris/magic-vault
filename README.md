@@ -115,8 +115,9 @@ docs/                  Deeper docs
 
 | When | What happens |
 |---|---|
-| Push a branch | Vercel builds a preview. Previews use a Neon branch called `preview`, a copy of production, and have test-user sign-in. |
-| Preview is ready | The Look check workflow walks it in Chromium as each test user and saves screenshots. |
+| Push a branch | Vercel builds a preview, unless the branch only changes docs. Previews use a Neon branch called `preview`, a copy of production, and have test-user sign-in. |
+| Push to a PR | All the browser tests run on GitHub's machines, against a local server. |
+| A PR is ready for review | The Preview check workflow takes one short look at its real preview and saves screenshots. |
 | Merge to `main` | Vercel deploys production, and the Migrate database workflow runs `prisma migrate deploy`. |
 | Every night | The Scryfall card sync updates cards, rulings and prices. |
 
