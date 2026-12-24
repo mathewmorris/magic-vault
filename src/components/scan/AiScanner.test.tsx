@@ -31,6 +31,8 @@ const mockState = {
   detection: null as Detection | null,
   detectorLoad: null as (() => Promise<unknown>) | null,
   detectCalls: 0,
+  /** Holds live detection from the first text sharpness look until it resolves. */
+  holdAfterLook: null as Promise<void> | null,
 };
 const mockFetch = jest.fn();
 /** What scan.runCards returns for a deck run's stats. */
@@ -110,9 +112,10 @@ jest.mock("~/utils/recognition/browser/detector", () => ({
       ? mockState.detectorLoad()
       : Promise.resolve({
           kinds: ["opencv"],
-          detect: () => {
+          detect: async () => {
             mockState.detectCalls += 1;
-            return Promise.resolve(mockState.detection);
+            if (mockState.holdAfterLook && mockLook.textLooks > 0) await mockState.holdAfterLook;
+            return mockState.detection;
           },
           dispose: () => undefined,
         }),
@@ -398,6 +401,18 @@ const cardInView = () => {
 const cardGone = () => {
   mockState.detection = null;
 };
+/**
+ * Stops at the first blurry look, so its "hold still" line stays up. The next
+ * look hides it again within milliseconds, too fast to catch on a slow runner.
+ * Returns the function that lets the scanner carry on.
+ */
+const pauseAfterFirstLook = () => {
+  let carryOn: () => void = () => undefined;
+  mockState.holdAfterLook = new Promise<void>((resolve) => {
+    carryOn = () => resolve();
+  });
+  return carryOn;
+};
 /** The outline jumps (more than swapDistance) without the card leaving. */
 const cardNudged = () => {
   mockState.detection = {
@@ -418,12 +433,14 @@ beforeEach(() => {
   mockLook.sharpness = 1500;
   mockLook.card = "first";
   mockLook.oddLooks = 0;
+  mockLook.textLooks = 0;
   (navigator as unknown as { vibrate?: unknown }).vibrate = mockVibrate;
   (window as unknown as { AudioContext?: unknown }).AudioContext = FakeAudioContext;
   mockState.status = readyStatus;
   mockState.detection = null;
   mockState.detectorLoad = null;
   mockState.detectCalls = 0;
+  mockState.holdAfterLook = null;
   mockCaptureCard.mockResolvedValue(capture);
   mockOcrRead.mockResolvedValue(boltOcr);
   mockFetch.mockResolvedValue({
@@ -1403,6 +1420,7 @@ describe("snap mode", () => {
     snapOn();
     mockLook.sharpness = 120;
     cardInView();
+    const carryOn = pauseAfterFirstLook();
 
     // Act
     render(<Harness debug />);
@@ -1413,6 +1431,7 @@ describe("snap mode", () => {
       "Hold still, getting a sharper picture (text sharpness 120, needs 150).",
     );
     // A couple of soft looks, then it snaps anyway and moves on.
+    carryOn();
     await waitFor(() => expect(statuses()).toEqual(["unsure"]));
     expect(mockVibrate).toHaveBeenCalled();
     // The match was sure, but a soft picture is never added without a look.
@@ -1432,6 +1451,7 @@ describe("snap mode", () => {
     snapOn();
     mockLook.sharpness = 120;
     cardInView();
+    pauseAfterFirstLook();
 
     // Act
     render(<Harness />);
