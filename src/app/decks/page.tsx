@@ -6,6 +6,7 @@ import { DeckTile, NewDeckTile } from "~/components/deck/DeckTile";
 import { mutedText, panel, primaryAction, secondaryAction } from "~/components/home/styles";
 import Spinner from "~/components/Spinner";
 import { api } from "~/utils/api";
+import { isFeatureEnabled } from "~/utils/featureFlags";
 import { formatUsd } from "~/utils/price";
 import { usePrefetchDeck } from "~/utils/usePrefetchDeck";
 
@@ -51,6 +52,11 @@ export default function DecksPage() {
           <Link href="/deck/create?import=1" className={secondaryAction}>
             {IMPORT_LABEL}
           </Link>
+          {isFeatureEnabled("copyTracking") && decks.length > 0 && (
+            <Link href="/decks/placements" className={secondaryAction}>
+              Put copies in decks
+            </Link>
+          )}
         </div>
       </div>
 
