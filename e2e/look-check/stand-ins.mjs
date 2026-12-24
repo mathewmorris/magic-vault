@@ -1,10 +1,13 @@
-// Stand-ins for Commander Spellbook and EDHREC, so the look check doesn't go
-// red when one of them is down or turns our servers away (EDHREC answered 403
-// to previews on Dec 23). Loaded into the local server by look-check.yml:
+// A stand-in for Commander Spellbook, so the look check doesn't go red when
+// it's down. Loaded into the local server by look-check.yml:
 //
 //   NODE_OPTIONS="--import ./e2e/look-check/stand-ins.mjs" npm run start
 //
-// The answers are TEST DATA in the two sites' own shapes. Every other request
+// EDHREC needs none: previews, and CI's fake ones, get made-up picks from the
+// app itself (src/server/edhrec/standIn.ts). If something here asks EDHREC
+// anyway it's refused, so the picks go missing and deck-combos.spec.ts fails.
+//
+// The answers are TEST DATA in the site's own shape. Every other request
 // goes out as usual, except that card pictures the server resizes itself (on
 // Vercel, Vercel does it) are asked for with a proper User-Agent, since
 // Scryfall answers 400 to Node's own.
@@ -25,8 +28,6 @@ const COMBOS = [
   legalities: { commander: true },
 }));
 
-const PICKS = ["Kaya's Ghostform", "Seal of Primordium", "Animate Dead"];
-
 /** Commander Spellbook's find-my-combos: whole combos, and ones a card short. */
 function findMyCombos(body) {
   const { commanders = [], main = [] } = JSON.parse(body);
@@ -41,26 +42,14 @@ function findMyCombos(body) {
   };
 }
 
-/** A commander's EDHREC page. */
-const commanderPage = () => ({
-  container: {
-    json_dict: {
-      cardlists: [
-        {
-          tag: "highsynergycards",
-          header: "High Synergy Cards",
-          cardviews: PICKS.map((name, i) => ({ name, synergy: 0.5 - i / 10, num_decks: 70 - i, potential_decks: 100 })),
-        },
-      ],
-    },
-  },
-});
-
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
   if (url.hostname === "backend.commanderspellbook.com") return Response.json(findMyCombos(init.body));
-  if (url.hostname === "json.edhrec.com") return Response.json(commanderPage());
+  if (url.hostname.endsWith("edhrec.com")) {
+    console.error(`Something asked the real EDHREC: ${url.href}`);
+    return new Response("Not from a test", { status: 403 });
+  }
   if (url.hostname === "cards.scryfall.io") {
     return realFetch(input, { ...init, headers: { "User-Agent": "magic-vault-ci/1.0", Accept: "image/*" } });
   }

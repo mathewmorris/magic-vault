@@ -330,7 +330,7 @@ export default function DeckCombos({
         </a>
         {data?.edhrecUrl && (
           <>
-            , picks from{" "}
+            {data.picksAreTestData ? ", test picks made up for previews. The real ones are on" : ", picks from"}{" "}
             <a href={data.edhrecUrl} target="_blank" rel="noreferrer" className={extLink}>
               EDHREC
             </a>
