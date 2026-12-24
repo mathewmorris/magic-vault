@@ -254,6 +254,7 @@ const PLUS_LIST = [
   "1 Shivan Dragon",
   "1 Birds of Paradise",
   "1 Sol Ring",
+  "1 Thassa's Oracle",
 ].join("\n");
 
 test("+ on a deck card keeps the cards where they were", async ({ page }) => {
@@ -282,14 +283,20 @@ test("+ on a deck card keeps the cards where they were", async ({ page }) => {
     const views = page.getByRole("group", { name: "View" });
     // Counterspell too: the test user owns fewer than the deck will want, so its
     // badge turns into a shortfall ("own 1 of 2 · add") as you tap, the case
-    // Mat hit (1 of 4 owned).
+    // Mat hit (1 of 4 owned). Dana owns no Thassa's Oracle: its pill and price
+    // fit on one line at first, and used to need two once you wanted a second.
+    // That one runs as wide as the narrowest iPhones (SE, 13 mini).
     const runs = [
       { view: "Cards", card: "Lightning Bolt" },
-      { view: "Cards", card: "Counterspell" },
+      { view: "Cards", card: "Counterspell", owned: "own 1 of 1" },
+      { view: "Cards", card: "Thassa's Oracle", owned: "own 0 of 1", width: 375 },
       { view: "Art", card: "Lightning Bolt" },
+      { view: "Art", card: "Thassa's Oracle", owned: "own 0 of 1" },
       { view: "List", card: "Lightning Bolt" },
     ];
-    for (const { view, card } of runs) {
+    const screen = page.viewportSize()!;
+    for (const { view, card, owned: pill, width } of runs) {
+      await page.setViewportSize({ ...screen, width: width ?? screen.width });
       const viewButton = views.getByRole("button", { name: view, exact: true });
       if (!(await viewButton.count())) continue;
       await viewButton.click();
@@ -307,13 +314,17 @@ test("+ on a deck card keeps the cards where they were", async ({ page }) => {
       // Scrolled the way a tap scrolls it, so the first tap doesn't move the page itself.
       await plus.scrollIntoViewIfNeeded();
       await page.waitForTimeout(600);
+      const tile = page.locator('section[aria-label="Main deck"] li').filter({ has: page.getByRole("button", { name: `Add one ${label}` }) });
+      if (pill) await expect(tile).toContainText(pill);
+      const price = page.getByLabel(`${label} price`).first();
+      const priceBefore = await price.boundingBox();
       const before = await plus.boundingBox();
       const header = await page.locator("header").first().boundingBox();
       const tops: number[] = [];
       const cardTops = async () =>
         page.evaluate(() =>
           [...document.querySelectorAll('section[aria-label="Main deck"] li')]
-            .slice(0, 6)
+            .slice(0, 8)
             .map((li) => Math.round(li.getBoundingClientRect().top)),
         );
       const cardsBefore = await cardTops();
@@ -326,10 +337,12 @@ test("+ on a deck card keeps the cards where they were", async ({ page }) => {
         tops.push(Math.round(((await plus.boundingBox())?.y ?? 0) * 10) / 10);
       }
       const cardsAfter = await cardTops();
+      const priceAfter = await price.boundingBox();
       const headerAfter = await page.locator("header").first().boundingBox();
       const result = {
         view,
         card,
+        priceWidth: [priceBefore?.width, priceAfter?.width],
         plusBefore: before?.y,
         plusAfterEachTap: tops,
         headerHeight: [header?.height, headerAfter?.height],
@@ -341,6 +354,10 @@ test("+ on a deck card keeps the cards where they were", async ({ page }) => {
       if (inMenu) await page.keyboard.press("Escape");
       for (const top of tops) {
         expect.soft(Math.abs(top - (before?.y ?? 0)), `+ on ${card} moved on screen in ${view} view`).toBeLessThan(2);
+      }
+      // In a tile the price shares the pill's line, so it can't grow with the count.
+      if (!inMenu) {
+        expect.soft(Math.abs((priceAfter?.width ?? 0) - (priceBefore?.width ?? 0)), `price of ${card} got wider in ${view} view`).toBeLessThan(2);
       }
       cardsBefore.forEach((top, i) =>
         expect.soft(Math.abs((cardsAfter[i] ?? top) - top), `card ${i + 1} moved after + on ${card} in ${view} view`).toBeLessThan(2),

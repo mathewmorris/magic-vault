@@ -1,0 +1,34 @@
+name: EDHREC check
+# Asks the real EDHREC for two pages and checks the app can still read them
+# (src/server/synergy/edhrecLive.test.ts). Only ever started by hand, from the
+# Actions tab or with:
+#
+#   gh workflow run edhrec-check.yml
+#
+# Every other check uses made-up answers, so nothing else in CI asks EDHREC,
+# and this one never holds up a PR. EDHREC may turn GitHub's machines away; the
+# error says so. Then run `npm run test:edhrec` on your own machine.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  edhrec:
+    name: Ask the real EDHREC
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Two requests to EDHREC
+        run: npm run test:edhrec
