@@ -1,152 +1,119 @@
 name: Look check
-# Once Vercel finishes a preview deploy, drive that preview in Chromium as
-# each test user and walk the main pages (after checking the preview gate,
-# e2e/preview-gate.spec.ts) (e2e/look-check.spec.ts), and check
-# the app icons are served (e2e/app-icons.spec.ts), and add a deck to a
-# collection (e2e/deck-to-collection.spec.ts), check owned copies, proxies
-# and built decks (e2e/deck-copies.spec.ts), check the card page counts
-# each printing on its own (e2e/card-copies.spec.ts), check Commander decks
-# never offer a sideboard (e2e/deck-page.spec.ts), and keep foil and non-foil
-# copies of one card side by side (e2e/collection-finishes.spec.ts), and
-# show the heads-up when a newer deploy is live (e2e/update-notice.spec.ts),
-# and keep real copies in step with collection counts (e2e/copies.spec.ts). Prints
-# screenshots to the log as E2E_IMAGE lines and saves them as an artifact.
+# Walks the whole app as each test user on GitHub's own machine: a local
+# server with previews' feature flags, a fresh database and real cards from
+# Scryfall. This used to run against Vercel previews, on every push. The free
+# plan has little CPU, so previews only get the short preview-check.yml now.
+#
+# "Look check" is Chromium: every main page in every look, phone sizes, deck
+# views, copies, combos, finishes, app icons and the update notice. "iPhone
+# check" is Safari's engine as an iPhone 15 (e2e/iphone.spec.ts), since
+# Chromium hides two of the bugs it looks for. Screenshots are saved as
+# artifacts. New specs that need every flag on go in the lists below.
 on:
-  deployment_status:
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same PR stops the older run.
+concurrency:
+  group: look-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   look:
-    name: Look check on the preview
-    if: github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Preview'
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Look check
+            shots: look-shots
+            browser: chromium
+            specs: >-
+              e2e/look-check.spec.ts e2e/deck-card-views.spec.ts
+              e2e/deck-to-collection.spec.ts e2e/deck-copies.spec.ts
+              e2e/card-copies.spec.ts e2e/deck-combos.spec.ts
+              e2e/collection-finishes.spec.ts e2e/app-icons.spec.ts
+              e2e/add-panel-keyboard.spec.ts e2e/update-notice.spec.ts
+              e2e/copies.spec.ts
+          - name: iPhone check
+            shots: iphone-shots
+            browser: webkit
+            specs: e2e/iphone.spec.ts
     # Playwright 1.59 has no Chromium build for ubuntu-latest (26.04) yet.
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    env:
-      E2E_BASE_URL: ${{ github.event.deployment_status.target_url }}
-      E2E_PREVIEW_LOGIN: "on"
-      # Previews are closed to anyone without a preview code (src/middleware.ts).
-      # CI gets in with the automation key, the same value as
-      # PREVIEW_AUTOMATION_KEY on Vercel's Preview environment, kept in a cookie
-      # for the preview alone (playwright.config.ts).
-      E2E_PREVIEW_KEY: ${{ secrets.PREVIEW_AUTOMATION_KEY }}
-      E2E_LOOK_SHOTS: "1"
-      E2E_SHOTS: e2e-shots
-    steps:
-      # Each walk reads the preview database (Neon bills per byte sent out),
-      # so only walk the newest commit on a branch. When several pushes land
-      # close together, the older previews finish deploying after the newer
-      # push and get skipped here instead of walked.
-      - name: Is this still the branch's newest commit?
-        id: gate
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
         env:
-          GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.event.deployment.sha }}
-        run: |
-          heads=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}/branches-where-head" --jq 'map(.name) | join(" ")' || echo "unknown")
-          echo "Branches with ${SHA} at their head: ${heads:-none}"
-          if [ -z "$heads" ]; then
-            echo "A newer commit is on this branch, so its own preview gets the walk. Skipping."
-            echo "current=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "current=true" >> "$GITHUB_OUTPUT"
-          fi
-
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: magicvault_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SKIP_ENV_VALIDATION: "true"
+      DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/magicvault_e2e"
+      NEXTAUTH_SECRET: "ci"
+      NEXTAUTH_URL: "http://localhost:3000"
+      # Turns on the test-user sign-in (src/server/previewLogin/enabled.ts); it needs both.
+      VERCEL_ENV: "preview"
+      PREVIEW_LOGIN: "on"
+      E2E_PREVIEW_LOGIN: "on"
+      # The same two flags Vercel's Preview environment sets. Everything new
+      # follows the debug flag, so it's all on here like on previews.
+      NEXT_PUBLIC_FEATURE_AI_SCAN: "true"
+      NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG: "true"
+      # A build id, like a real deploy has, for the update notice.
+      VERCEL_DEPLOYMENT_ID: "ci-${{ github.run_id }}"
+    steps:
       - uses: actions/checkout@v5
-        if: steps.gate.outputs.current == 'true'
-        with:
-          ref: ${{ github.event.deployment.sha }}
 
       - uses: actions/setup-node@v5
-        if: steps.gate.outputs.current == 'true'
         with:
           node-version: 24
           cache: npm
 
       - name: Install
-        if: steps.gate.outputs.current == 'true'
         run: |
           npm ci
-          npx playwright install --with-deps chromium webkit
+          npx playwright install --with-deps ${{ matrix.browser }}
 
-      - name: Walk the preview
-        if: steps.gate.outputs.current == 'true'
+      - name: Database and cards
         run: |
-          mkdir -p e2e-shots
+          npx prisma migrate deploy
+          npx ts-node --transpile-only --compiler-options '{"module":"CommonJS"}' e2e/look-check/seed-cards.ts
+
+      - name: Build
+        run: npm run build
+
+      - name: Walk the app
+        run: |
+          mkdir -p e2e-out/shots
+          NODE_OPTIONS="--import ./e2e/look-check/stand-ins.mjs" npm run start > e2e-out/server.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:3000 && break; sleep 1; done
+          curl -sf -o /dev/null http://localhost:3000 || { cat e2e-out/server.log; exit 1; }
           # --reporter=github turns test failures into annotations on the check,
           # readable from the PR without opening the run log.
-          # The gate first: strangers get the closed door, CI's key gets in,
-          # in Chromium and as an iPhone (WebKit).
-          npx playwright test e2e/preview-gate.spec.ts --workers=1 --reporter=list,github
-          npx playwright test e2e/look-check.spec.ts e2e/deck-card-views.spec.ts e2e/deck-to-collection.spec.ts e2e/deck-copies.spec.ts e2e/card-copies.spec.ts e2e/deck-combos.spec.ts e2e/collection-finishes.spec.ts e2e/app-icons.spec.ts e2e/add-panel-keyboard.spec.ts e2e/update-notice.spec.ts e2e/copies.spec.ts --workers=2 --reporter=list,github
-          # Commander-style decks never offer a sideboard, on the real preview.
-          npx playwright test e2e/deck-page.spec.ts -g "no sideboard in Commander" --workers=2 --reporter=list,github
+          E2E_SHOTS=e2e-out/shots npx playwright test ${{ matrix.specs }} --project=${{ matrix.browser }} --workers=2 --reporter=list,github
+
+      - name: Server log
+        if: failure()
+        run: tail -n 200 e2e-out/server.log
 
       - uses: actions/upload-artifact@v4
-        if: always() && steps.gate.outputs.current == 'true'
+        if: always()
         with:
-          name: look-shots
-          path: e2e-shots
-
-  iphone:
-    # Mat's phone notes (issue 171) in Safari's engine, as an iPhone 15: the
-    # pages fit the screen, the add panel's search box holds still while you
-    # type, and + on a deck card doesn't move the cards (e2e/iphone.spec.ts).
-    # Chromium can't show the last two (it keeps a tapped row in place itself).
-    name: iPhone check on the preview
-    if: github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Preview'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    env:
-      E2E_BASE_URL: ${{ github.event.deployment_status.target_url }}
-      E2E_PREVIEW_LOGIN: "on"
-      # Past the preview gate with CI's key, as in the look check above.
-      E2E_PREVIEW_KEY: ${{ secrets.PREVIEW_AUTOMATION_KEY }}
-      E2E_LOOK_SHOTS: "1"
-      E2E_SHOTS: e2e-shots
-    steps:
-      - name: Is this still the branch's newest commit?
-        id: gate
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.event.deployment.sha }}
-        run: |
-          heads=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}/branches-where-head" --jq 'map(.name) | join(" ")' || echo "unknown")
-          if [ -z "$heads" ]; then
-            echo "A newer commit is on this branch. Skipping."
-            echo "current=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "current=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - uses: actions/checkout@v5
-        if: steps.gate.outputs.current == 'true'
-        with:
-          ref: ${{ github.event.deployment.sha }}
-
-      - uses: actions/setup-node@v5
-        if: steps.gate.outputs.current == 'true'
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install
-        if: steps.gate.outputs.current == 'true'
-        run: |
-          npm ci
-          npx playwright install --with-deps webkit
-
-      - name: Walk the preview as an iPhone
-        if: steps.gate.outputs.current == 'true'
-        run: |
-          mkdir -p e2e-shots
-          npx playwright test e2e/iphone.spec.ts --project=webkit --workers=2 --reporter=list,github
-
-      - uses: actions/upload-artifact@v4
-        if: always() && steps.gate.outputs.current == 'true'
-        with:
-          name: iphone-shots
-          path: e2e-shots
+          name: ${{ matrix.shots }}
+          path: |
+            e2e-out/shots
+            test-results/
+          retention-days: 7

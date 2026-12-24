@@ -36,6 +36,7 @@ export function watchPage(page: Page): string[] {
     const failure = request.failure()?.errorText ?? "";
     // Next aborts prefetches it no longer needs when the page moves on.
     if (failure.includes("ERR_ABORTED")) return;
+    if (isOffVercelOnly(request.url())) return;
     problems.push(`failed: ${request.url()} ${failure}`);
   });
   page.on("response", (response) => {

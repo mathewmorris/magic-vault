@@ -1,0 +1,138 @@
+name: Preview check
+# One short check of the real Vercel preview, only once a PR is ready for
+# review: strangers can't get in (e2e/preview-gate.spec.ts), and a quick walk
+# as two test users, whose screenshots go in the PR. Everything else runs on
+# GitHub (look-check.yml), because every page opened on a preview uses Vercel
+# CPU and Neon transfer.
+#
+# Drafts and docs-only PRs (no preview, see scripts/skip-docs-preview.sh)
+# show this check as skipped.
+#
+# To take screenshots of a PR's own screens on its preview, name the specs:
+#   gh workflow run preview-check.yml -f pr=123 -f specs="e2e/copies.spec.ts"
+on:
+  # A preview finished building: check it if its PR is ready.
+  deployment_status:
+  # A PR became ready: check its preview if that's already built. If it isn't,
+  # the event above comes when it is.
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: PR number (its preview must be built)
+        required: true
+      specs:
+        description: Spec files to run on the preview, separated by spaces
+        required: true
+
+permissions:
+  contents: read
+  deployments: read
+  pull-requests: read
+
+jobs:
+  find:
+    name: Is there a preview to check?
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
+      (github.event_name == 'deployment_status' && github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Preview')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      url: ${{ steps.find.outputs.url }}
+      sha: ${{ steps.find.outputs.sha }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+          DEPLOYED_SHA: ${{ github.event.deployment.sha }}
+        run: |
+          skip() { echo "$1 Skipping."; exit 0; }
+          repo="repos/$GITHUB_REPOSITORY"
+          # Only an open PR from a branch in this repo, at its newest commit.
+          # A fork's code never runs here, since this job's check holds a key.
+          mine='select(.state == "open" and .head.repo.full_name == env.GITHUB_REPOSITORY)'
+          if [ "$EVENT" = "deployment_status" ]; then
+            sha=$(gh api "$repo/commits/$DEPLOYED_SHA/pulls" --jq "[.[] | $mine | select(.draft == false and .head.sha == env.DEPLOYED_SHA)][0].head.sha // empty")
+            [ -n "$sha" ] || skip "No PR that's ready for review has $DEPLOYED_SHA as its newest commit."
+          else
+            [[ "$PR" =~ ^[0-9]+$ ]] || { echo "Not a PR number"; exit 1; }
+            sha=$(gh api "$repo/pulls/$PR" --jq "$mine | .head.sha")
+            [ -n "$sha" ] || skip "PR $PR isn't open, or comes from a fork."
+          fi
+          id=$(gh api "$repo/deployments?sha=$sha&environment=Preview&per_page=1" --jq '.[0].id // empty')
+          [ -n "$id" ] || skip "No preview for $sha yet, or a docs-only PR that doesn't get one."
+          url=$(gh api "$repo/deployments/$id/statuses?per_page=1" --jq '.[0] | select(.state == "success") | .target_url')
+          [ -n "$url" ] || skip "The preview for $sha isn't up. This runs again when it is."
+          # The key goes to this address, so it has to be one of our previews.
+          [[ "$url" =~ ^https://magic-vault-[a-z0-9-]+-magicians\.vercel\.app/?$ ]] || { echo "Not a preview address: $url"; exit 1; }
+          echo "Checking $url at $sha"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  check:
+    name: Quick check on the preview
+    needs: find
+    if: needs.find.outputs.url != ''
+    # Playwright 1.59 has no Chromium build for ubuntu-latest (26.04) yet.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: preview-check-${{ needs.find.outputs.sha }}-${{ inputs.specs }}
+      cancel-in-progress: true
+    env:
+      E2E_BASE_URL: ${{ needs.find.outputs.url }}
+      E2E_PREVIEW_LOGIN: "on"
+      # Prints screenshots to the log as E2E_IMAGE lines, and saves them.
+      E2E_LOOK_SHOTS: "1"
+      E2E_SHOTS: e2e-shots
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.find.outputs.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          mkdir -p e2e-shots
+
+      - name: Quick check
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          # Previews are closed to anyone without a preview code
+          # (src/middleware.ts). CI gets in with the automation key, the same
+          # value as PREVIEW_AUTOMATION_KEY on Vercel's Preview environment,
+          # kept in a cookie for the preview alone (playwright.config.ts).
+          E2E_PREVIEW_KEY: ${{ secrets.PREVIEW_AUTOMATION_KEY }}
+        run: |
+          npx playwright test e2e/preview-gate.spec.ts --project=chromium --workers=1 --retries=1 --reporter=list,github
+          # Casey's and Dana's walk in the default look, Casey's on a phone,
+          # and that a real deploy has a build id.
+          npx playwright test e2e/look-check.spec.ts e2e/update-notice.spec.ts --project=chromium --workers=2 --retries=1 --reporter=list,github \
+            -g "Open Late (Casey|Dana|phone phone: Casey)|no notice while"
+
+      - name: Screenshots of the specs asked for
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          E2E_PREVIEW_KEY: ${{ secrets.PREVIEW_AUTOMATION_KEY }}
+          SPECS: ${{ inputs.specs }}
+        run: |
+          [[ "$SPECS" =~ ^e2e/[a-z0-9-]+\.spec\.ts(\ e2e/[a-z0-9-]+\.spec\.ts)*$ ]] || { echo "Name spec files like e2e/copies.spec.ts"; exit 1; }
+          npx playwright test $SPECS --project=chromium --workers=2 --retries=1 --reporter=list,github
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: preview-shots
+          path: e2e-shots

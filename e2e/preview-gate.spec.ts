@@ -16,7 +16,7 @@ import {
  * - preview-login-guard.yml, against a local build with the gate on, made-up
  *   codes (PREVIEW_PASSCODES) and a made-up automation key. E2E_GATE_CODE is
  *   one of those codes, typed with different caps to check that's forgiven.
- * - look-check.yml, against the real preview, with only CI's automation key
+ * - preview-check.yml, against the real preview, with only CI's automation key
  *   (E2E_PREVIEW_KEY): strangers are turned away, the key gets in.
  *
  * Everything here starts from a fresh context with no cookies, so the key

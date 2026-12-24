@@ -2,8 +2,9 @@ import { test, expect, type Page } from "@playwright/test";
 
 // The deck page's Combos and synergy panel (issue 160) and the sideboard
 // being gone from Commander decks' add and move choices. The panel asks
-// Commander Spellbook and EDHREC, so this only runs on previews (look-check.yml),
-// where the deckCombos flag is on, never against CI's local server.
+// Commander Spellbook and EDHREC. In CI (look-check.yml) the local server gets
+// stand-ins for both (e2e/look-check/stand-ins.mjs), so a site that's down or
+// turns us away doesn't fail it. Against a preview it asks the real sites.
 // E2E_LOOK_SHOTS=1 prints screenshots to the log as E2E_IMAGE lines and
 // E2E_SHOTS=<dir> saves them as files.
 
@@ -24,10 +25,7 @@ const LIST = [
   "1 Command Tower",
 ].join("\n");
 
-test.skip(
-  process.env.E2E_PREVIEW_LOGIN !== "on" || !process.env.E2E_BASE_URL,
-  "asks outside services, so it runs on previews only",
-);
+test.skip(process.env.E2E_PREVIEW_LOGIN !== "on", "needs the preview test-user login");
 
 async function signIn(page: Page, name: string) {
   await page.goto("/preview-login");

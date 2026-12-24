@@ -151,7 +151,9 @@ Install Chromium once with `npx playwright install chromium`. The specs drive an
 E2E_PREVIEW_LOGIN=on npx playwright test e2e/collections.spec.ts
 ```
 
-Each workflow in `.github/workflows/` (Collections, Decks and cards, Judge Call, Link previews, Rulings) is the exact recipe for its specs: which seed script, which env vars, which spec.
+Each workflow in `.github/workflows/` (Look check, Collections, Decks and cards, Judge Call, Link previews, Rulings) is the exact recipe for its specs: which seed script, which env vars, which spec. Look check has every feature flag on, like previews do, so a new spec usually goes in its list.
+
+Browser tests run on GitHub's machines, not against Vercel previews. Every page opened on a preview uses Vercel CPU and Neon transfer, and the free plan only has a little of both. In Look check, Commander Spellbook and EDHREC are stand-ins with test data (`e2e/look-check/stand-ins.mjs`), so nothing in CI tells you if those sites change their answers.
 
 ## Working on the app
 
@@ -188,11 +190,13 @@ Magic Vault is unofficial Fan Content permitted under the [Wizards of the Coast 
 
 1. **Branch off `main`** and keep the PR about one thing. Small PRs get reviewed faster.
 2. **Run the checks** before you push: `npm run lint`, `npx tsc --noEmit` and `npm test`. Touched the database or a tRPC router? Run `npm run test:integration` too.
-3. **Open the PR and fill in the template**: before and after, the issue it closes, how you tested it.
-4. **Try it on the preview.** Vercel posts a preview link on the PR. It asks for a preview code first. Then pick a test user and click through what you changed. The Look check workflow also walks the preview and saves screenshots as an artifact.
-5. **Add screenshots for anything visual**, taken from the preview. Phone width too if the layout changed.
-6. **Get CI green.** On every PR it runs lint, unit tests and a build, integration tests, a browser run of the scanner, the Collections, Decks and cards, Judge Call, Link previews and Preview login guard browser tests, and Rulings when app code changes. The Scryfall broker tests and the homelab picture index check only run when their files change.
-7. **Mat reviews and merges.** PRs are squash-merged into `main`.
+3. **Open the PR as a draft and fill in the template**: before and after, the issue it closes, how you tested it.
+4. **Push once, not five times.** Every push builds a preview and starts every check again, so save up small fixes (lint, types, a review comment or two) and push them together.
+5. **Mark it ready for review when CI is green.** That starts the Preview check: one short look at the real Vercel preview (the preview gate and a quick walk), with screenshots saved as an artifact. Drafts don't get it, and each push after that runs it again.
+6. **Try it on the preview.** Vercel posts a preview link on the PR. It asks for a preview code first. Then pick a test user and click through what you changed. A PR that only changes docs (Markdown files and `docs/`) gets no preview, and its Preview check shows as skipped.
+7. **Add screenshots for anything visual**, taken from the preview. Phone width too if the layout changed. Maintainers can have a spec take them there: `gh workflow run preview-check.yml -f pr=123 -f specs="e2e/copies.spec.ts"`, then get them from the run's artifact. Name only the specs for your change.
+8. **Get CI green.** On every PR it runs lint, unit tests and a build, integration tests, a browser run of the scanner, the Look check and iPhone check, the Collections, Decks and cards, Judge Call, Link previews and Preview login guard browser tests, and Rulings when app code changes. The Scryfall broker tests and the homelab picture index check only run when their files change.
+9. **Mat reviews and merges.** PRs are squash-merged into `main`.
 
 ### Questions
 

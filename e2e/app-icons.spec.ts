@@ -31,20 +31,21 @@ async function expectPng(request: APIRequestContext, url: string, size: number) 
 }
 
 test.describe("app icons", () => {
-  test("head links the Home Screen icon, title and manifest", async ({ page }) => {
+  test("the page links the Home Screen icon, title and manifest", async ({ page }) => {
     await page.goto("/");
     const apple = page.locator('head link[rel="apple-touch-icon"]');
     await expect(apple).toHaveCount(1);
     await expect(apple).toHaveAttribute("href", /\/apple-touch-icon\.png/);
     await expect(apple).toHaveAttribute("sizes", "180x180");
-    await expect(page.locator('head meta[name="apple-mobile-web-app-title"]')).toHaveAttribute(
+    // Next may stream these in after the head has gone out, so look anywhere.
+    await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute(
       "content",
       "Magic Vault",
     );
-    await expect(page.locator('head link[rel="manifest"]')).toHaveAttribute("href", /\/manifest\.webmanifest/);
+    await expect(page.locator('link[rel="manifest"]')).toHaveAttribute("href", /\/manifest\.webmanifest/);
     // Still opens in the browser, as before.
-    await expect(page.locator('head meta[name="mobile-web-app-capable"]')).toHaveCount(0);
-    await expect(page.locator('head meta[name="apple-mobile-web-app-capable"]')).toHaveCount(0);
+    await expect(page.locator('meta[name="mobile-web-app-capable"]')).toHaveCount(0);
+    await expect(page.locator('meta[name="apple-mobile-web-app-capable"]')).toHaveCount(0);
   });
 
   test("apple-touch-icon is a 180px PNG with no transparency", async ({ request }) => {

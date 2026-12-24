@@ -2,10 +2,11 @@ import { test, expect, type Page } from "@playwright/test";
 import { brokenImagesInView, watchPage } from "./pageWatch";
 
 // The heads-up when a newer deploy is live (issue 133, Mat's Judge Call
-// report). On the real preview: /api/version answers this deploy's id and no
+// report). /api/version answers this deploy's id and no
 // notice shows; then, with /api/version answering a newer id, the notice shows
 // at the top, Later hides it, and it stays hidden for that deploy. Run in CI
-// by look-check.yml against the preview. E2E_SHOTS=<dir> saves screenshots,
+// by look-check.yml with a made-up build id, and the first test on the real
+// preview by preview-check.yml. E2E_SHOTS=<dir> saves screenshots,
 // E2E_LOOK_SHOTS=1 prints them to the log.
 
 const SHOTS = process.env.E2E_SHOTS;
@@ -46,7 +47,7 @@ test("no notice while this deploy is the live one", async ({ page }) => {
   expect(version.ok()).toBe(true);
   expect(version.headers()["cache-control"]).toContain("no-store");
   const { id } = (await version.json()) as { id: string };
-  expect(id, "a Vercel preview has a build id").not.toBe("");
+  expect(id, "the build has an id").not.toBe("");
 
   const checked = page.waitForResponse((response) => response.url().endsWith("/api/version"));
   await page.goto("/decks");
