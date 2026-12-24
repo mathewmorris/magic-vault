@@ -1,6 +1,6 @@
 import { describe, expect, test } from "@jest/globals";
 
-import { buildSlots, copyLabel, slotCounts, summaryLine, type SlotCopy } from "./slots";
+import { buildSlots, copyLabel, groupSlots, slotCounts, summaryLine, type SlotCopy } from "./slots";
 
 const copy = (copyId: string, extra: Partial<SlotCopy> = {}): SlotCopy => ({
   copyId,
@@ -56,5 +56,36 @@ describe("summaryLine", () => {
     expect(summaryLine({ here: 0, proxy: 0, proposed: 3, elsewhere: 1, missing: 0 }, 4)).toBe(
       "4 in deck · 3 would go here · 1 in another deck",
     );
+  });
+});
+
+describe("groupSlots", () => {
+  test("lines that read the same fold into one with a count", () => {
+    const slots = buildSlots({
+      count: 6,
+      proxies: 0,
+      here: [],
+      proposedHere: [copy("a"), copy("b"), copy("c", { finish: "foil" })],
+      elsewhere: [],
+    });
+    expect(groupSlots(slots).map((group) => [group.slot.state, group.count])).toEqual([
+      ["proposed", 2],
+      ["proposed", 1],
+      ["missing", 3],
+    ]);
+  });
+
+  test("copies in different decks stay apart", () => {
+    const slots = buildSlots({
+      count: 2,
+      proxies: 0,
+      here: [],
+      proposedHere: [],
+      elsewhere: [
+        { deckId: "elves", deckName: "Elves", proposed: false, copy: copy("a") },
+        { deckId: "burn", deckName: "Burn", proposed: false, copy: copy("b") },
+      ],
+    });
+    expect(groupSlots(slots)).toHaveLength(2);
   });
 });

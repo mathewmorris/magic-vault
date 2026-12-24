@@ -341,11 +341,15 @@ model CopyEvent {
     deckId        String?
     deckName      String?
     board         String?
+    /// Groups the events of one action (like applying placements), so Undo
+    /// takes back exactly that action. Empty for events made one at a time.
+    actionId      String?
     createdAt     DateTime  @default(now())
     copy          CardCopy  @relation(fields: [copyId], references: [id], onDelete: Cascade)
 
     @@index([copyId, createdAt])
     @@index([userId, createdAt])
+    @@index([actionId])
 }
 
 // Achievements a user has earned. The keys live in

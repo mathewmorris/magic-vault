@@ -177,3 +177,89 @@ test("the owned pill opens a Manage drawer that shows each copy the deck asks fo
     await mutate(request, "collection.softDelete", { collectionId: collection.id });
   }
 });
+
+test("the review puts a free copy into a Built deck, and Undo takes it back out", async ({ page }) => {
+  await signIn(page, USER);
+  const request = page.request;
+
+  const card = await pickCard(request);
+  test.skip(!card, `${USER} already owns every card this test can use`);
+  const stamp = Date.now().toString(36);
+  const deckName = `E2E Review ${stamp}`;
+  const collection = await mutate<{ id: string }>(request, "collection.create", {
+    name: `E2E Review ${stamp}`,
+    cards: [card!.id],
+  });
+  const deck = await mutate<{ id: string }>(request, "deck.create", { name: deckName, format: "modern" });
+
+  try {
+    await mutate(request, "deck.addCard", { deckId: deck.id, cardId: card!.id, board: "main" });
+    await mutate(request, "deck.setBuilt", { id: deck.id, built: true });
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/decks");
+    await page.getByRole("link", { name: "Put copies in decks" }).click();
+    await page.waitForURL((url) => url.pathname === "/decks/placements");
+    const ours = page.getByTestId("placement-deck").filter({ hasText: deckName });
+    await expect(ours).toContainText("1 copy goes in");
+    await expect(ours).toContainText("Built");
+    await ours.scrollIntoViewIfNeeded();
+    await shot(page, "placements-desktop");
+
+    // Nothing moved yet.
+    expect((await query<{ copies: number; placed: number }>(request, "copies.summary")).placed).toBe(0);
+
+    const putIn = page.getByRole("button", { name: `Put 1 copy into ${deckName}` });
+    await putIn.click();
+    const applied = page.getByTestId("placements-applied");
+    await expect(applied).toContainText(`Put 1 copy into ${deckName}.`);
+    await expect(ours).toBeHidden();
+    await shot(page, "placements-applied");
+
+    // Undo puts it back up for review; then put it in again.
+    await applied.getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByText("Took 1 copy back out.").first()).toBeVisible();
+    await expect(ours).toContainText("1 copy goes in");
+    await putIn.click();
+    await expect(applied).toContainText(`Put 1 copy into ${deckName}.`);
+
+    // The deck's drawer now shows the copy in the deck.
+    await page.goto(`/deck/${deck.id}`);
+    await page.getByRole("button", { name: `Manage ${card!.name}` }).first().click();
+    const drawer = page.getByRole("dialog", { name: `Manage: ${card!.name}` });
+    await expect(drawer.getByTestId("drawer-slots")).toContainText("in this deck");
+    await expect(drawer.getByTestId("drawer-history")).toContainText(`went into ${deckName}`);
+    await shot(page, "placements-drawer-after");
+    await page.keyboard.press("Escape");
+
+    // Undo through the server too, then the review on a phone lists the deck again.
+    const undo = await mutate<{ freed: number }>(request, "copies.undoPlacements", {
+      actionId: await lastPlacedAction(request, deck.id, card!.id),
+    });
+    expect(undo.freed).toBe(1);
+    await page.setViewportSize({ width: 412, height: 915 });
+    await page.goto("/decks/placements");
+    await expect(ours).toContainText("1 copy goes in");
+    await shot(page, "placements-phone");
+  } finally {
+    await mutate(request, "deck.softDelete", { deckId: deck.id });
+    await mutate(request, "collection.softDelete", { collectionId: collection.id });
+  }
+});
+
+/** The action id of the latest "placed" event for the card in the deck, from its drawer data. */
+async function lastPlacedAction(request: APIRequestContext, deckId: string, cardId: string): Promise<string> {
+  const card = await query<{ slots: { state: string; copy?: { copyId: string } }[] }>(request, "copies.card", {
+    deckId,
+    cardId,
+    board: "main",
+  });
+  const copyId = card.slots.find((slot) => slot.state === "here")?.copy?.copyId;
+  expect(copyId, "a copy sitting in the deck").toBeTruthy();
+  const history = await query<{ events: { kind: string; actionId: string | null }[] }>(request, "copies.history", {
+    copyId,
+  });
+  const placed = [...history.events].reverse().find((event) => event.kind === "placed");
+  expect(placed?.actionId, "a placed event with an action id").toBeTruthy();
+  return placed!.actionId!;
+}

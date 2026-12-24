@@ -1,12 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 
 import { iconButton } from "~/components/collection/ui";
 import { mutedText } from "~/components/home/styles";
 import { api } from "~/utils/api";
-import { copyLabel, summaryLine, type Slot } from "~/utils/copies/slots";
+import { copyLabel, groupSlots, summaryLine, type Slot, type SlotGroup } from "~/utils/copies/slots";
 import { type DeckBoard } from "~/utils/deck/checkDeck";
 import { type Finish } from "~/utils/price";
 
@@ -41,19 +42,25 @@ const STATE_TONE: Record<Slot["state"], string> = {
   missing: "text-red-600 dark:text-red-400",
 };
 
-function SlotLine({ slot }: { slot: Slot }) {
+function SlotLine({ group }: { group: SlotGroup }) {
+  const { slot, count } = group;
+  const times = count > 1 ? `${count}× ` : "";
   switch (slot.state) {
     case "here":
       return (
         <li className={line}>
-          <span>{copyLabel(slot.copy)}</span>
-          <span className={STATE_TONE.here}>here</span>
+          <span>
+            {times}
+            {copyLabel(slot.copy)}
+          </span>
+          <span className={STATE_TONE.here}>in this deck</span>
         </li>
       );
     case "proposed":
       return (
         <li className={line}>
           <span>
+            {times}
             {copyLabel(slot.copy)} <span className={mutedText}>from {slot.copy.collectionName}</span>
           </span>
           <span className={STATE_TONE.proposed}>would go here</span>
@@ -62,14 +69,19 @@ function SlotLine({ slot }: { slot: Slot }) {
     case "proxy":
       return (
         <li className={line}>
-          <span>proxy</span>
-          <span className={STATE_TONE.proxy}>$0</span>
+          <span>
+            {count > 1 ? `${count} proxies` : "Proxy"}
+          </span>
+          <span className={STATE_TONE.proxy}>stand-in</span>
         </li>
       );
     case "elsewhere":
       return (
         <li className={line}>
-          <span>{copyLabel(slot.copy)}</span>
+          <span>
+            {times}
+            {copyLabel(slot.copy)}
+          </span>
           <span className={STATE_TONE.elsewhere}>
             {slot.proposed ? `would go to ${slot.deckName}` : `in ${slot.deckName}`}
           </span>
@@ -78,7 +90,9 @@ function SlotLine({ slot }: { slot: Slot }) {
     case "missing":
       return (
         <li className={line}>
-          <span className={mutedText}>no free copy</span>
+          <span className={mutedText}>
+            {count > 1 ? `${count} copies` : "1 copy"} to get
+          </span>
           <span className={STATE_TONE.missing}>missing</span>
         </li>
       );
@@ -188,14 +202,18 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
         <>
           {data.counts.proposed > 0 && (
             <p className={`rounded-xl bg-purple-50 px-3 py-2 text-xs text-purple-900 dark:bg-purple-950/50 dark:text-purple-200`}>
-              Nothing is placed yet. &quot;Would go here&quot; is where your copies land once you review the placements.
+              Your copies aren&apos;t in this deck yet. &quot;Would go here&quot; is where they land once you{" "}
+              <Link href="/decks/placements" className="font-semibold underline">
+                review and put them in
+              </Link>
+              .
             </p>
           )}
           <section aria-label="This deck" className="flex flex-col gap-1.5">
             <h3 className={sectionHeading}>This deck{data.exactPrinting ? " · exact printing" : ""}</h3>
             <ul className="flex flex-col gap-1" data-testid="drawer-slots">
-              {data.slots.map((slot, index) => (
-                <SlotLine key={index} slot={slot} />
+              {groupSlots(data.slots).map((group, index) => (
+                <SlotLine key={index} group={group} />
               ))}
             </ul>
           </section>
@@ -203,7 +221,7 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
           <section aria-label="Your other copies" className="flex flex-col gap-1.5">
             <h3 className={sectionHeading}>Your other copies</h3>
             {data.otherCopies.length === 0 ? (
-              <p className={`text-sm ${mutedText}`}>None.</p>
+              <p className={`text-sm ${mutedText}`}>No other copies of this card.</p>
             ) : (
               <ul className="flex flex-col gap-1" data-testid="drawer-other-copies">
                 {data.otherCopies.map((copy) => (
@@ -225,7 +243,7 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
           <section aria-label="History" className="flex flex-col gap-1.5">
             <h3 className={sectionHeading}>History</h3>
             {data.history.length === 0 ? (
-              <p className={`text-sm ${mutedText}`}>Nothing yet.</p>
+              <p className={`text-sm ${mutedText}`}>No moves yet.</p>
             ) : (
               <ul className="flex flex-col gap-1" data-testid="drawer-history">
                 {data.history.map((event, index) => (
@@ -233,14 +251,14 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
                     <span>
                       {copyLabel(event.copy)} {(EVENT_WORDS[event.kind] ?? (() => event.kind))(event.deckName)}
                     </span>
-                    <span className={mutedText}>{shortDate.format(new Date(event.createdAt))}</span>
+                    <span className={`shrink-0 whitespace-nowrap ${mutedText}`}>{shortDate.format(new Date(event.createdAt))}</span>
                   </li>
                 ))}
               </ul>
             )}
           </section>
 
-          <p className={`text-xs ${mutedText}`}>Adding, moving and Undo come next.</p>
+          <p className={`text-xs ${mutedText}`}>Moving a copy from here comes next.</p>
         </>
       )}
     </div>

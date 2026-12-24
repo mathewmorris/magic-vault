@@ -32,19 +32,26 @@ export type SyncResult = { created: number; retired: number; live: number };
  * so recovering a collection brings its copies back as they were.
  */
 export async function syncCopies(db: Db, userId: string): Promise<SyncResult> {
+  return withCopyLock(db, userId, (tx) => syncInside(tx, userId));
+}
+
+/**
+ * Runs `work` in one transaction holding the user's copies lock, so syncs,
+ * placements and undos for one user never overlap: a second one waits here
+ * until the first commits, then reads what it wrote.
+ */
+export async function withCopyLock<T>(db: Db, userId: string, work: (tx: Tx) => Promise<T>): Promise<T> {
   return db.$transaction(
     async (tx) => {
-      // One sync per user at a time: a second one waits here until the first
-      // commits, then reads what it wrote, so two at once can't double copies.
       await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(${SYNC_LOCK_SPACE}::int4, hashtext(${userId}))`;
-      return syncInside(tx, userId);
+      return work(tx);
     },
     // Big collections write thousands of rows; give them room.
     { maxWait: 15_000, timeout: 60_000 },
   );
 }
 
-async function syncInside(tx: Tx, userId: string): Promise<SyncResult> {
+export async function syncInside(tx: Tx, userId: string): Promise<SyncResult> {
   const live = { collection: { userId, deletedAt: null } };
   const rows = await tx.cardsOnCollections.findMany({
     where: live,
@@ -105,7 +112,7 @@ async function syncInside(tx: Tx, userId: string): Promise<SyncResult> {
  * Where the user's free copies would go in their decks, Built decks first
  * (issue 206). Read only: nothing is placed until the user reviews it.
  */
-export async function proposeForUser(db: Db, userId: string): Promise<PlacementProposal & { cardNames: Record<string, string> }> {
+export async function proposeForUser(db: Db | Tx, userId: string): Promise<PlacementProposal & { cardNames: Record<string, string> }> {
   const [decks, copies] = await Promise.all([
     db.deck.findMany({
       where: { userId, deletedAt: null },

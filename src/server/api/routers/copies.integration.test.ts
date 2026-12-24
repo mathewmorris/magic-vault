@@ -180,6 +180,72 @@ describe("copies procedures (integration)", () => {
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
+  test("review, apply and undo placements: Built decks first, nothing taken twice", async () => {
+    const me = await createUser();
+    await addCard("bolt-m10", "bolt");
+    await addCard("bolt-a25", "bolt");
+    const binder = await createCollection(me.id, { name: "Binder" });
+    await prisma.cardsOnCollections.create({ data: { collectionId: binder.id, cardId: "bolt-a25", count: 2 } });
+    const burn = await prisma.deck.create({ data: { name: "Burn", userId: me.id, built: true } });
+    const planning = await prisma.deck.create({ data: { name: "Planning", userId: me.id } });
+    await prisma.cardsOnDecks.createMany({
+      data: [
+        { deckId: burn.id, cardId: "bolt-m10", board: "main", count: 1 },
+        { deckId: planning.id, cardId: "bolt-m10", board: "main", count: 4 },
+      ],
+    });
+    const caller = callerFor(me.id);
+    await caller.copies.sync();
+
+    const review = await caller.copies.placements();
+    expect(review.placing).toBe(2);
+    expect(review.decks.map((deck) => [deck.name, deck.built, deck.placing, deck.missing])).toEqual([
+      ["Burn", true, 1, 0],
+      ["Planning", false, 1, 3],
+    ]);
+    expect(review.decks[0]!.lines).toEqual([
+      expect.objectContaining({ cardName: "Card bolt", count: 1, copies: ["nonfoil"], otherVersion: true }),
+    ]);
+
+    // Only Burn, as picked.
+    const first = await caller.copies.applyPlacements({ deckIds: [burn.id] });
+    expect(first).toMatchObject({ placed: 1, decks: [{ deckId: burn.id, name: "Burn", placed: 1 }] });
+    const inBurn = await caller.copies.card({ deckId: burn.id, cardId: "bolt-m10", board: "main" });
+    expect(inBurn.slots.map((slot) => slot.state)).toEqual(["here"]);
+    expect(inBurn.history.map((line) => [line.kind, line.deckName])).toEqual([
+      ["placed", "Burn"],
+      ["added", null],
+      ["added", null],
+    ]);
+
+    // Then the rest; nothing is placed twice.
+    const second = await caller.copies.applyPlacements({});
+    expect(second).toMatchObject({ placed: 1, decks: [{ deckId: planning.id, placed: 1 }] });
+    expect(await caller.copies.applyPlacements({})).toEqual({ actionId: null, placed: 0, decks: [] });
+    expect(await prisma.cardCopy.count({ where: { userId: me.id, deckId: { not: null } } })).toBe(2);
+
+    // Undo takes back only the second apply.
+    expect(await caller.copies.undoPlacements({ actionId: second.actionId! })).toEqual({ freed: 1 });
+    expect(await caller.copies.undoPlacements({ actionId: second.actionId! })).toEqual({ freed: 0 });
+    const copies = await prisma.cardCopy.findMany({ where: { userId: me.id }, select: { deckId: true } });
+    expect(copies.map((copy) => copy.deckId).sort()).toEqual([burn.id, null].sort());
+  });
+
+  test("someone else's undo does nothing to your copies", async () => {
+    const me = await createUser();
+    const someoneElse = await createUser();
+    await addCard("bolt-m10", "bolt");
+    const binder = await createCollection(me.id);
+    await prisma.cardsOnCollections.create({ data: { collectionId: binder.id, cardId: "bolt-m10", count: 1 } });
+    const deck = await prisma.deck.create({ data: { name: "Burn", userId: me.id } });
+    await prisma.cardsOnDecks.create({ data: { deckId: deck.id, cardId: "bolt-m10", board: "main", count: 1 } });
+    await callerFor(me.id).copies.sync();
+    const applied = await callerFor(me.id).copies.applyPlacements({});
+
+    expect(await callerFor(someoneElse.id).copies.undoPlacements({ actionId: applied.actionId! })).toEqual({ freed: 0 });
+    expect(await prisma.cardCopy.count({ where: { userId: me.id, deckId: deck.id } })).toBe(1);
+  });
+
   test("off when the flag is off, and you only see your own copies", async () => {
     const me = await createUser();
     const someoneElse = await createUser();
