@@ -115,6 +115,9 @@ test("a deck's missing cards go into a collection from the deck page", async ({ 
     await bar.getByLabel("Collection for missing cards").selectOption({ label: collectionName });
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/deck-to-collection-need.png` });
     const counterspells = missingOf("Counterspell");
+    // With real copies on (issue 206), the need count opens the Manage drawer, which holds the add.
+    const manage = page.getByRole("button", { name: "Manage Counterspell" });
+    if ((await manage.count()) > 0) await manage.first().click();
     await page.getByRole("button", { name: `Add ${counterspells} Counterspell to ${collectionName}` }).click();
     await expect(page.getByText(`Added ${counterspells} Counterspell to ${collectionName}.`).first()).toBeVisible();
     // The count's add button is gone (a "+1" for another copy may take its place).

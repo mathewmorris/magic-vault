@@ -108,6 +108,17 @@ type Handlers = {
    * other-printing note has no switch button.
    */
   onSwitchPrinting?: (fromCardId: string, board: DeckBoard, toCardId: string) => void;
+  /**
+   * Opens the "Manage this card" drawer (issue 206, step 2). Given, the owned
+   * pill opens the drawer instead of adding the missing copies.
+   */
+  onManage?: (card: {
+    cardId: string;
+    name: string;
+    board: DeckBoard;
+    /** What today's one-tap add would add, so the drawer can offer it. */
+    missing?: { finish: Finish; quantity: number };
+  }) => void;
 };
 
 type DeckCardListProps = Handlers & {
@@ -173,8 +184,11 @@ function OwnedBadge({
   }`;
   const title = `You own ${entry.owned} in your collections, in any printing`;
   const text = `own ${covered} of ${count}`;
-  const badge =
-    covered < count && handlers.onAddMissing ? (
+  const badge = handlers.onManage ? (
+    <ManageButton row={row} need={count - covered} handlers={handlers} className={`${className} ${addable}`}>
+      {text}
+    </ManageButton>
+  ) : covered < count && handlers.onAddMissing ? (
       <AddMissingButton row={row} need={count - covered} handlers={handlers} className={`${className} ${addable}`}>
         {text}
       </AddMissingButton>
@@ -469,6 +483,43 @@ const addable =
  * printing to the page's collection. Keeps the deck's foil mark when the
  * card comes that way.
  */
+/** The pill as a button that opens the "Manage this card" drawer (issue 206, step 2). */
+function ManageButton({
+  row,
+  need,
+  handlers,
+  className,
+  children,
+}: {
+  row: Row;
+  /** Copies you're short of; the drawer offers to add them. */
+  need: number;
+  handlers: Handlers;
+  className: string;
+  children: ReactNode;
+}) {
+  const { view } = row;
+  return (
+    <button
+      type="button"
+      className={className}
+      aria-label={`Manage ${view.name}`}
+      aria-haspopup="dialog"
+      title="Manage this card"
+      onClick={() =>
+        handlers.onManage?.({
+          cardId: view.id,
+          name: view.name,
+          board: row.board,
+          ...(need > 0 ? { missing: { finish: finishToAdd(row), quantity: need } } : {}),
+        })
+      }
+    >
+      {children}
+    </button>
+  );
+}
+
 function AddMissingButton({
   row,
   need,
@@ -486,6 +537,13 @@ function AddMissingButton({
   compact?: boolean;
 }) {
   const { view } = row;
+  if (handlers.onManage) {
+    return (
+      <ManageButton row={row} need={need} handlers={handlers} className={className}>
+        {children}
+      </ManageButton>
+    );
+  }
   const finish = finishToAdd(row);
   const adding = handlers.addingMissing?.has(view.id) ?? false;
   const where = handlers.addMissingTo ?? "your collection";
@@ -866,7 +924,7 @@ function NeedBadge({
     );
   }
   const className = "shrink-0 text-xs font-semibold text-red-600 dark:text-red-400";
-  const badge = handlers.onAddMissing ? (
+  const badge = (handlers.onAddMissing ?? handlers.onManage) ? (
       <AddMissingButton
         row={row}
         need={need}
@@ -1086,7 +1144,7 @@ function StackedCard({
   const need = owned ? count - proxies - Math.min(owned.owned, count - proxies) : 0;
   // Where your copies are and how many are proxies (Reid's ask), on the card's strip too.
   const copies = isFeatureEnabled("deckCopies");
-  const canAddMissing = need > 0 && Boolean(handlers?.onAddMissing);
+  const canAddMissing = need > 0 && Boolean(handlers?.onAddMissing ?? handlers?.onManage);
   const canAddCopy = Boolean(owned) && need <= 0 && Boolean(handlers?.onAddCopy);
   const src = view.cardImages[0] ?? null;
   return (
@@ -1128,7 +1186,7 @@ function StackedCard({
           {copies && owned && <PrintingMark row={row} entry={owned} count={count} handlers={handlers} onCard />}
           {copies && owned && <ElsewhereMark row={row} entry={owned} count={count} onCard />}
           {copies && <ProxyMark proxies={proxies} onCard />}
-          {need > 0 && handlers?.onAddMissing && (
+          {need > 0 && (handlers?.onAddMissing ?? handlers?.onManage) && (
             <AddMissingButton
               row={row}
               need={need}
