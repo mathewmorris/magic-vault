@@ -260,6 +260,15 @@ test("+ on a deck card keeps the cards where they were", async ({ page }) => {
   test.slow();
   const problems = watch(page);
   await signIn(page, "Dana");
+  // Dana owns one Counterspell for this, so its badge goes from enough to a
+  // shortfall as you tap (see runs below), whatever else is in the database.
+  const input = encodeURIComponent(JSON.stringify({ json: { name: "Counterspell", limit: 20 } }));
+  const found = (await (await page.request.get(`/api/trpc/card.search?input=${input}`)).json()) as {
+    result: { data: { json: { items: { id: string; name: string }[] } } };
+  };
+  const counterspell = found.result.data.json.items.find((item) => item.name === "Counterspell");
+  expect(counterspell, "Counterspell is in the database").toBeTruthy();
+  const owned = await trpc<{ id: string }>(page, "collection.create", { name: "E2E iphone plus", cards: [counterspell!.id] });
   const deck = await trpc<{ id: string }>(page, "deck.create", { name: "E2E iphone plus", format: "standard" });
   try {
     await page.goto(`/deck/${deck.id}?import=1`);
@@ -347,6 +356,8 @@ test("+ on a deck card keeps the cards where they were", async ({ page }) => {
   } finally {
     await trpc(page, "deck.softDelete", { deckId: deck.id });
     await trpc(page, "deck.destroy", { deckId: deck.id });
+    await trpc(page, "collection.softDelete", { collectionId: owned.id });
+    await trpc(page, "collection.destroy", { collectionId: owned.id });
   }
   expect(problems()).toEqual([]);
 });
