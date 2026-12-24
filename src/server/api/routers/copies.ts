@@ -2,7 +2,9 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
+import { cardInDeck } from "~/server/copies/card";
 import { proposeForUser, syncCopies } from "~/server/copies/sync";
+import { DECK_BOARDS } from "~/utils/deck/checkDeck";
 import { isFeatureEnabled } from "~/utils/featureFlags";
 
 /** Every copies procedure is off unless the copyTracking flag is on here. */
@@ -46,6 +48,17 @@ export const copiesRouter = createTRPCRouter({
     assertCopyTracking();
     return proposeForUser(ctx.prisma, ctx.session.user.id);
   }),
+
+  // One deck card, slot by slot, with your other copies and their history: the
+  // drawer the pill opens (step 2). Read only.
+  card: protectedProcedure
+    .input(z.object({ deckId: z.string().min(1), cardId: z.string().min(1), board: z.enum(DECK_BOARDS) }))
+    .query(async ({ ctx, input }) => {
+      assertCopyTracking();
+      const card = await cardInDeck(ctx.prisma, ctx.session.user.id, input);
+      if (!card) throw new TRPCError({ code: "NOT_FOUND", message: "That card isn't in your deck" });
+      return card;
+    }),
 
   // One copy's history, oldest first.
   history: protectedProcedure.input(z.object({ copyId: z.string().min(1) })).query(async ({ ctx, input }) => {

@@ -127,6 +127,59 @@ describe("copies procedures (integration)", () => {
     expect(await prisma.cardCopy.count({ where: { userId: me.id, deckId: { not: null } } })).toBe(0);
   });
 
+  test("card shows each slot of a deck card, your other copies and their history", async () => {
+    const me = await createUser();
+    await addCard("bolt-m10", "bolt");
+    await addCard("bolt-a25", "bolt");
+    const binder = await createCollection(me.id, { name: "Binder" });
+    await prisma.cardsOnCollections.create({ data: { collectionId: binder.id, cardId: "bolt-a25", count: 2 } });
+    const built = await prisma.deck.create({ data: { name: "Burn", userId: me.id, built: true } });
+    const planning = await prisma.deck.create({ data: { name: "Planning", userId: me.id } });
+    await prisma.cardsOnDecks.createMany({
+      data: [
+        { deckId: built.id, cardId: "bolt-m10", board: "main", count: 1 },
+        { deckId: planning.id, cardId: "bolt-m10", board: "main", count: 4, proxies: 1 },
+      ],
+    });
+    const caller = callerFor(me.id);
+    await caller.copies.sync();
+
+    const card = await caller.copies.card({ deckId: planning.id, cardId: "bolt-m10", board: "main" });
+
+    // Burn is built, so its copy goes there first; Planning gets the other.
+    expect(card.slots.map((slot) => slot.state)).toEqual(["proxy", "proposed", "elsewhere", "missing"]);
+    expect(card.slots[2]).toMatchObject({ deckName: "Burn", proposed: true });
+    expect(card.slots[1]).toMatchObject({ copy: { cardId: "bolt-a25", setCode: null, collectionName: "Binder" } });
+    expect(card.counts).toEqual({ here: 0, proposed: 1, proxy: 1, elsewhere: 1, missing: 1 });
+    expect(card.otherCopies).toEqual([]);
+    expect(card.history.map((line) => line.kind)).toEqual(["added", "added"]);
+
+    // Nothing moved.
+    expect(await prisma.cardCopy.count({ where: { userId: me.id, deckId: { not: null } } })).toBe(0);
+  });
+
+  test("an exact-printing card only takes that printing, and other decks stay private", async () => {
+    const me = await createUser();
+    const someoneElse = await createUser();
+    await addCard("bolt-m10", "bolt");
+    await addCard("bolt-a25", "bolt");
+    const binder = await createCollection(me.id, { name: "Binder" });
+    await prisma.cardsOnCollections.create({ data: { collectionId: binder.id, cardId: "bolt-a25", count: 1 } });
+    const deck = await prisma.deck.create({ data: { name: "Exact", userId: me.id } });
+    await prisma.cardsOnDecks.create({
+      data: { deckId: deck.id, cardId: "bolt-m10", board: "main", count: 1, exactPrinting: true },
+    });
+    await callerFor(me.id).copies.sync();
+
+    const card = await callerFor(me.id).copies.card({ deckId: deck.id, cardId: "bolt-m10", board: "main" });
+    expect(card.slots.map((slot) => slot.state)).toEqual(["missing"]);
+    expect(card.otherCopies).toEqual([expect.objectContaining({ cardId: "bolt-a25", where: { kind: "free" } })]);
+
+    await expect(
+      callerFor(someoneElse.id).copies.card({ deckId: deck.id, cardId: "bolt-m10", board: "main" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
   test("off when the flag is off, and you only see your own copies", async () => {
     const me = await createUser();
     const someoneElse = await createUser();
