@@ -232,15 +232,15 @@ test("the review puts a free copy into a Built deck, and Undo takes it back out"
     await shot(page, "placements-drawer-after");
     await page.keyboard.press("Escape");
 
-    // A phone, and Undo.
-    await page.setViewportSize({ width: 412, height: 915 });
-    await page.goto("/decks/placements");
-    await expect(page.getByRole("heading", { name: "Put your copies in your decks" })).toBeVisible();
-    await shot(page, "placements-phone");
+    // Undo through the server too, then the review on a phone lists the deck again.
     const undo = await mutate<{ freed: number }>(request, "copies.undoPlacements", {
       actionId: await lastPlacedAction(request, deck.id, card!.id),
     });
     expect(undo.freed).toBe(1);
+    await page.setViewportSize({ width: 412, height: 915 });
+    await page.goto("/decks/placements");
+    await expect(ours).toContainText("1 copy goes in");
+    await shot(page, "placements-phone");
   } finally {
     await mutate(request, "deck.softDelete", { deckId: deck.id });
     await mutate(request, "collection.softDelete", { collectionId: collection.id });
