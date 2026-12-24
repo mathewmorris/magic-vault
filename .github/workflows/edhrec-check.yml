@@ -10,9 +10,6 @@ name: EDHREC check
 # error says so. Then run `npm run test:edhrec` on your own machine.
 on:
   workflow_dispatch:
-  # TEMPORARY, to try it once before main has it. Gone in the next push.
-  pull_request:
-    paths: [".github/workflows/edhrec-check.yml"]
 
 permissions:
   contents: read
