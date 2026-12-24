@@ -153,7 +153,7 @@ E2E_PREVIEW_LOGIN=on npx playwright test e2e/collections.spec.ts
 
 Each workflow in `.github/workflows/` (Look check, Collections, Decks and cards, Judge Call, Link previews, Rulings) is the exact recipe for its specs: which seed script, which env vars, which spec. Look check has every feature flag on, like previews do, so a new spec usually goes in its list.
 
-Browser tests run on GitHub's machines, not against Vercel previews. Every page opened on a preview uses Vercel CPU and Neon transfer, and the free plan only has a little of both. In Look check, Commander Spellbook and EDHREC are stand-ins with test data (`e2e/look-check/stand-ins.mjs`), so nothing in CI tells you if those sites change their answers.
+Browser tests run on GitHub's machines, not against Vercel previews. Every page opened on a preview uses Vercel CPU and Neon transfer, and the free plan only has a little of both. No test or preview asks the real EDHREC: with `VERCEL_ENV=preview` the app makes up its picks (`src/server/edhrec/standIn.ts`). In Look check, Commander Spellbook is a stand-in too (`e2e/look-check/stand-ins.mjs`). So nothing in CI tells you if those sites change their answers.
 
 ## Working on the app
 

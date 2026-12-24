@@ -6,6 +6,7 @@
  */
 import { createHash } from "crypto";
 
+import { standInPage } from "~/server/edhrec/standIn";
 import { edhrecSlug, readEdhrecPicks, readSpellbookCombos, type DeckCombos, type SynergyPick } from "./parse";
 
 const SPELLBOOK_URL = "https://backend.commanderspellbook.com/find-my-combos";
@@ -126,11 +127,18 @@ export async function findCombos(deck: ComboDeck): Promise<DeckCombos | null> {
 
 /**
  * EDHREC's picks for the deck's commander(s), minus what the deck runs, or
- * null when EDHREC can't be reached or has no page for them.
+ * null when EDHREC can't be reached or has no page for them. With standIn
+ * (previews, see ~/server/edhrec/standIn) it answers made-up picks and never
+ * asks EDHREC.
  */
-export async function findSynergyPicks(commanders: string[], deckNames: string[]): Promise<SynergyPick[] | null> {
+export async function findSynergyPicks(
+  commanders: string[],
+  deckNames: string[],
+  { standIn = false }: { standIn?: boolean } = {},
+): Promise<SynergyPick[] | null> {
   const slug = edhrecSlug(commanders);
   if (!slug) return [];
+  if (standIn) return readEdhrecPicks(standInPage("commanders"), deckNames);
   try {
     let page = edhrecCache.get(slug);
     if (page === undefined) {

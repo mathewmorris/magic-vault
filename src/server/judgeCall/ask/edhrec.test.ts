@@ -61,6 +61,15 @@ describe("synergyFor", () => {
     expect(result).toMatchObject({ status: "ok", asCommander: true, pageUrl: "https://edhrec.com/commanders/krenko-mob-boss" });
   });
 
+  test("the stand-in answers made-up picks and never asks EDHREC", async () => {
+    const fetchImpl = jest.fn() as unknown as typeof fetch;
+    const leader = await synergyFor("Krenko, Mob Boss", { asCommander: true, standIn: true, fetchImpl });
+    expect(leader).toMatchObject({ status: "ok", asCommander: true, testData: true });
+    const card = await synergyFor("Sol Ring", { asCommander: false, standIn: true, fetchImpl });
+    expect(card).toMatchObject({ status: "ok", asCommander: false, testData: true });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   test("falls back to the card page when there's no commander page", async () => {
     const fetchImpl = jest.fn<Promise<Response>, [input: RequestInfo | URL, init?: RequestInit]>()
       .mockResolvedValueOnce(jsonResponse({}, 404))

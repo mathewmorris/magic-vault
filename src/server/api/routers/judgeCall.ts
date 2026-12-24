@@ -10,6 +10,7 @@ import { JUDGE_CALL_LIMITS, canFileToday, rateLimitMessage, siteLimitMessage } f
 import { siteUrl } from "~/server/linkPreview/siteUrl";
 import { answerQuestion } from "~/server/judgeCall/ask/answer";
 import { ASK_LIMITS, takeAskSlot } from "~/server/judgeCall/ask/askLimits";
+import { usesEdhrecStandIn } from "~/server/edhrec/standIn";
 import { synergyFor } from "~/server/judgeCall/ask/edhrec";
 import { findCards } from "~/server/judgeCall/ask/findCards";
 import { combosWith } from "~/server/judgeCall/ask/spellbook";
@@ -51,7 +52,7 @@ export const judgeCallRouter = createTRPCRouter({
         findCards: (question) => findCards(ctx.prisma, question),
         rulingsFor: (card) => askRulings(ctx.prisma, card),
         combosWith: (names) => combosWith(names),
-        synergyFor: (name, opts) => synergyFor(name, opts),
+        synergyFor: (name, opts) => synergyFor(name, { ...opts, standIn: usesEdhrecStandIn(ctx.host) }),
       });
     }),
 

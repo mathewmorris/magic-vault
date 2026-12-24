@@ -4,6 +4,7 @@
  * day, and every answer links back to the EDHREC page it came from.
  */
 
+import { standInPage } from "~/server/edhrec/standIn";
 import { fetchJson } from "./fetchJson";
 
 export const EDHREC_JSON = "https://json.edhrec.com/pages";
@@ -25,7 +26,8 @@ export function edhrecSlug(name: string): string {
 export type SynergyCard = { name: string; url: string; lift: number | null; inclusion: number | null };
 export type SynergyList = { label: string; cards: SynergyCard[] };
 export type SynergyResult =
-  | { status: "ok"; pageUrl: string; asCommander: boolean; lists: SynergyList[] }
+  /** testData: made up, not EDHREC's (previews only). */
+  | { status: "ok"; pageUrl: string; asCommander: boolean; lists: SynergyList[]; testData?: boolean }
   | { status: "none"; pageUrl: string; asCommander: boolean }
   | { status: "unavailable"; pageUrl: string; asCommander: boolean };
 
@@ -85,21 +87,24 @@ export function readSynergy(data: unknown, { perList = 8, exclude = [] as string
 /**
  * EDHREC's picks for a card: its commander page when it can lead a deck
  * (asCommander), otherwise its card page. Falls back from a commander page
- * that doesn't exist to the card page.
+ * that doesn't exist to the card page. With standIn (previews, see
+ * ~/server/edhrec/standIn) it answers made-up picks and never asks EDHREC.
  */
 export async function synergyFor(
   name: string,
-  { asCommander, fetchImpl }: { asCommander: boolean; fetchImpl?: typeof fetch },
+  { asCommander, standIn = false, fetchImpl }: { asCommander: boolean; standIn?: boolean; fetchImpl?: typeof fetch },
 ): Promise<SynergyResult> {
   const slug = edhrecSlug(name);
   const tryPage = async (kind: "commanders" | "cards"): Promise<SynergyResult> => {
     const pageUrl = `${EDHREC_SITE}/${kind}/${slug}`;
     const commander = kind === "commanders";
-    const result = await fetchJson(`${EDHREC_JSON}/${kind}/${slug}.json`, { ttlMs: DAY, fetchImpl });
+    const result = standIn
+      ? { status: "ok" as const, data: standInPage(kind) }
+      : await fetchJson(`${EDHREC_JSON}/${kind}/${slug}.json`, { ttlMs: DAY, fetchImpl });
     if (result.status === "ok") {
       const lists = readSynergy(result.data, { exclude: [name] });
       return lists.length
-        ? { status: "ok", pageUrl, asCommander: commander, lists }
+        ? { status: "ok", pageUrl, asCommander: commander, lists, ...(standIn ? { testData: true } : {}) }
         : { status: "none", pageUrl, asCommander: commander };
     }
     if (result.status === "not-found" || result.status === "bad-request") {

@@ -21,7 +21,7 @@ const SPEC_CARDS = [
   "Goblin Piledriver",
   // What typing "Sivan" finds: a name spelled a bit off (add-panel-keyboard.spec.ts).
   "Shivan Sand-Mage",
-  // The combos panel (deck-combos.spec.ts and stand-ins.mjs).
+  // The combos panel (deck-combos.spec.ts, stand-ins.mjs and src/server/edhrec/standIn.ts).
   "Yuriko, the Tiger's Shadow",
   "Thassa's Oracle",
   "Demonic Consultation",
