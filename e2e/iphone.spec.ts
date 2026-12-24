@@ -254,6 +254,7 @@ const PLUS_LIST = [
   "1 Shivan Dragon",
   "1 Birds of Paradise",
   "1 Sol Ring",
+  "1 Thassa's Oracle",
 ].join("\n");
 
 test("+ on a deck card keeps the cards where they were", async ({ page }) => {
@@ -282,14 +283,17 @@ test("+ on a deck card keeps the cards where they were", async ({ page }) => {
     const views = page.getByRole("group", { name: "View" });
     // Counterspell too: the test user owns fewer than the deck will want, so its
     // badge turns into a shortfall ("own 1 of 2 · add") as you tap, the case
-    // Mat hit (1 of 4 owned).
+    // Mat hit (1 of 4 owned). Dana owns no Thassa's Oracle: its pill and price
+    // fit on one line at first, and used to need two once you wanted a second.
     const runs = [
       { view: "Cards", card: "Lightning Bolt" },
-      { view: "Cards", card: "Counterspell" },
+      { view: "Cards", card: "Counterspell", owned: "own 1 of 1" },
+      { view: "Cards", card: "Thassa's Oracle", owned: "own 0 of 1" },
       { view: "Art", card: "Lightning Bolt" },
+      { view: "Art", card: "Thassa's Oracle", owned: "own 0 of 1" },
       { view: "List", card: "Lightning Bolt" },
     ];
-    for (const { view, card } of runs) {
+    for (const { view, card, owned: pill } of runs) {
       const viewButton = views.getByRole("button", { name: view, exact: true });
       if (!(await viewButton.count())) continue;
       await viewButton.click();
@@ -307,13 +311,16 @@ test("+ on a deck card keeps the cards where they were", async ({ page }) => {
       // Scrolled the way a tap scrolls it, so the first tap doesn't move the page itself.
       await plus.scrollIntoViewIfNeeded();
       await page.waitForTimeout(600);
+      const tile = page.locator('section[aria-label="Main deck"] li').filter({ has: page.getByRole("button", { name: `Add one ${label}` }) });
+      if (pill) await expect(tile).toContainText(pill);
+      const price = await page.getByLabel(`${label} price`).first().innerText();
       const before = await plus.boundingBox();
       const header = await page.locator("header").first().boundingBox();
       const tops: number[] = [];
       const cardTops = async () =>
         page.evaluate(() =>
           [...document.querySelectorAll('section[aria-label="Main deck"] li')]
-            .slice(0, 6)
+            .slice(0, 8)
             .map((li) => Math.round(li.getBoundingClientRect().top)),
         );
       const cardsBefore = await cardTops();
@@ -330,6 +337,7 @@ test("+ on a deck card keeps the cards where they were", async ({ page }) => {
       const result = {
         view,
         card,
+        price: [price, await page.getByLabel(`${label} price`).first().innerText()],
         plusBefore: before?.y,
         plusAfterEachTap: tops,
         headerHeight: [header?.height, headerAfter?.height],

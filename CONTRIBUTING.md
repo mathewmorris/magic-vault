@@ -143,6 +143,16 @@ docker exec magicvault-db createdb magicvault_test
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/magicvault_test npm run test:integration
 ```
 
+### Checking the real EDHREC
+
+Tests use made-up EDHREC answers, so they can't tell you when EDHREC changes. One test asks the real site. It's skipped unless you switch it on:
+
+```bash
+npm run test:edhrec
+```
+
+That sets `EDHREC_LIVE=1` and makes two requests. You can also start it on GitHub: **Actions**, **EDHREC check**, **Run workflow**. It never runs on a PR. Use it when picks look wrong or go missing, or when you change that feature. If it says EDHREC refused us, that machine is being turned away and our code may be fine, so try once from another network and leave it there.
+
 ### Running end-to-end tests
 
 Install Chromium once with `npx playwright install chromium`. The specs drive an app on http://localhost:3000 (or `E2E_BASE_URL`), and most of them sign in as test users, so start the app with test users on (step 4), seed the cards the spec needs, and run one spec at a time:
