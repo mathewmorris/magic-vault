@@ -22,9 +22,9 @@ const buildDeck = (overrides: Partial<Deck> = {}): Deck => ({
   ...overrides,
 });
 
-const caller = (id = userId) =>
+const caller = (id = userId, host: string | null = null) =>
   appRouter.createCaller({
-    ...createInnerTRPCContext({ session: { user: { id, name: "Nova" }, expires: "1" } }),
+    ...createInnerTRPCContext({ session: { user: { id, name: "Nova" }, expires: "1" }, host }),
     prisma: prismaMock,
   });
 
@@ -145,6 +145,38 @@ test("skips EDHREC for formats it doesn't cover and decks with no commander", as
   const noCommander = await caller().deckSynergy.forDeck({ deckId });
   expect(noCommander.picksSkipped).toBe("no-commander");
   expect(fetchMock.mock.calls.some(([u]) => String(u).includes("edhrec"))).toBe(false);
+});
+
+describe("EDHREC on previews and production", () => {
+  const before = { ...process.env };
+  afterEach(() => {
+    process.env = { ...before };
+  });
+  const askedEdhrec = () => fetchMock.mock.calls.some(([u]) => String(u).includes("edhrec"));
+
+  test("a preview shows made-up picks and never asks EDHREC", async () => {
+    process.env.VERCEL_ENV = "preview";
+    const result = await caller(userId, "magic-vault-abc123-magicians.vercel.app").deckSynergy.forDeck({ deckId });
+    expect(askedEdhrec()).toBe(false);
+    expect(result.picksAreTestData).toBe(true);
+    expect(result.picks?.length).toBeGreaterThan(0);
+    // Only the picks are made up; combos still come from Commander Spellbook.
+    expect(result.combos?.inDeck.map((c) => c.id)).toEqual(["1-2"]);
+  });
+
+  test.each<[string, string | null]>([
+    ["production", "magic-vault.mathewmorris.com"],
+    ["production", null],
+    // Even if production ever ran with a preview's settings.
+    ["preview", "magic-vault.mathewmorris.com"],
+  ])("VERCEL_ENV=%s on %s asks the real EDHREC", async (value, host) => {
+    process.env.VERCEL_ENV = value;
+    process.env.PREVIEW_LOGIN = "on";
+    const result = await caller(userId, host).deckSynergy.forDeck({ deckId });
+    expect(askedEdhrec()).toBe(true);
+    expect(result.picksAreTestData).toBe(false);
+    expect(result.picks).toEqual([{ name: "Spore Frog", synergy: 0.5, inclusion: 0.7 }]);
+  });
 });
 
 test("someone else's deck is refused", async () => {

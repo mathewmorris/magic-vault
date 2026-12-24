@@ -27,6 +27,8 @@ import { prisma } from "~/server/db";
 
 interface CreateContextOptions {
   session: Session | null;
+  /** The host the request came in on, or null when there's no request (tests). */
+  host?: string | null;
 }
 
 /**
@@ -42,6 +44,7 @@ interface CreateContextOptions {
 export const createInnerTRPCContext = (opts: CreateContextOptions) => {
   return {
     session: opts.session,
+    host: opts.host ?? null,
     prisma,
   };
 };
@@ -52,11 +55,12 @@ export const createInnerTRPCContext = (opts: CreateContextOptions) => {
  *
  * @see https://trpc.io/docs/context
  */
-export const createTRPCContext = async (_opts: FetchCreateContextFnOptions) => {
+export const createTRPCContext = async ({ req }: FetchCreateContextFnOptions) => {
   const session = await getServerAuthSession();
 
   return createInnerTRPCContext({
     session,
+    host: req.headers.get("host"),
   });
 };
 

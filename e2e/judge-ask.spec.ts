@@ -8,7 +8,7 @@ import { watchPage } from "./pageWatch";
 // asking files nothing, an unknown question says how to name a card, and a
 // question that sounds like a bug turns into a prefilled report. Needs the
 // cards that e2e/link-preview/seed-cards.mjs seeds (Goblin Grenade, Delver
-// of Secrets). Combos and EDHREC picks come from outside sites, so this only
+// of Secrets). Combos come from an outside site, so this only
 // checks the parts that come from our own database.
 // E2E_SHOTS=<dir> saves screenshots there.
 
