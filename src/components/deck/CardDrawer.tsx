@@ -251,7 +251,7 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
                     <span>
                       {copyLabel(event.copy)} {(EVENT_WORDS[event.kind] ?? (() => event.kind))(event.deckName)}
                     </span>
-                    <span className={mutedText}>{shortDate.format(new Date(event.createdAt))}</span>
+                    <span className={`shrink-0 whitespace-nowrap ${mutedText}`}>{shortDate.format(new Date(event.createdAt))}</span>
                   </li>
                 ))}
               </ul>
