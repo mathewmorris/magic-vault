@@ -1,0 +1,133 @@
+name: Proof (temporary)
+# Walks the whole app as each test user on GitHub's own machine: a local
+# server with previews' feature flags, a fresh database and real cards from
+# Scryfall. This used to run against Vercel previews, on every push. The free
+# plan has little CPU, so previews only get the short preview-check.yml now.
+#
+# "Look check" is Chromium: every main page in every look, phone sizes, deck
+# views, copies, combos, finishes, app icons and the update notice. "iPhone
+# check" is Safari's engine as an iPhone 15 (e2e/iphone.spec.ts), since
+# Chromium hides two of the bugs it looks for. Screenshots are saved as
+# artifacts. New specs that need every flag on go in the lists below.
+on:
+  push:
+    branches: [plus-jump-proof]
+
+# A newer push to the same PR stops the older run.
+concurrency:
+  group: proof-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "fixed, drawer on"
+            shots: shots-fixed-on
+            browser: webkit
+            fix: fixed
+            flag: "on"
+            specs: e2e/iphone.spec.ts -g "deck card keeps"
+          - name: "fixed, drawer off"
+            shots: shots-fixed-off
+            browser: webkit
+            fix: fixed
+            flag: "off"
+            specs: e2e/iphone.spec.ts -g "deck card keeps"
+          - name: "before, drawer on"
+            shots: shots-before-on
+            browser: webkit
+            fix: before
+            flag: "on"
+            specs: e2e/iphone.spec.ts -g "deck card keeps"
+          - name: "before, drawer off"
+            shots: shots-before-off
+            browser: webkit
+            fix: before
+            flag: "off"
+            specs: e2e/iphone.spec.ts -g "deck card keeps"
+    # Playwright 1.59 has no Chromium build for ubuntu-latest (26.04) yet.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: magicvault_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SKIP_ENV_VALIDATION: "true"
+      DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/magicvault_e2e"
+      NEXTAUTH_SECRET: "ci"
+      NEXTAUTH_URL: "http://localhost:3000"
+      # Turns on the test-user sign-in (src/server/previewLogin/enabled.ts); it needs both.
+      VERCEL_ENV: "preview"
+      PREVIEW_LOGIN: "on"
+      E2E_PREVIEW_LOGIN: "on"
+      # The same two flags Vercel's Preview environment sets. Everything new
+      # follows the debug flag, so it's all on here like on previews.
+      NEXT_PUBLIC_FEATURE_COPY_TRACKING: ${{ matrix.flag }}
+      NEXT_PUBLIC_FEATURE_AI_SCAN: "true"
+      NEXT_PUBLIC_FEATURE_AI_SCAN_DEBUG: "true"
+      # A build id, like a real deploy has, for the update notice.
+      VERCEL_DEPLOYMENT_ID: "ci-${{ github.run_id }}"
+    steps:
+      - uses: actions/checkout@v5
+
+      - if: matrix.fix == 'before'
+        run: git fetch -q origin main && git checkout -q FETCH_HEAD -- src/components/deck/DeckCardList.tsx
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: |
+          npm ci
+          npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Database and cards
+        run: |
+          npx prisma migrate deploy
+          npx ts-node --transpile-only --compiler-options '{"module":"CommonJS"}' e2e/look-check/seed-cards.ts
+
+      - name: Build
+        run: npm run build
+
+      - name: Walk the app
+        run: |
+          mkdir -p e2e-out/shots
+          NODE_OPTIONS="--import ./e2e/look-check/stand-ins.mjs" npm run start > e2e-out/server.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:3000 && break; sleep 1; done
+          curl -sf -o /dev/null http://localhost:3000 || { cat e2e-out/server.log; exit 1; }
+          # --reporter=github turns test failures into annotations on the check,
+          # readable from the PR without opening the run log.
+          E2E_SHOTS=e2e-out/shots npx playwright test ${{ matrix.specs }} --project=${{ matrix.browser }} --workers=2 --reporter=list,github
+
+      - name: Server log
+        if: failure()
+        run: tail -n 200 e2e-out/server.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.shots }}
+          path: |
+            e2e-out/shots
+            test-results/
+          retention-days: 7
