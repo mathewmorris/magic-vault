@@ -5,7 +5,7 @@
       "schedule": "0 5 * * *"
     }
   ],
-  "ignoreCommand": "bash scripts/skip-docs-preview.sh",
+  "ignoreCommand": "exit 0",
   "git": {
     "deploymentEnabled": {
       "pr-screenshots": false
