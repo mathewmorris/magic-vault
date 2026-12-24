@@ -119,7 +119,7 @@ function Placements() {
               disabled={busy}
               onClick={() => apply.mutate({})}
             >
-              {apply.isLoading ? "Putting them in..." : `Put all ${copies(review.data!.placing)} in`}
+              {apply.isLoading ? "Putting them in..." : `Put all ${copies(review.data.placing)} in`}
             </button>
             <span className={mutedText}>
               {decks.length} {decks.length === 1 ? "deck" : "decks"} would get copies.
