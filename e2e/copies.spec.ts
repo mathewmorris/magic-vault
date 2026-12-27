@@ -198,6 +198,7 @@ test("the owned pill opens a Manage drawer that shows each copy the deck asks fo
     const handle = drawer.getByTestId("drawer-handle");
     await handle.click();
     await expect(drawer).toHaveAttribute("data-snap", "full");
+    await settled(drawer);
     await shot(page, "drawer-phone-full");
     await handle.click();
     await expect(drawer).toHaveAttribute("data-snap", "half");
