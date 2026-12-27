@@ -1,23 +1,39 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import {
+  ArrowIcon,
+  CheckIcon,
+  CollectionIcon,
+  DeckIcon,
+  MissingIcon,
+  OtherVersionIcon,
+  ProxyIcon,
+  UndoIcon,
+} from "~/components/copies/icons";
 import { mutedText, panel, primaryAction, secondaryAction } from "~/components/home/styles";
 import Spinner from "~/components/Spinner";
 import { useToast } from "~/components/toast";
-import { api } from "~/utils/api";
+import { api, type RouterOutputs } from "~/utils/api";
 import { isFeatureEnabled } from "~/utils/featureFlags";
 
-const BOARD_NAMES: Record<string, string> = { commander: "Commander", main: "Main", side: "Sideboard" };
+type ReviewDeck = RouterOutputs["copies"]["placements"]["decks"][number];
+type ReviewLine = ReviewDeck["lines"][number];
 
-type Applied = { actionId: string; text: string };
+const BOARD_TAGS: Record<string, string> = { commander: "Commander", side: "Side" };
+
+type Applied = { actionId: string; placed: number; where: string };
+
+const chip = "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-sm font-semibold";
 
 /**
- * Review and apply placements (issue 206, step 2b): where your free copies
- * would go in your decks, deck by deck. Nothing moves until you tap Put them
- * in, and Undo takes back the last one.
+ * Review and apply placements (issue 206, step 2b): which of your cards go
+ * from which collection into which deck, shown as the cards themselves.
+ * Nothing moves until you tap Put in, and Undo takes back the last one.
  */
 export default function PlacementsPage() {
   if (!isFeatureEnabled("copyTracking")) notFound();
@@ -46,19 +62,19 @@ function Placements() {
     onSuccess: (result) => {
       refresh();
       if (!result.actionId || result.placed === 0) {
-        toast.info("Nothing to put in. Your copies may have moved since this loaded.");
+        toast.info("Nothing to put in. Your cards may have moved since this loaded.");
         return;
       }
       const where = result.decks.length === 1 ? result.decks[0]!.name : `${result.decks.length} decks`;
-      setApplied({ actionId: result.actionId, text: `Put ${copies(result.placed)} into ${where}.` });
+      setApplied({ actionId: result.actionId, placed: result.placed, where });
     },
-    onError: () => toast.error("Couldn't put your copies in. Nothing moved. Try again."),
+    onError: () => toast.error("Couldn't put your cards in. Nothing moved. Try again."),
   });
   const undo = api.copies.undoPlacements.useMutation({
     onSuccess: (result) => {
       refresh();
       setApplied(null);
-      toast.success(result.freed > 0 ? `Took ${copies(result.freed)} back out.` : "Those copies had already moved.");
+      toast.success(result.freed > 0 ? `Took ${cards(result.freed)} back out.` : "Those cards had already moved.");
     },
     onError: () => toast.error("Couldn't undo that. Try again."),
   });
@@ -71,112 +87,63 @@ function Placements() {
         <Link href="/decks" className={`text-sm ${mutedText} hover:underline`}>
           ← Your decks
         </Link>
-        <h1 className="text-3xl font-bold">Put your copies in your decks</h1>
-        <p className={`max-w-2xl ${mutedText}`}>
-          Each copy you own can sit in one deck. Here&apos;s where your free copies would go: Built decks first, then the
-          deck you changed most recently. Any version counts unless a deck card asks for its exact printing, and nothing
-          comes out of a deck it&apos;s already in. Nothing moves until you say so.
-        </p>
+        <h1 className="text-3xl font-bold">Put your cards in your decks</h1>
+        <p className={mutedText}>Cards you own, matched to the decks that use them.</p>
       </div>
 
       {applied && (
         <div role="status" className={`${panel} flex flex-wrap items-center gap-3`} data-testid="placements-applied">
-          <span className="font-semibold">{applied.text}</span>
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-400">
+            <CheckIcon className="h-5 w-5" />
+          </span>
+          <span className="font-semibold">
+            {cards(applied.placed)} went into {applied.where}
+          </span>
           <button
             type="button"
             className={secondaryAction}
             disabled={busy}
             onClick={() => undo.mutate({ actionId: applied.actionId })}
           >
+            <UndoIcon />
             {undo.isLoading ? "Undoing..." : "Undo"}
           </button>
         </div>
       )}
 
       {!synced || review.isLoading ? (
-        <Spinner label="Working out where your copies go" />
+        <Spinner label="Matching your cards to your decks" />
       ) : review.isError ? (
         <section className={`${panel} flex flex-wrap items-center gap-4`}>
-          <p role="alert">Couldn&apos;t work out where your copies go.</p>
+          <p role="alert">Couldn&apos;t match your cards to your decks.</p>
           <button type="button" className={secondaryAction} onClick={() => void review.refetch()}>
             Try again
           </button>
         </section>
       ) : decks.length === 0 ? (
-        <section className={panel}>
-          <p className="font-semibold">Nothing to put in right now.</p>
-          <p className={mutedText}>
-            Your free copies are already in decks, or none of your decks list them. Cards you don&apos;t own stay
-            missing until you add them to a collection.
-          </p>
+        <section className={`${panel} flex items-center gap-3`}>
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-400">
+            <CheckIcon className="h-6 w-6" />
+          </span>
+          <p className="font-semibold">All set. Every card you own is already in its deck.</p>
         </section>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              className={primaryAction}
-              disabled={busy}
-              onClick={() => apply.mutate({})}
-            >
-              {apply.isLoading
-                ? "Putting them in..."
-                : review.data.placing === 1
-                  ? "Put 1 copy in"
-                  : `Put all ${copies(review.data.placing)} in`}
-            </button>
-            <span className={mutedText}>
-              {decks.length} {decks.length === 1 ? "deck" : "decks"} would get copies.
-            </span>
-          </div>
+          {decks.length > 1 && (
+            <div>
+              <button type="button" className={primaryAction} disabled={busy} onClick={() => apply.mutate({})}>
+                {apply.isLoading ? "Putting them in..." : `Put all ${cards(review.data.placing)} in`}
+              </button>
+            </div>
+          )}
           <ul className="flex flex-col gap-4" aria-label="Decks">
             {decks.map((deck) => (
-              <li key={deck.deckId} className={`${panel} flex flex-col gap-3`} data-testid="placement-deck">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h2 className="text-lg font-semibold">
-                      <Link href={`/deck/${deck.deckId}`} className="hover:underline">
-                        {deck.name}
-                      </Link>
-                      {deck.built && (
-                        <span className="ml-2 rounded-full bg-green-50 px-2 py-0.5 align-middle text-xs font-semibold text-green-700 dark:bg-green-950/50 dark:text-green-400">
-                          Built
-                        </span>
-                      )}
-                    </h2>
-                    <p className={`text-sm ${mutedText}`}>{deckLine(deck)}</p>
-                  </div>
-                  <button
-                    type="button"
-                    className={secondaryAction}
-                    disabled={busy}
-                    aria-label={`Put ${copies(deck.placing)} into ${deck.name}`}
-                    onClick={() => apply.mutate({ deckIds: [deck.deckId] })}
-                  >
-                    Put these in
-                  </button>
-                </div>
-                <details>
-                  <summary className="cursor-pointer text-sm font-semibold">
-                    {deck.lines.length} {deck.lines.length === 1 ? "card" : "cards"}
-                  </summary>
-                  <ul className="mt-2 flex flex-col gap-1 text-sm">
-                    {deck.lines.map((line) => (
-                      <li key={`${line.board}-${line.cardId}`} className="flex flex-wrap items-baseline justify-between gap-x-3">
-                        <span>
-                          {line.count > 1 ? `${line.count}× ` : ""}
-                          {line.cardName}
-                          {line.board !== "main" && <span className={mutedText}> · {BOARD_NAMES[line.board] ?? line.board}</span>}
-                        </span>
-                        <span className={mutedText}>
-                          your {[...new Set(line.copies)].join(", ")}
-                          {line.otherVersion ? " (another version)" : ""}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              </li>
+              <DeckPanel
+                key={deck.deckId}
+                deck={deck}
+                busy={busy}
+                onPut={() => apply.mutate({ deckIds: [deck.deckId] })}
+              />
             ))}
           </ul>
         </>
@@ -185,15 +152,139 @@ function Placements() {
   );
 }
 
-function copies(n: number): string {
-  return `${n} ${n === 1 ? "copy" : "copies"}`;
+function DeckPanel({ deck, busy, onPut }: { deck: ReviewDeck; busy: boolean; onPut: () => void }) {
+  const from = [...new Set(deck.lines.flatMap((line) => line.from))];
+  return (
+    <li className={`${panel} flex flex-col gap-4`} data-testid="placement-deck">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="relative h-12 w-16 shrink-0 overflow-hidden rounded-lg bg-gradient-to-br from-purple-200 via-pink-100 to-amber-50 dark:from-purple-950 dark:via-gray-900 dark:to-pink-950">
+          {deck.cover && <Image src={deck.cover} alt="" fill sizes="64px" className="object-cover" unoptimized />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-lg font-semibold">
+            <Link href={`/deck/${deck.deckId}`} className="hover:underline">
+              {deck.name}
+            </Link>
+            {deck.built && (
+              <span className="ml-2 rounded-full bg-green-50 px-2 py-0.5 align-middle text-xs font-semibold text-green-700 dark:bg-green-950/50 dark:text-green-400">
+                Built
+              </span>
+            )}
+          </h2>
+          <Flow from={from} to={deck.name} />
+        </div>
+        <button
+          type="button"
+          className={primaryAction}
+          disabled={busy}
+          aria-label={`Put ${copies(deck.placing)} into ${deck.name}`}
+          onClick={onPut}
+        >
+          Put {deck.placing === 1 ? "it" : `all ${deck.placing}`} in
+        </button>
+      </div>
+
+      <ul className="flex flex-wrap gap-3" aria-label={`Going into ${deck.name}`}>
+        {deck.lines.map((line) => (
+          <CardTile key={`${line.board}-${line.cardId}`} line={line} showFrom={from.length > 1} />
+        ))}
+      </ul>
+
+      <Counts deck={deck} />
+    </li>
+  );
 }
 
-/** "12 copies go in · 3 already here · 2 still missing". */
-function deckLine(deck: { placing: number; filled: number; missing: number; proxies: number }): string {
-  const parts = [`${copies(deck.placing)} ${deck.placing === 1 ? "goes" : "go"} in`];
-  if (deck.filled > 0) parts.push(`${deck.filled} already here`);
-  if (deck.proxies > 0) parts.push(`${deck.proxies} ${deck.proxies === 1 ? "proxy" : "proxies"}`);
-  if (deck.missing > 0) parts.push(`${deck.missing} still missing`);
-  return parts.join(" · ");
+/** "[box] Trade Binder → [deck] Angel Flyers": where these cards come from and go. */
+function Flow({ from, to }: { from: string[]; to: string }) {
+  return (
+    <p className={`mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm ${mutedText}`} data-testid="placement-flow">
+      {from.map((name) => (
+        <span key={name} className="inline-flex items-center gap-1">
+          <CollectionIcon />
+          {name}
+        </span>
+      ))}
+      <ArrowIcon className="h-4 w-4 text-pink-600 dark:text-pink-300" />
+      <span className="inline-flex items-center gap-1">
+        <DeckIcon />
+        {to}
+      </span>
+    </p>
+  );
+}
+
+function CardTile({ line, showFrom }: { line: ReviewLine; showFrom: boolean }) {
+  const tag = BOARD_TAGS[line.board];
+  return (
+    <li
+      className="flex w-24 flex-col gap-1 sm:w-28"
+      title={`${line.cardName}: your ${[...new Set(line.copies)].join(", ")}`}
+      data-testid="placement-card"
+    >
+      <span className="relative block aspect-[488/680] overflow-hidden rounded-lg bg-gray-100 shadow-sm dark:bg-gray-900">
+        {line.image ? (
+          <Image src={line.image} alt={line.cardName} fill sizes="112px" className="object-cover" unoptimized />
+        ) : (
+          <span className="flex h-full items-center justify-center p-2 text-center text-xs">{line.cardName}</span>
+        )}
+        {line.count > 1 && (
+          <span className="absolute right-1 top-1 rounded-full bg-pink-600 px-1.5 text-xs font-bold text-white shadow">
+            ×{line.count}
+          </span>
+        )}
+        {line.otherVersion && (
+          <span className="absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-amber-400 text-gray-900 shadow">
+            <OtherVersionIcon className="h-3.5 w-3.5" title="Another version than the deck lists" />
+          </span>
+        )}
+        {tag && (
+          <span className="absolute inset-x-1 bottom-1 rounded bg-gray-900/80 text-center text-[10px] font-semibold uppercase tracking-wide text-white">
+            {tag}
+          </span>
+        )}
+      </span>
+      {showFrom && (
+        <span className={`flex items-center gap-1 truncate text-xs ${mutedText}`}>
+          <CollectionIcon className="h-3 w-3" />
+          {line.from.join(", ")}
+        </span>
+      )}
+    </li>
+  );
+}
+
+/** The deck's other slots, as icons: already in, proxies, still missing. */
+function Counts({ deck }: { deck: ReviewDeck }) {
+  if (deck.filled === 0 && deck.proxies === 0 && deck.missing === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-2" data-testid="placement-counts">
+      {deck.filled > 0 && (
+        <span className={`${chip} bg-green-50 text-green-700 dark:bg-green-950/50 dark:text-green-400`}>
+          <CheckIcon />
+          {deck.filled} already in
+        </span>
+      )}
+      {deck.proxies > 0 && (
+        <span className={`${chip} bg-gray-100 text-gray-700 dark:bg-gray-900 dark:text-gray-300`}>
+          <ProxyIcon />
+          {deck.proxies} {deck.proxies === 1 ? "proxy" : "proxies"}
+        </span>
+      )}
+      {deck.missing > 0 && (
+        <span className={`${chip} bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-400`}>
+          <MissingIcon />
+          {deck.missing} missing
+        </span>
+      )}
+    </div>
+  );
+}
+
+function cards(n: number): string {
+  return `${n} ${n === 1 ? "card" : "cards"}`;
+}
+
+function copies(n: number): string {
+  return `${n} ${n === 1 ? "copy" : "copies"}`;
 }

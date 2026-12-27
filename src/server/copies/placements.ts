@@ -3,7 +3,9 @@ import { randomUUID } from "node:crypto";
 import { type Prisma, type PrismaClient } from "@prisma/client";
 
 import { proposeForUser, syncInside, withCopyLock } from "~/server/copies/sync";
+import { normalImageUrl } from "~/utils/cardImage";
 import { copyLabel } from "~/utils/copies/slots";
+import { deckArtCrop } from "~/utils/deck/deckCardView";
 
 type Db = PrismaClient;
 type Tx = Prisma.TransactionClient;
@@ -18,12 +20,18 @@ export type ReviewLine = {
   copies: string[];
   /** True when any copy is another printing or finish than the deck lists. */
   otherVersion: boolean;
+  /** The deck card's picture. */
+  image: string | null;
+  /** The collections the copies come from, each named once. */
+  from: string[];
 };
 
 export type ReviewDeck = {
   deckId: string;
   name: string;
   built: boolean;
+  /** Art for the deck: its commander's, else the first card going in. */
+  cover: string | null;
   /** Copies that would go in now. */
   placing: number;
   /** Slots already filled, by copies sitting in the deck. */
@@ -46,26 +54,48 @@ export type PlacementReview = {
 export async function placementReview(db: Db | Tx, userId: string): Promise<PlacementReview> {
   const proposal = await proposeForUser(db, userId);
   const copyIds = proposal.placements.map((placement) => placement.copyId);
-  const [copies, built] = await Promise.all([
+  const deckIds = proposal.decks.map((deck) => deck.deckId);
+  const [copies, built, commanders] = await Promise.all([
     copyIds.length
-      ? db.cardCopy.findMany({ where: { id: { in: copyIds } }, select: { id: true, cardId: true, finish: true } })
+      ? db.cardCopy.findMany({
+          where: { id: { in: copyIds } },
+          select: { id: true, cardId: true, finish: true, collection: { select: { name: true } } },
+        })
       : [],
     db.deck.findMany({ where: { userId, deletedAt: null, built: true }, select: { id: true } }),
+    deckIds.length
+      ? db.cardsOnDecks.findMany({ where: { deckId: { in: deckIds }, board: "commander" }, select: { deckId: true, cardId: true } })
+      : [],
   ]);
-  const cardIds = [...new Set(copies.map((copy) => copy.cardId))];
-  const printings = cardIds.length
-    ? await db.card.findMany({ where: { id: { in: cardIds } }, select: { id: true, set: true, collector_number: true } })
+  const deckCardIds = proposal.placements.map((placement) => placement.cardId);
+  const cardIds = [...new Set([...copies.map((copy) => copy.cardId), ...deckCardIds, ...commanders.map((c) => c.cardId)])];
+  const cards = cardIds.length
+    ? await db.card.findMany({
+        where: { id: { in: cardIds } },
+        select: { id: true, set: true, collector_number: true, image_uris: true, card_faces: true },
+      })
     : [];
-  const printingById = new Map(printings.map((printing) => [printing.id, printing]));
+  const cardById = new Map(cards.map((card) => [card.id, card]));
   const labelOf = new Map(
     copies.map((copy) => {
-      const printing = printingById.get(copy.cardId);
+      const printing = cardById.get(copy.cardId);
       return [
         copy.id,
         copyLabel({ setCode: printing?.set ?? null, collectorNumber: printing?.collector_number ?? null, finish: copy.finish }),
       ];
     }),
   );
+  const collectionOf = new Map(copies.map((copy) => [copy.id, copy.collection.name ?? "A collection"]));
+  const commanderOf = new Map<string, string>();
+  for (const entry of commanders) if (!commanderOf.has(entry.deckId)) commanderOf.set(entry.deckId, entry.cardId);
+  const imageOf = (cardId: string) => {
+    const card = cardById.get(cardId);
+    return card ? normalImageUrl(card) : null;
+  };
+  const artOf = (cardId: string | undefined) => {
+    const card = cardId ? cardById.get(cardId) : undefined;
+    return card ? deckArtCrop(card) : null;
+  };
   const builtIds = new Set(built.map((deck) => deck.id));
 
   const decks: ReviewDeck[] = proposal.decks.flatMap((deck) => {
@@ -81,9 +111,13 @@ export async function placementReview(db: Db | Tx, userId: string): Promise<Plac
         count: 0,
         copies: [],
         otherVersion: false,
+        image: imageOf(placement.cardId),
+        from: [],
       };
       line.count += 1;
       line.copies.push(labelOf.get(placement.copyId) ?? "a copy");
+      const from = collectionOf.get(placement.copyId) ?? "A collection";
+      if (!line.from.includes(from)) line.from.push(from);
       line.otherVersion ||= placement.otherVersion;
       lines.set(key, line);
     }
@@ -92,6 +126,7 @@ export async function placementReview(db: Db | Tx, userId: string): Promise<Plac
         deckId: deck.deckId,
         name: deck.name,
         built: builtIds.has(deck.deckId),
+        cover: artOf(commanderOf.get(deck.deckId)) ?? artOf(mine[0]?.cardId),
         placing: mine.length,
         filled: deck.filled - mine.length,
         missing: deck.missing,

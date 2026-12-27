@@ -1,6 +1,7 @@
 import { type PrismaClient } from "@prisma/client";
 
 import { proposeForUser } from "~/server/copies/sync";
+import { normalImageUrl } from "~/utils/cardImage";
 import { buildSlots, slotCounts, type ElsewhereCopy, type Slot, type SlotCopy } from "~/utils/copies/slots";
 
 type Db = PrismaClient;
@@ -19,6 +20,8 @@ export type CopyHistoryLine = {
 export type CardInDeck = {
   cardId: string;
   name: string;
+  /** The deck card's picture. */
+  image: string | null;
   deckName: string;
   board: string;
   count: number;
@@ -58,7 +61,10 @@ export async function cardInDeck(
   const entry = deck?.cardEntries[0];
   if (!deck || !entry) return null;
 
-  const card = await db.card.findUnique({ where: { id: input.cardId }, select: { name: true, oracle_id: true } });
+  const card = await db.card.findUnique({
+    where: { id: input.cardId },
+    select: { name: true, oracle_id: true, image_uris: true, card_faces: true },
+  });
   // Every printing of the card, since any version fills a slot unless the row asks for its exact one.
   const printings = card?.oracle_id
     ? await db.card.findMany({
@@ -179,6 +185,7 @@ export async function cardInDeck(
   return {
     cardId: input.cardId,
     name: card?.name ?? input.cardId,
+    image: card ? normalImageUrl(card) : null,
     deckName: deck.name,
     board: input.board,
     count: entry.count,

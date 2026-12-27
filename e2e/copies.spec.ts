@@ -51,6 +51,25 @@ async function query<T>(request: APIRequestContext, path: string, input?: unknow
 /** Plain old cards in every preview database. */
 const CANDIDATES = ["Craw Wurm", "Hill Giant", "Air Elemental", "Serra Angel", "Shivan Dragon", "Giant Growth"];
 
+/**
+ * Names that read like a real player's, so the screenshots are easy to follow.
+ * Each test picks a card nobody else's copy can claim, so a name tied to the
+ * card doesn't clash with a deck a failed run left behind.
+ */
+const DECK_NAMES: Record<string, string> = {
+  "Craw Wurm": "Wurm Stompy",
+  "Hill Giant": "Giant Beatdown",
+  "Air Elemental": "Sky Elementals",
+  "Serra Angel": "Angel Flyers",
+  "Shivan Dragon": "Dragon Fire",
+  "Giant Growth": "Pump Spells",
+};
+const COLLECTION_NAME = "Trade Binder";
+
+function deckNameFor(cardName: string): string {
+  return DECK_NAMES[cardName] ?? `${cardName} Deck`;
+}
+
 /** A card the test user owns no copy of, so no other deck can claim ours. */
 async function pickCard(request: APIRequestContext) {
   for (const name of CANDIDATES) {
@@ -75,12 +94,11 @@ test("copies follow the collection counts, and a built deck gets a proposed copy
 
   const card = await pickCard(request);
   test.skip(!card, `${USER} already owns every card this test can use`);
-  const stamp = Date.now().toString(36);
   const collection = await mutate<{ id: string }>(request, "collection.create", {
-    name: `E2E Copies ${stamp}`,
+    name: COLLECTION_NAME,
     cards: [card!.id, card!.id],
   });
-  const deck = await mutate<{ id: string }>(request, "deck.create", { name: `E2E Copies ${stamp}`, format: "modern" });
+  const deck = await mutate<{ id: string }>(request, "deck.create", { name: deckNameFor(card!.name), format: "modern" });
 
   try {
     await mutate(request, "deck.addCard", { deckId: deck.id, cardId: card!.id, board: "main" });
@@ -122,12 +140,11 @@ test("the owned pill opens a Manage drawer that shows each copy the deck asks fo
 
   const card = await pickCard(request);
   test.skip(!card, `${USER} already owns every card this test can use`);
-  const stamp = Date.now().toString(36);
   const collection = await mutate<{ id: string }>(request, "collection.create", {
-    name: `E2E Drawer ${stamp}`,
+    name: COLLECTION_NAME,
     cards: [card!.id],
   });
-  const deck = await mutate<{ id: string }>(request, "deck.create", { name: `E2E Drawer ${stamp}`, format: "modern" });
+  const deck = await mutate<{ id: string }>(request, "deck.create", { name: deckNameFor(card!.name), format: "modern" });
 
   try {
     await mutate(request, "deck.addCard", { deckId: deck.id, cardId: card!.id, board: "main" });
@@ -153,7 +170,7 @@ test("the owned pill opens a Manage drawer that shows each copy the deck asks fo
     const summary = drawer.getByText(/^2 in deck · /);
     await expect(summary).toContainText("1 missing");
     await expect(summary).toContainText(server.counts.proposed ? "1 would go here" : "1 in another deck");
-    await expect(drawer.getByTestId("drawer-history")).toContainText("came into your collection");
+    await expect(drawer.getByTestId("drawer-history")).toContainText("Added to your collection");
     await shot(page, "drawer-desktop");
 
     // Escape closes it.
@@ -184,10 +201,9 @@ test("the review puts a free copy into a Built deck, and Undo takes it back out"
 
   const card = await pickCard(request);
   test.skip(!card, `${USER} already owns every card this test can use`);
-  const stamp = Date.now().toString(36);
-  const deckName = `E2E Review ${stamp}`;
+  const deckName = deckNameFor(card!.name);
   const collection = await mutate<{ id: string }>(request, "collection.create", {
-    name: `E2E Review ${stamp}`,
+    name: COLLECTION_NAME,
     cards: [card!.id],
   });
   const deck = await mutate<{ id: string }>(request, "deck.create", { name: deckName, format: "modern" });
@@ -198,10 +214,12 @@ test("the review puts a free copy into a Built deck, and Undo takes it back out"
 
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/decks");
-    await page.getByRole("link", { name: "Put copies in decks" }).click();
+    await page.getByRole("link", { name: "Put cards in decks" }).click();
     await page.waitForURL((url) => url.pathname === "/decks/placements");
     const ours = page.getByTestId("placement-deck").filter({ hasText: deckName });
-    await expect(ours).toContainText("1 copy goes in");
+    await expect(ours.getByTestId("placement-card")).toHaveCount(1);
+    await expect(ours.getByRole("img", { name: card!.name })).toBeVisible();
+    await expect(ours.getByTestId("placement-flow")).toContainText(COLLECTION_NAME);
     await expect(ours).toContainText("Built");
     await ours.scrollIntoViewIfNeeded();
     await shot(page, "placements-desktop");
@@ -212,23 +230,23 @@ test("the review puts a free copy into a Built deck, and Undo takes it back out"
     const putIn = page.getByRole("button", { name: `Put 1 copy into ${deckName}` });
     await putIn.click();
     const applied = page.getByTestId("placements-applied");
-    await expect(applied).toContainText(`Put 1 copy into ${deckName}.`);
+    await expect(applied).toContainText(`1 card went into ${deckName}`);
     await expect(ours).toBeHidden();
     await shot(page, "placements-applied");
 
     // Undo puts it back up for review; then put it in again.
     await applied.getByRole("button", { name: "Undo" }).click();
-    await expect(page.getByText("Took 1 copy back out.").first()).toBeVisible();
-    await expect(ours).toContainText("1 copy goes in");
+    await expect(page.getByText("Took 1 card back out.").first()).toBeVisible();
+    await expect(ours.getByTestId("placement-card")).toHaveCount(1);
     await putIn.click();
-    await expect(applied).toContainText(`Put 1 copy into ${deckName}.`);
+    await expect(applied).toContainText(`1 card went into ${deckName}`);
 
     // The deck's drawer now shows the copy in the deck.
     await page.goto(`/deck/${deck.id}`);
     await page.getByRole("button", { name: `Manage ${card!.name}` }).first().click();
     const drawer = page.getByRole("dialog", { name: `Manage: ${card!.name}` });
-    await expect(drawer.getByTestId("drawer-slots")).toContainText("in this deck");
-    await expect(drawer.getByTestId("drawer-history")).toContainText(`went into ${deckName}`);
+    await expect(drawer.getByTestId("drawer-slots")).toContainText("In deck");
+    await expect(drawer.getByTestId("drawer-history")).toContainText(`Went into ${deckName}`);
     await shot(page, "placements-drawer-after");
     await page.keyboard.press("Escape");
 
@@ -239,7 +257,8 @@ test("the review puts a free copy into a Built deck, and Undo takes it back out"
     expect(undo.freed).toBe(1);
     await page.setViewportSize({ width: 412, height: 915 });
     await page.goto("/decks/placements");
-    await expect(ours).toContainText("1 copy goes in");
+    await expect(ours.getByTestId("placement-card")).toHaveCount(1);
+    await expect(ours.getByRole("img", { name: card!.name })).toBeVisible();
     await shot(page, "placements-phone");
   } finally {
     await mutate(request, "deck.softDelete", { deckId: deck.id });

@@ -194,6 +194,15 @@ describe("copies procedures (integration)", () => {
         { deckId: planning.id, cardId: "bolt-m10", board: "main", count: 4 },
       ],
     });
+    await prisma.card.update({
+      where: { id: "bolt-m10" },
+      data: {
+        image_uris: {
+          normal: "https://cards.scryfall.io/normal/bolt.jpg",
+          art_crop: "https://cards.scryfall.io/art_crop/bolt.jpg",
+        },
+      },
+    });
     const caller = callerFor(me.id);
     await caller.copies.sync();
 
@@ -204,8 +213,18 @@ describe("copies procedures (integration)", () => {
       ["Planning", false, 1, 3],
     ]);
     expect(review.decks[0]!.lines).toEqual([
-      expect.objectContaining({ cardName: "Card bolt", count: 1, copies: ["nonfoil"], otherVersion: true }),
+      expect.objectContaining({
+        cardName: "Card bolt",
+        count: 1,
+        copies: ["nonfoil"],
+        otherVersion: true,
+        // The deck card's picture, and where the copy comes from.
+        image: "https://cards.scryfall.io/normal/bolt.jpg",
+        from: ["Binder"],
+      }),
     ]);
+    // No commander, so the deck shows the art of the card going in.
+    expect(review.decks[0]!.cover).toBe("https://cards.scryfall.io/art_crop/bolt.jpg");
 
     // Only Burn, as picked.
     const first = await caller.copies.applyPlacements({ deckIds: [burn.id] });

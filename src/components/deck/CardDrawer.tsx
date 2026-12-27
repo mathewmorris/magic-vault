@@ -1,10 +1,20 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { iconButton } from "~/components/collection/ui";
+import {
+  ArrowIcon,
+  CheckIcon,
+  CollectionIcon,
+  DeckIcon,
+  MissingIcon,
+  ProxyIcon,
+  UndoIcon,
+} from "~/components/copies/icons";
 import { mutedText } from "~/components/home/styles";
 import { api } from "~/utils/api";
 import { copyLabel, groupSlots, summaryLine, type Slot, type SlotGroup } from "~/utils/copies/slots";
@@ -29,81 +39,130 @@ type CardDrawerProps = {
   addMissing?: { to: string; adding: boolean; onAdd: () => void };
 };
 
-const BOARD_NAMES: Record<DeckBoard, string> = { commander: "commander", main: "main deck", side: "sideboard" };
+const BOARD_NAMES: Record<DeckBoard, string> = { commander: "Commander", main: "Main deck", side: "Sideboard" };
 
 const sectionHeading = `text-xs font-semibold uppercase tracking-wide ${mutedText}`;
-const line = "flex items-baseline justify-between gap-3 text-sm";
+const line = "flex items-center justify-between gap-3 text-sm";
 
-const STATE_TONE: Record<Slot["state"], string> = {
-  here: "text-green-700 dark:text-green-400",
-  proposed: "text-purple-700 dark:text-purple-300",
-  proxy: "text-gray-700 dark:text-gray-300",
-  elsewhere: "text-amber-700 dark:text-amber-400",
-  missing: "text-red-600 dark:text-red-400",
+/** Each state's colours and icon, shared by the strip and the lines. */
+const STATE_LOOK: Record<Slot["state"], { tone: string; box: string; Icon: typeof CheckIcon; word: string }> = {
+  here: {
+    tone: "text-green-700 dark:text-green-400",
+    box: "border-green-500 bg-green-100 text-green-700 dark:border-green-500 dark:bg-green-950 dark:text-green-400",
+    Icon: CheckIcon,
+    word: "In deck",
+  },
+  proposed: {
+    tone: "text-purple-700 dark:text-purple-300",
+    box: "border-purple-400 bg-purple-50 text-purple-700 dark:border-purple-400 dark:bg-purple-950 dark:text-purple-300",
+    Icon: ArrowIcon,
+    word: "Ready to put in",
+  },
+  proxy: {
+    tone: "text-gray-700 dark:text-gray-300",
+    box: "border-dashed border-gray-400 bg-gray-50 text-gray-600 dark:bg-gray-900 dark:text-gray-300",
+    Icon: ProxyIcon,
+    word: "Proxy",
+  },
+  elsewhere: {
+    tone: "text-amber-700 dark:text-amber-400",
+    box: "border-amber-400 bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-400",
+    Icon: DeckIcon,
+    word: "Other deck",
+  },
+  missing: {
+    tone: "text-red-600 dark:text-red-400",
+    box: "border-dashed border-red-400 bg-white text-red-600 dark:bg-gray-950 dark:text-red-400",
+    Icon: MissingIcon,
+    word: "Missing",
+  },
 };
+
+/** One small card per copy the deck asks for, coloured by what fills it. */
+function SlotStrip({ slots }: { slots: Slot[] }) {
+  return (
+    <ol className="flex flex-wrap gap-1.5" aria-label="Each copy the deck asks for" data-testid="drawer-strip">
+      {slots.map((slot, index) => {
+        const look = STATE_LOOK[slot.state];
+        return (
+          <li
+            key={index}
+            className={`flex h-10 w-7 items-center justify-center rounded border-2 ${look.box}`}
+            title={look.word}
+          >
+            <look.Icon className="h-4 w-4" />
+            <span className="sr-only">{look.word}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function StateIcon({ state }: { state: Slot["state"] }) {
+  const look = STATE_LOOK[state];
+  return (
+    <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${look.box}`}>
+      <look.Icon className="h-3.5 w-3.5" />
+    </span>
+  );
+}
 
 function SlotLine({ group }: { group: SlotGroup }) {
   const { slot, count } = group;
-  const times = count > 1 ? `${count}× ` : "";
+  const times = count > 1 ? <span className="font-semibold">{count}× </span> : null;
+  const look = STATE_LOOK[slot.state];
+  let what: ReactNode;
+  let where: string;
   switch (slot.state) {
     case "here":
-      return (
-        <li className={line}>
-          <span>
-            {times}
-            {copyLabel(slot.copy)}
-          </span>
-          <span className={STATE_TONE.here}>in this deck</span>
-        </li>
-      );
+      what = copyLabel(slot.copy);
+      where = "In deck";
+      break;
     case "proposed":
-      return (
-        <li className={line}>
-          <span>
-            {times}
-            {copyLabel(slot.copy)} <span className={mutedText}>from {slot.copy.collectionName}</span>
+      what = (
+        <>
+          {copyLabel(slot.copy)}{" "}
+          <span className={`inline-flex items-center gap-1 ${mutedText}`}>
+            <CollectionIcon className="h-3 w-3" />
+            {slot.copy.collectionName}
           </span>
-          <span className={STATE_TONE.proposed}>would go here</span>
-        </li>
+        </>
       );
+      where = "Ready to put in";
+      break;
     case "proxy":
-      return (
-        <li className={line}>
-          <span>
-            {count > 1 ? `${count} proxies` : "Proxy"}
-          </span>
-          <span className={STATE_TONE.proxy}>stand-in</span>
-        </li>
-      );
+      what = "Proxy";
+      where = "Stand-in";
+      break;
     case "elsewhere":
-      return (
-        <li className={line}>
-          <span>
-            {times}
-            {copyLabel(slot.copy)}
-          </span>
-          <span className={STATE_TONE.elsewhere}>
-            {slot.proposed ? `would go to ${slot.deckName}` : `in ${slot.deckName}`}
-          </span>
-        </li>
-      );
+      what = copyLabel(slot.copy);
+      where = slot.proposed ? `Going to ${slot.deckName}` : `In ${slot.deckName}`;
+      break;
     case "missing":
-      return (
-        <li className={line}>
-          <span className={mutedText}>
-            {count > 1 ? `${count} copies` : "1 copy"} to get
-          </span>
-          <span className={STATE_TONE.missing}>missing</span>
-        </li>
-      );
+      what = "Not owned";
+      where = "Missing";
+      break;
   }
+  return (
+    <li className={line}>
+      <span className="flex min-w-0 items-center gap-2">
+        <StateIcon state={slot.state} />
+        <span className="min-w-0">
+          {times}
+          {what}
+        </span>
+      </span>
+      <span className={`shrink-0 text-right font-semibold ${look.tone}`}>{where}</span>
+    </li>
+  );
 }
 
-const EVENT_WORDS: Record<string, (deckName: string | null) => string> = {
-  added: () => "came into your collection",
-  removed: () => "left your collection",
-  placed: (deck) => `went into ${deck ?? "a deck"}`,
-  freed: (deck) => `came out of ${deck ?? "a deck"}`,
+const EVENT_LOOK: Record<string, { Icon: typeof CheckIcon; words: (deckName: string | null) => string }> = {
+  added: { Icon: CollectionIcon, words: () => "Added to your collection" },
+  removed: { Icon: MissingIcon, words: () => "Left your collection" },
+  placed: { Icon: ArrowIcon, words: (deck) => `Went into ${deck ?? "a deck"}` },
+  freed: { Icon: UndoIcon, words: (deck) => `Came out of ${deck ?? "a deck"}` },
 };
 
 const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
@@ -115,7 +174,6 @@ const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "num
  * it floats over the list, so nothing underneath moves.
  */
 export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDrawerProps) {
-  const headingId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const input = { deckId, cardId: card.cardId, board: card.board };
   // Bring copies in step with the collection first (usually nothing to do),
@@ -153,26 +211,35 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
     <div
       ref={panelRef}
       role="dialog"
-      aria-labelledby={headingId}
+      aria-label={`Manage: ${card.name}`}
       tabIndex={-1}
       data-testid="card-drawer"
       className="fixed inset-x-0 bottom-0 z-[60] flex max-h-[80vh] flex-col gap-4 overflow-y-auto rounded-t-2xl border border-gray-200 bg-white p-4 text-gray-900 shadow-2xl focus:outline-none dark:border-gray-800 dark:bg-gray-950 dark:text-gray-100 sm:inset-x-auto sm:inset-y-0 sm:right-0 sm:max-h-none sm:w-96 sm:rounded-none sm:rounded-l-2xl"
     >
       <div aria-hidden="true" className="mx-auto h-1 w-10 shrink-0 rounded-full bg-gray-300 dark:bg-gray-700 sm:hidden" />
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h2 id={headingId} className="truncate font-semibold">
-            Manage: {card.name}
-          </h2>
-          <p className={`text-xs ${mutedText}`}>
-            {data
-              ? `${summaryLine(data.counts, data.count)} · ${BOARD_NAMES[card.board]}`
-              : BOARD_NAMES[card.board]}
-          </p>
+      <div className="flex items-start gap-3">
+        <span className="relative block aspect-[488/680] w-16 shrink-0 overflow-hidden rounded-md bg-gray-100 shadow-sm dark:bg-gray-900">
+          {data?.image && <Image src={data.image} alt="" fill sizes="64px" className="object-cover" unoptimized />}
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="truncate font-semibold">
+                {card.name}
+              </h2>
+              <p className={`text-xs ${mutedText}`}>
+                {BOARD_NAMES[card.board]}
+                {data ? ` · ${data.count} ${data.count === 1 ? "copy" : "copies"}` : ""}
+                {data?.exactPrinting ? " · exact printing" : ""}
+              </p>
+            </div>
+            <button type="button" className={`${iconButton} shrink-0`} aria-label="Close" onClick={onClose}>
+              ×
+            </button>
+          </div>
+          {data && <SlotStrip slots={data.slots} />}
+          {data && <span className="sr-only">{summaryLine(data.counts, data.count)}</span>}
         </div>
-        <button type="button" className={`${iconButton} shrink-0`} aria-label="Close" onClick={onClose}>
-          ×
-        </button>
       </div>
 
       {card.missing && addMissing && (
@@ -201,64 +268,69 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
       ) : (
         <>
           {data.counts.proposed > 0 && (
-            <p className={`rounded-xl bg-purple-50 px-3 py-2 text-xs text-purple-900 dark:bg-purple-950/50 dark:text-purple-200`}>
-              Your copies aren&apos;t in this deck yet. &quot;Would go here&quot; is where they land once you{" "}
-              <Link href="/decks/placements" className="font-semibold underline">
-                review and put them in
-              </Link>
-              .
-            </p>
+            <Link
+              href="/decks/placements"
+              className="flex items-center gap-2 rounded-xl bg-purple-50 px-3 py-2 text-sm font-semibold text-purple-900 hover:underline dark:bg-purple-950/50 dark:text-purple-200"
+            >
+              <ArrowIcon />
+              Put your copies in this deck
+            </Link>
           )}
           <section aria-label="This deck" className="flex flex-col gap-1.5">
-            <h3 className={sectionHeading}>This deck{data.exactPrinting ? " · exact printing" : ""}</h3>
-            <ul className="flex flex-col gap-1" data-testid="drawer-slots">
+            <h3 className={sectionHeading}>This deck</h3>
+            <ul className="flex flex-col gap-1.5" data-testid="drawer-slots">
               {groupSlots(data.slots).map((group, index) => (
                 <SlotLine key={index} group={group} />
               ))}
             </ul>
           </section>
 
-          <section aria-label="Your other copies" className="flex flex-col gap-1.5">
-            <h3 className={sectionHeading}>Your other copies</h3>
-            {data.otherCopies.length === 0 ? (
-              <p className={`text-sm ${mutedText}`}>No other copies of this card.</p>
-            ) : (
-              <ul className="flex flex-col gap-1" data-testid="drawer-other-copies">
+          {data.otherCopies.length > 0 && (
+            <section aria-label="Your other copies" className="flex flex-col gap-1.5">
+              <h3 className={sectionHeading}>Your other copies</h3>
+              <ul className="flex flex-col gap-1.5" data-testid="drawer-other-copies">
                 {data.otherCopies.map((copy) => (
                   <li key={copy.copyId} className={line}>
-                    <span>{copyLabel(copy)}</span>
-                    <span className={mutedText}>
+                    <span className="flex min-w-0 items-center gap-2">
+                      {copy.where.kind === "free" ? <CollectionIcon /> : <DeckIcon />}
+                      {copyLabel(copy)}
+                    </span>
+                    <span className={`shrink-0 text-right ${mutedText}`}>
                       {copy.where.kind === "free"
-                        ? `free in ${copy.collectionName}`
+                        ? copy.collectionName
                         : copy.where.proposed
-                          ? `would go to ${copy.where.deckName}`
-                          : `in ${copy.where.deckName}`}
+                          ? `Going to ${copy.where.deckName}`
+                          : `In ${copy.where.deckName}`}
                     </span>
                   </li>
                 ))}
               </ul>
-            )}
-          </section>
+            </section>
+          )}
 
-          <section aria-label="History" className="flex flex-col gap-1.5">
-            <h3 className={sectionHeading}>History</h3>
-            {data.history.length === 0 ? (
-              <p className={`text-sm ${mutedText}`}>No moves yet.</p>
-            ) : (
-              <ul className="flex flex-col gap-1" data-testid="drawer-history">
-                {data.history.map((event, index) => (
-                  <li key={index} className={line}>
-                    <span>
-                      {copyLabel(event.copy)} {(EVENT_WORDS[event.kind] ?? (() => event.kind))(event.deckName)}
-                    </span>
-                    <span className={`shrink-0 whitespace-nowrap ${mutedText}`}>{shortDate.format(new Date(event.createdAt))}</span>
-                  </li>
-                ))}
+          {data.history.length > 0 && (
+            <section aria-label="History" className="flex flex-col gap-1.5">
+              <h3 className={sectionHeading}>History</h3>
+              <ul className="flex flex-col gap-1.5" data-testid="drawer-history">
+                {data.history.map((event, index) => {
+                  const look = EVENT_LOOK[event.kind];
+                  const Icon = look?.Icon ?? CollectionIcon;
+                  return (
+                    <li key={index} className={line}>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <Icon className={`h-4 w-4 ${mutedText}`} />
+                        <span className="min-w-0">
+                          {look ? look.words(event.deckName) : event.kind}{" "}
+                          <span className={mutedText}>({copyLabel(event.copy)})</span>
+                        </span>
+                      </span>
+                      <span className={`shrink-0 whitespace-nowrap ${mutedText}`}>{shortDate.format(new Date(event.createdAt))}</span>
+                    </li>
+                  );
+                })}
               </ul>
-            )}
-          </section>
-
-          <p className={`text-xs ${mutedText}`}>Moving a copy from here comes next.</p>
+            </section>
+          )}
         </>
       )}
     </div>

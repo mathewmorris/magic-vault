@@ -54,7 +54,7 @@ export default function DecksPage() {
           </Link>
           {isFeatureEnabled("copyTracking") && decks.length > 0 && (
             <Link href="/decks/placements" className={secondaryAction}>
-              Put copies in decks
+              Put cards in decks
             </Link>
           )}
         </div>

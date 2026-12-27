@@ -32,13 +32,15 @@ Nothing is placed in a deck yet, so most slots read *would go here* until the re
 
 ## Step 2b: review and put copies in
 
-Same flag. **Your decks → Put copies in decks** opens a review of where your free copies would go, deck by deck, in the order they get them: Built decks first, then the deck you changed most recently. Each deck shows how many copies go in, how many are already there and how many are still missing, with the cards behind a fold.
+Same flag. **Your decks → Put cards in decks** opens a review of where your free copies would go, deck by deck, in the order they get them: Built decks first, then the deck you changed most recently.
 
-- **Put these in** does one deck; **Put all in** does every deck on the list. The server works the placements out again when you tap, under the same per-user lock as sync, so a copy is never placed twice.
+N.B. The review shows pictures, not sentences: each deck has its art, a "collection → deck" line with icons, the card images going in (×2 for more than one, a small arrows badge when it's another version than the deck lists), and icon chips for what's already in, proxies and still missing.
+
+- **Put it in / Put all N in** on a deck does that deck; **Put all N cards in** at the top does every deck on the list. The server works the placements out again when you tap, under the same per-user lock as sync, so a copy is never placed twice.
 - Each copy put in gets a "placed" event. All the events of one tap share an action id (`CopyEvent.actionId`), and **Undo** frees exactly those copies again (each gets a "freed" event). A copy that moved since stays where it is.
-- After that, the drawer shows the copy as *in this deck* instead of *would go here*.
+- After that, the drawer shows the copy as *In deck* instead of *Ready to put in*.
 
-The drawer now folds lines that read the same into one ("3 copies to get" instead of three "missing" lines) and links to the review.
+The drawer shows the card's picture and a strip of small cards, one per copy the deck asks for, coloured and iconed by what fills it (in deck, ready to put in, proxy, other deck, missing). Lines that read the same fold into one ("2× Not owned"). Empty sections are left out.
 
 ## Data
 
