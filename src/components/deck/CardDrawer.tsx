@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { iconButton } from "~/components/collection/ui";
-import { SHEET_HEIGHT, useIsPhone, useScrollLock, useSheetDrag } from "~/components/deck/bottomSheet";
+import { SHEET_HEIGHT, tapSheet, useIsPhone, useScrollLock, useSheetDrag } from "~/components/deck/bottomSheet";
 import {
   ArrowIcon,
   CheckIcon,
@@ -177,8 +177,10 @@ const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "num
 export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDrawerProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const phone = useIsPhone();
-  const sheet = useSheetDrag(onClose);
-  useScrollLock();
+  const sheet = useSheetDrag();
+  // Shrunk to its small bar, the sheet lets you use the page again.
+  const minimized = phone && sheet.snap === "min";
+  useScrollLock(!minimized);
   const input = { deckId, cardId: card.cardId, board: card.board };
   // Bring copies in step with the collection (usually nothing to do). Each
   // sync is followed by a fresh read, so the drawer catches up with your
@@ -221,9 +223,12 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
+    // A tap outside shrinks the phone sheet to its small bar; only the X
+    // (or Escape) closes it. The side panel on wider screens closes.
     const onPointer = (event: PointerEvent) => {
       if (panelRef.current?.contains(event.target as Node)) return;
-      onClose();
+      if (phone) sheet.setSnap("min");
+      else onClose();
     };
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onPointer);
@@ -231,47 +236,49 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onPointer);
     };
-  }, [onClose]);
+  }, [onClose, phone, sheet.setSnap]);
 
   const data = query.data;
   // On phones the drawer is a bottom sheet you can drag: up for full height,
-  // down to shrink or close. Wider screens get a side panel.
+  // down to shrink it to a small bar. Wider screens get a side panel.
   const sheetStyle = phone
     ? {
-        height: `min(calc(${SHEET_HEIGHT[sheet.snap]}dvh + ${Math.max(0, sheet.pulledUp)}px), ${SHEET_HEIGHT.full}dvh)`,
+        height: `min(calc(${SHEET_HEIGHT[sheet.snap]} + ${Math.max(0, sheet.pulledUp)}px), ${SHEET_HEIGHT.full})`,
         transform: sheet.pulledUp < 0 ? `translateY(${-sheet.pulledUp}px)` : undefined,
         transition: sheet.dragging ? "none" : undefined,
       }
     : undefined;
   const panel = (
     <>
-    <div aria-hidden="true" className="fixed inset-0 z-[59] bg-gray-950/40" />
+    {!minimized && <div aria-hidden="true" className="fixed inset-0 z-[59] bg-gray-950/40" />}
     <div
       ref={panelRef}
       role="dialog"
-      aria-modal="true"
+      aria-modal={!minimized}
       style={sheetStyle}
       data-snap={phone ? sheet.snap : undefined}
       aria-label={`Manage: ${card.name}`}
       tabIndex={-1}
       data-testid="card-drawer"
-      className="fixed inset-x-0 bottom-0 z-[60] flex flex-col gap-4 overflow-y-auto overscroll-contain rounded-t-2xl border border-gray-200 bg-white px-4 pb-4 text-gray-900 shadow-2xl focus:outline-none motion-safe:transition-[height,transform] motion-safe:duration-200 dark:border-gray-800 dark:bg-gray-950 dark:text-gray-100 sm:inset-x-auto sm:inset-y-0 sm:right-0 sm:w-96 sm:rounded-none sm:rounded-l-2xl sm:pt-4"
+      className={`fixed inset-x-0 bottom-0 z-[60] flex flex-col gap-4 ${minimized ? "overflow-hidden" : "overflow-y-auto"} overscroll-contain rounded-t-2xl border border-gray-200 bg-white px-4 pb-4 text-gray-900 shadow-2xl focus:outline-none motion-safe:transition-[height,transform] motion-safe:duration-200 dark:border-gray-800 dark:bg-gray-950 dark:text-gray-100 sm:inset-x-auto sm:inset-y-0 sm:right-0 sm:w-96 sm:rounded-none sm:rounded-l-2xl sm:pt-4`}
     >
       <button
         type="button"
-        aria-label={sheet.snap === "half" ? "Open all the way" : "Make smaller"}
+        aria-label={sheet.snap === "min" ? "Open the drawer" : sheet.snap === "half" ? "Open all the way" : "Make smaller"}
         data-testid="drawer-handle"
         className="sticky top-0 z-10 -mx-4 flex shrink-0 touch-none cursor-grab justify-center bg-inherit pb-2 pt-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-300 active:cursor-grabbing sm:hidden"
         {...sheet.handlers}
         // Enter or Space on the handle (a click with no pointer) also switches size.
         onClick={(event) => {
-          if (event.detail === 0) sheet.setSnap(sheet.snap === "half" ? "full" : "half");
+          if (event.detail === 0) sheet.setSnap(tapSheet);
         }}
       >
         <span aria-hidden="true" className="h-1.5 w-12 rounded-full bg-gray-300 dark:bg-gray-700" />
       </button>
       <div className="flex items-start gap-3">
-        <span className="relative block aspect-[488/680] w-16 shrink-0 overflow-hidden rounded-md bg-gray-100 shadow-sm dark:bg-gray-900">
+        <span
+          className={`relative aspect-[488/680] w-16 shrink-0 overflow-hidden rounded-md bg-gray-100 shadow-sm dark:bg-gray-900 ${minimized ? "hidden" : "block"}`}
+        >
           {data?.image && <Image src={data.image} alt="" fill sizes="64px" className="object-cover" unoptimized />}
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-2">

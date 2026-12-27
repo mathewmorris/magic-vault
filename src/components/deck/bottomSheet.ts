@@ -2,31 +2,39 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 
 /**
  * A phone bottom sheet that works like the ones in Maps or Music: drag the
- * handle up to open it all the way, down to shrink it, and further down to
- * close it. Tap the handle to switch between half and full. The page behind
- * it doesn't scroll while it's open.
+ * handle up to open it all the way, down to shrink it to a small bar at the
+ * bottom. Dragging never closes it; only its X does. Tap the handle to grow
+ * it a step. While it's open, the page behind doesn't scroll.
  */
 
-export type SheetSnap = "half" | "full";
+export type SheetSnap = "min" | "half" | "full";
 
-/** How tall each stop is, in dynamic viewport height. */
-export const SHEET_HEIGHT: Record<SheetSnap, number> = { half: 60, full: 92 };
+/** How tall each stop is. The small bar shows the card's name and the handle. */
+export const SHEET_HEIGHT: Record<SheetSnap, string> = { min: "5.5rem", half: "60dvh", full: "92dvh" };
 
 /** How far (px) a drag has to go before it changes the stop. */
 export const SHEET_DRAG_STEP = 80;
 
+const ORDER: SheetSnap[] = ["min", "half", "full"];
+
 /**
  * Where the sheet lands after a drag. `pulledUp` is how far the finger moved
- * up (negative is down). Quick flicks count as a full step.
+ * up (negative is down). A quick flick counts as a step; a long drag (three
+ * steps) goes two stops. It never goes below the small bar.
  */
-export function settleSheet(snap: SheetSnap, pulledUp: number, velocity = 0): SheetSnap | "closed" {
+export function settleSheet(snap: SheetSnap, pulledUp: number, velocity = 0): SheetSnap {
   const flick = Math.abs(velocity) > 0.5;
-  if (pulledUp > SHEET_DRAG_STEP || (flick && velocity < 0 && pulledUp > 0)) return "full";
-  if (pulledUp < -SHEET_DRAG_STEP || (flick && velocity > 0 && pulledUp < 0)) {
-    // From full, one step down is half; from half, it closes.
-    return snap === "full" && pulledUp > -SHEET_DRAG_STEP * 3 ? "half" : "closed";
-  }
-  return snap;
+  let steps = 0;
+  if (pulledUp > SHEET_DRAG_STEP || (flick && velocity < 0 && pulledUp > 0)) steps = 1;
+  if (pulledUp < -SHEET_DRAG_STEP || (flick && velocity > 0 && pulledUp < 0)) steps = -1;
+  if (Math.abs(pulledUp) > SHEET_DRAG_STEP * 3) steps *= 2;
+  const index = Math.min(ORDER.length - 1, Math.max(0, ORDER.indexOf(snap) + steps));
+  return ORDER[index] ?? snap;
+}
+
+/** A tap on the handle: grows the sheet a stop, and from full goes back to half. */
+export function tapSheet(snap: SheetSnap): SheetSnap {
+  return snap === "full" ? "half" : snap === "min" ? "half" : "full";
 }
 
 /** True on screens narrower than Tailwind's sm breakpoint, where the drawer is a bottom sheet. */
@@ -42,9 +50,10 @@ export function useIsPhone(): boolean {
   return phone;
 }
 
-/** Stops the page behind from scrolling while the sheet is open, and puts it back after. */
-export function useScrollLock() {
+/** Stops the page behind from scrolling while `active`, and puts it back after. */
+export function useScrollLock(active = true) {
   useEffect(() => {
+    if (!active) return;
     const { body, documentElement } = document;
     const before = { body: body.style.overflow, html: documentElement.style.overflow };
     body.style.overflow = "hidden";
@@ -53,11 +62,11 @@ export function useScrollLock() {
       body.style.overflow = before.body;
       documentElement.style.overflow = before.html;
     };
-  }, []);
+  }, [active]);
 }
 
 /** Drag state and handlers for the sheet's handle. */
-export function useSheetDrag(onClose: () => void) {
+export function useSheetDrag() {
   const [snap, setSnap] = useState<SheetSnap>("half");
   const [pulledUp, setPulledUp] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -85,16 +94,13 @@ export function useSheetDrag(onClose: () => void) {
       if (!began) return;
       const moved = began.y - event.clientY;
       if (!began.moved) {
-        // A tap on the handle switches between half and full.
-        setSnap((current) => (current === "half" ? "full" : "half"));
+        setSnap(tapSheet);
         return;
       }
       const elapsed = Math.max(1, event.timeStamp - began.time);
-      const next = settleSheet(snap, moved, -moved / elapsed);
-      if (next === "closed") onClose();
-      else setSnap(next);
+      setSnap(settleSheet(snap, moved, -moved / elapsed));
     },
-    [onClose, snap],
+    [snap],
   );
 
   const cancel = useCallback(() => {

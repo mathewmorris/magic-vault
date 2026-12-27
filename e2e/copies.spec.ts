@@ -193,8 +193,9 @@ test("the owned pill opens a Manage drawer that shows each copy the deck asks fo
     expect(Math.round((box?.y ?? 0) + (box?.height ?? 0))).toBeGreaterThanOrEqual(914);
     await shot(page, "drawer-phone");
 
-    // The handle works like a phone bottom sheet: tap for full height, drag down to close,
-    // and the page behind doesn't scroll while it's open.
+    // The handle works like a phone bottom sheet: tap for full height, drag down
+    // to shrink it to a small bar (it never closes that way), and the page
+    // behind doesn't scroll while it's open. Only the X closes it.
     const handle = drawer.getByTestId("drawer-handle");
     await handle.click();
     await expect(drawer).toHaveAttribute("data-snap", "full");
@@ -212,11 +213,20 @@ test("the owned pill opens a Manage drawer that shows each copy the deck asks fo
     await page.mouse.down();
     await page.mouse.move(x, Math.min(y + 250, 900), { steps: 12 });
     await page.mouse.up();
-    await expect(drawer).toBeHidden();
+    await expect(drawer).toHaveAttribute("data-snap", "min");
+    await expect(drawer).toBeVisible();
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+    await settled(drawer);
+    await shot(page, "drawer-phone-min");
+
+    // A tap on the small bar's handle brings it back; a tap outside shrinks it again.
+    await handle.click();
+    await expect(drawer).toHaveAttribute("data-snap", "half");
+    await page.mouse.click(200, 100);
+    await expect(drawer).toHaveAttribute("data-snap", "min");
 
     // From full height, a short drag down brings it back to half.
-    await page.getByRole("button", { name: `Manage ${card!.name}` }).first().click();
+    await handle.click();
     await handle.click();
     await expect(drawer).toHaveAttribute("data-snap", "full");
     await settled(drawer);
@@ -228,11 +238,14 @@ test("the owned pill opens a Manage drawer that shows each copy the deck asks fo
     await page.mouse.up();
     await expect(drawer).toHaveAttribute("data-snap", "half");
 
+    // The X closes it.
+    await drawer.getByRole("button", { name: "Close" }).click();
+    await expect(drawer).toBeHidden();
+
     // Adding the missing copy from the drawer shows it there at once, as ready to put in.
     const bar = page.getByRole("group", { name: "Missing cards" });
     const picker = bar.getByLabel("Collection for missing cards");
     if ((await picker.count()) > 0) {
-      await page.keyboard.press("Escape");
       await picker.selectOption(collection.id);
       await page.getByRole("button", { name: `Manage ${card!.name}` }).first().click();
       await expect(drawer.getByTestId("drawer-slots")).toContainText("Missing");
