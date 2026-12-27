@@ -199,6 +199,8 @@ test("the owned pill opens a Manage drawer that shows each copy the deck asks fo
     await handle.click();
     await expect(drawer).toHaveAttribute("data-snap", "full");
     await shot(page, "drawer-phone-full");
+    await handle.click();
+    await expect(drawer).toHaveAttribute("data-snap", "half");
     const scrollBefore = await page.evaluate(() => window.scrollY);
     const grip = await handle.boundingBox();
     expect(grip, "the handle is on screen").toBeTruthy();
@@ -206,7 +208,7 @@ test("the owned pill opens a Manage drawer that shows each copy the deck asks fo
     const y = grip!.y + grip!.height / 2;
     await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.mouse.move(x, y + 500, { steps: 12 });
+    await page.mouse.move(x, Math.min(y + 250, 900), { steps: 12 });
     await page.mouse.up();
     await expect(drawer).toBeHidden();
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
