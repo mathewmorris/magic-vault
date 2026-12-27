@@ -44,7 +44,9 @@ The drawer shows the card's picture and a strip of small cards, one per copy the
 
 On phones the drawer is a bottom sheet that works like the ones in Maps: drag the handle up for full height, down to shrink it to a small bar at the bottom. A tap on the handle (or Enter on it) grows it a step. The page behind is dimmed and doesn't scroll while it's open; the small bar lets you use the page.
 
-N.B. Dragging or tapping outside never closes the phone drawer, it only shrinks it (Mat on PR 215). Only its X, or Escape on a keyboard, closes it. The side panel on wider screens still closes on a click outside. **Add N missing** in the drawer keeps it open and shows the new copies right away as ready to put in, then checks with the server.
+N.B. Dragging or tapping outside never closes the phone drawer, it only shrinks it (Mat on PR 215). Only its X, or Escape on a keyboard, closes it. The side panel on wider screens still closes on a click outside. **Add N missing** in the drawer keeps it open and shows the new copies right away as ready to put in, with an "Added" line where the button was, then checks with the server.
+
+N.B. The drawer updates in place when the server answers (Mat on PR 215): it only shows "Loading" before its first answer, never after an add, and keeps its size and scroll. The browser test fails if the copy lines are rebuilt or "Loading" comes back.
 
 ## Data
 

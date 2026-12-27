@@ -186,15 +186,20 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
   // sync is followed by a fresh read, so the drawer catches up with your
   // latest adds without waiting on a cache to go stale.
   const utils = api.useUtils();
+  // Set once the first sync is done and never cleared, so a later sync (after
+  // Add missing) updates the drawer in place instead of flashing "Loading".
+  const [synced, setSynced] = useState(false);
   const sync = api.copies.sync.useMutation({
-    onSettled: () => void utils.copies.card.invalidate(input),
+    onSettled: () => {
+      setSynced(true);
+      void utils.copies.card.invalidate(input);
+    },
   });
   const syncRef = useRef(sync.mutate);
   useEffect(() => {
     syncRef.current();
   }, []);
-  // Read only once the sync is done, so the first numbers are already right.
-  const synced = sync.isSuccess || sync.isError;
+  // Read only once the first sync is done, so the first numbers are already right.
   const query = api.copies.card.useQuery(input, { enabled: synced });
 
   // Adding the missing copies shows them in the drawer straight away, as
@@ -302,6 +307,13 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
         </div>
       </div>
 
+      {card.missing && addMissing && justAdded && (
+        // Takes the button's place at the same height, so nothing below moves.
+        <p data-testid="drawer-added" className="flex items-center gap-1.5 self-start py-1.5 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+          <CheckIcon className="h-4 w-4" />
+          Added {card.missing.quantity} to {addMissing.to}
+        </p>
+      )}
       {card.missing && addMissing && !justAdded && (
         <button
           type="button"

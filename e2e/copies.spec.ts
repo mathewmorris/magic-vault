@@ -250,9 +250,37 @@ test("the owned pill opens a Manage drawer that shows each copy the deck asks fo
       await page.getByRole("button", { name: `Manage ${card!.name}` }).first().click();
       await expect(drawer.getByTestId("drawer-slots")).toContainText("Missing");
       const add = drawer.getByRole("button", { name: `Add 1 ${card!.name} to ${COLLECTION_NAME}` });
+      // The drawer updates in place (Mat on PR 215): the copy lines stay the
+      // same element the whole time, and "Loading" never comes back, even when
+      // the server's answer lands after the add.
+      await page.evaluate(() => {
+        const watch = window as unknown as { slotsLost: boolean; loadingSeen: boolean };
+        const slots = document.querySelector('[data-testid="drawer-slots"]');
+        watch.slotsLost = false;
+        watch.loadingSeen = false;
+        new MutationObserver(() => {
+          if (!slots?.isConnected) watch.slotsLost = true;
+          if (document.querySelector('[data-testid="card-drawer"]')?.textContent?.includes("Loading your copies")) watch.loadingSeen = true;
+        }).observe(document.body, { childList: true, subtree: true, characterData: true });
+      });
+      const sizeBefore = await drawer.getAttribute("data-snap");
+      const reread = page.waitForResponse(
+        (response) => response.url().includes("copies.card") && response.request().method() === "GET",
+      );
       await add.click();
       await expect(drawer.getByTestId("drawer-slots")).not.toContainText("Missing", { timeout: 1000 });
       await expect(drawer.getByTestId("drawer-strip").getByText("Ready to put in").first()).toBeAttached();
+      await expect(drawer.getByTestId("drawer-added")).toContainText(`Added 1 to ${COLLECTION_NAME}`);
+      await reread;
+      await page.waitForTimeout(500);
+      const watched = await page.evaluate(() => {
+        const watch = window as unknown as { slotsLost: boolean; loadingSeen: boolean };
+        return { slotsLost: watch.slotsLost, loadingSeen: watch.loadingSeen };
+      });
+      expect(watched.slotsLost, "the copy lines were rebuilt").toBe(false);
+      expect(watched.loadingSeen, "the drawer showed Loading again").toBe(false);
+      expect(await drawer.getAttribute("data-snap")).toBe(sizeBefore);
+      await expect(drawer.getByTestId("drawer-slots")).not.toContainText("Missing");
       await shot(page, "drawer-phone-added");
     }
 
