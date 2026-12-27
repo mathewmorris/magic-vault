@@ -36,6 +36,7 @@ Every setting the app reads. For local dev, copy `.env.example` to `.env.local` 
 | `E2E_BASE_URL` | No | Where Playwright points. Defaults to `http://localhost:3000`. |
 | `E2E_PREVIEW_LOGIN` | No | `on` runs the e2e specs that sign in as test users. |
 | `E2E_PREVIEW_KEY` | No | The preview automation key. Playwright keeps it in a cookie for the preview, so specs can run against a real one and no other site sees the key. Used by the Preview check only. |
+| `EDHREC_LIVE` | No | `1` runs the one test that asks the real EDHREC (two requests). `npm run test:edhrec` sets it for you. Leave it out of any workflow that runs on PRs. |
 
 ## Optional extras
 

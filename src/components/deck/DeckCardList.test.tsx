@@ -86,6 +86,23 @@ describe("with whole cards on", () => {
     process.env[FLAG] = "on";
   });
 
+  // On a phone the price sits beside the owned pill. A price that got wider with
+  // the second copy went to its own line and pushed the cards below down.
+  test.each(["cards", "art"])("a second copy doesn't make the price wider in the %s view", (view) => {
+    window.localStorage.setItem("deck:view:cards", JSON.stringify(view));
+    const priceSeen = (count: number) => {
+      const entry = [{ card: card({}), count, board: "main" }] as unknown as DeckCardEntry[];
+      const { unmount } = render(<DeckCardList cards={entry} format="standard" ownership={new Map()} onIncrement={jest.fn()} onDecrement={jest.fn()} onMove={jest.fn()} />);
+      const price = screen.getByLabelText("Lightning Bolt (Main deck) price").cloneNode(true) as HTMLElement;
+      unmount();
+      const spoken = price.textContent;
+      price.querySelectorAll(".sr-only").forEach((el) => el.remove());
+      return { seen: price.textContent, spoken };
+    };
+    expect(priceSeen(2).seen).toBe(priceSeen(1).seen);
+    expect(priceSeen(2).spoken).toBe("$1.50 each");
+  });
+
   test("starts on the Cards view with each card's whole face", () => {
     renderList();
 
