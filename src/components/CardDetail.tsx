@@ -275,9 +275,9 @@ function PrintingRow({
         <span className="flex min-w-0 flex-1 flex-col gap-0.5 md:gap-0">
           <span>
             {printing.set_name ?? printing.name}
-            {printing.set && <span className="ml-1 text-gray-500 dark:text-gray-400">({printing.set.toUpperCase()})</span>}
+            {printing.set && <span className="ml-1 mr-2 text-gray-500 dark:text-gray-400">({printing.set.toUpperCase()})</span>}
             {current && (
-              <span className="ml-2 inline-block whitespace-nowrap rounded bg-gray-200 px-1.5 py-0.5 text-xs font-semibold text-gray-800 dark:bg-gray-700 dark:text-gray-200">
+              <span className="inline-block whitespace-nowrap rounded bg-gray-200 px-1.5 py-0.5 text-xs font-semibold text-gray-800 dark:bg-gray-700 dark:text-gray-200">
                 This printing
               </span>
             )}

@@ -385,9 +385,13 @@ test("on a phone, Add cards and More reach everything the wide header does", asy
   for (const box of await Promise.all((await rows.all()).map((row) => row.boundingBox()))) {
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(TAP);
   }
-  const sheetBox = await sheet.boundingBox();
-  expect(Math.round((sheetBox?.y ?? 0) + (sheetBox?.height ?? 0))).toBe(PHONE.height);
-  expect(Math.round(sheetBox?.width ?? 0)).toBe(PHONE.width);
+  // It slides in, so this waits for it to land on the bottom edge, full width.
+  await expect
+    .poll(async () => {
+      const box = await sheet.boundingBox();
+      return [Math.round((box?.y ?? 0) + (box?.height ?? 0)), Math.round(box?.width ?? 0)];
+    })
+    .toEqual([PHONE.height, PHONE.width]);
   await shot(page, "room-deck-phone-more");
 
   // Escape closes it and hands focus back; so does a tap on the page behind.
