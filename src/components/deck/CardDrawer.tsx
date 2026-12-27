@@ -191,9 +191,9 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
   useEffect(() => {
     syncRef.current();
   }, []);
-  // Load straight away rather than after the sync, so the drawer opens fast;
-  // the sync's fresh read then replaces anything that changed.
-  const query = api.copies.card.useQuery(input);
+  // Read only once the sync is done, so the first numbers are already right.
+  const synced = sync.isSuccess || sync.isError;
+  const query = api.copies.card.useQuery(input, { enabled: synced });
 
   // Adding the missing copies shows them in the drawer straight away, as
   // copies ready to put in, and then checks with the server.
@@ -307,7 +307,7 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
         </button>
       )}
 
-      {query.isLoading ? (
+      {!synced || query.isLoading ? (
         <p className={`text-sm ${mutedText}`}>Loading your copies...</p>
       ) : query.isError || !data ? (
         <div className="flex flex-col items-start gap-2">
