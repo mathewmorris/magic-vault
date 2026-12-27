@@ -160,7 +160,7 @@ function DeckPanel({ deck, busy, onPut }: { deck: ReviewDeck; busy: boolean; onP
         <span className="relative h-12 w-16 shrink-0 overflow-hidden rounded-lg bg-gradient-to-br from-purple-200 via-pink-100 to-amber-50 dark:from-purple-950 dark:via-gray-900 dark:to-pink-950">
           {deck.cover && <Image src={deck.cover} alt="" fill sizes="64px" className="object-cover" unoptimized />}
         </span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-48">
           <h2 className="text-lg font-semibold">
             <Link href={`/deck/${deck.deckId}`} className="hover:underline">
               {deck.name}
@@ -175,7 +175,7 @@ function DeckPanel({ deck, busy, onPut }: { deck: ReviewDeck; busy: boolean; onP
         </div>
         <button
           type="button"
-          className={primaryAction}
+          className={`${primaryAction} w-full sm:w-auto`}
           disabled={busy}
           aria-label={`Put ${copies(deck.placing)} into ${deck.name}`}
           onClick={onPut}

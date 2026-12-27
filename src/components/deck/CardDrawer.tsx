@@ -319,9 +319,8 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
                     <li key={index} className={line}>
                       <span className="flex min-w-0 items-center gap-2">
                         <Icon className={`h-4 w-4 ${mutedText}`} />
-                        <span className="min-w-0">
-                          {look ? look.words(event.deckName) : event.kind}{" "}
-                          <span className={mutedText}>({copyLabel(event.copy)})</span>
+                        <span className="min-w-0" title={copyLabel(event.copy)}>
+                          {look ? look.words(event.deckName) : event.kind}
                         </span>
                       </span>
                       <span className={`shrink-0 whitespace-nowrap ${mutedText}`}>{shortDate.format(new Date(event.createdAt))}</span>
