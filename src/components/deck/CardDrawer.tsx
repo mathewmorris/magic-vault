@@ -180,11 +180,10 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
   const sheet = useSheetDrag(onClose);
   useScrollLock();
   const input = { deckId, cardId: card.cardId, board: card.board };
-  // Bring copies in step with the collection first (usually nothing to do),
-  // so the drawer never shows a count from before your latest adds.
+  // Bring copies in step with the collection (usually nothing to do). Each
+  // sync is followed by a fresh read, so the drawer catches up with your
+  // latest adds without waiting on a cache to go stale.
   const utils = api.useUtils();
-  // Each sync is followed by a fresh read, so the drawer never shows copies
-  // from before the latest adds (no waiting on a cache to go stale).
   const sync = api.copies.sync.useMutation({
     onSettled: () => void utils.copies.card.invalidate(input),
   });
@@ -192,8 +191,9 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
   useEffect(() => {
     syncRef.current();
   }, []);
-  const synced = sync.isSuccess || sync.isError;
-  const query = api.copies.card.useQuery(input, { enabled: synced });
+  // Load straight away rather than after the sync, so the drawer opens fast;
+  // the sync's fresh read then replaces anything that changed.
+  const query = api.copies.card.useQuery(input);
 
   // Adding the missing copies shows them in the drawer straight away, as
   // copies ready to put in, and then checks with the server.
@@ -307,7 +307,7 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
         </button>
       )}
 
-      {!synced || query.isLoading ? (
+      {query.isLoading ? (
         <p className={`text-sm ${mutedText}`}>Loading your copies...</p>
       ) : query.isError || !data ? (
         <div className="flex flex-col items-start gap-2">

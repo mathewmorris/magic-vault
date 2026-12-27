@@ -234,6 +234,7 @@ test("the owned pill opens a Manage drawer that shows each copy the deck asks fo
       await page.keyboard.press("Escape");
       await picker.selectOption(collection.id);
       await page.getByRole("button", { name: `Manage ${card!.name}` }).first().click();
+      await expect(drawer.getByTestId("drawer-slots")).toContainText("Missing");
       const add = drawer.getByRole("button", { name: `Add 1 ${card!.name} to ${COLLECTION_NAME}` });
       await add.click();
       await expect(drawer.getByTestId("drawer-slots")).not.toContainText("Missing", { timeout: 1000 });
