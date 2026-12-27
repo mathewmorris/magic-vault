@@ -74,10 +74,16 @@ function deckNameFor(cardName: string): string {
 async function pickCard(request: APIRequestContext) {
   for (const name of CANDIDATES) {
     const { items } = await query<{ items: { id: string; name: string }[] }>(request, "card.search", { name, limit: 20 });
-    const card = items.find((item) => item.name === name);
-    if (!card) continue;
-    const owned = await query<Record<string, { anyPrinting: number }>>(request, "card.owned", { cardIds: [card.id] });
-    if ((owned[card.id]?.anyPrinting ?? 0) === 0) return card;
+    const matches = items.filter((item) => item.name === name);
+    if (matches.length === 0) continue;
+    const owned = await query<Record<string, { anyPrinting: number }>>(request, "card.owned", { cardIds: [matches[0]!.id] });
+    if ((owned[matches[0]!.id]?.anyPrinting ?? 0) > 0) continue;
+    // An English printing with a real picture, so the screenshots show the card.
+    for (const match of matches) {
+      const detail = await query<{ lang: string | null; image_status: string }>(request, "card.byId", { id: match.id });
+      if (detail.lang === "en" && detail.image_status !== "placeholder") return match;
+    }
+    return matches[0]!;
   }
   return null;
 }

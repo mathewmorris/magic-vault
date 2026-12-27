@@ -218,13 +218,13 @@ function CardTile({ line, showFrom }: { line: ReviewLine; showFrom: boolean }) {
   const tag = BOARD_TAGS[line.board];
   return (
     <li
-      className="flex w-24 flex-col gap-1 sm:w-28"
+      className="flex w-28 flex-col gap-1 sm:w-36"
       title={`${line.cardName}: your ${[...new Set(line.copies)].join(", ")}`}
       data-testid="placement-card"
     >
       <span className="relative block aspect-[488/680] overflow-hidden rounded-lg bg-gray-100 shadow-sm dark:bg-gray-900">
         {line.image ? (
-          <Image src={line.image} alt={line.cardName} fill sizes="112px" className="object-cover" unoptimized />
+          <Image src={line.image} alt={line.cardName} fill sizes="144px" className="object-cover" unoptimized />
         ) : (
           <span className="flex h-full items-center justify-center p-2 text-center text-xs">{line.cardName}</span>
         )}
