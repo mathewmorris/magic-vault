@@ -133,6 +133,21 @@ test("each printing's page counts only its own copies and says where they are", 
     await page.getByRole("region", { name: "Your copies" }).scrollIntoViewIfNeeded();
     await shot(page, "card-copies-phone");
 
+    // Room to read on Mat's iPhone (his note on PR 215): one side margin, not
+    // two, each printing's facts on their own lines, and buttons a thumb can hit.
+    await page.setViewportSize({ width: 390, height: 699 });
+    const phonePanel = page.getByRole("region", { name: "Your copies" });
+    expect(Math.round((await phonePanel.boundingBox())?.x ?? 0)).toBe(16);
+    const firstRow = phonePanel.getByTestId("printing-copies").first();
+    const nameBox = await firstRow.getByText("This printing", { exact: true }).boundingBox();
+    const countBox = await firstRow.getByText("Own 1", { exact: true }).boundingBox();
+    expect(countBox?.y ?? 0).toBeGreaterThanOrEqual((nameBox?.y ?? 0) + (nameBox?.height ?? 0));
+    expect(countBox?.height ?? 99, "the count stays on one line").toBeLessThan(30);
+    for (const name of ["Add to collection", "Add to deck"]) {
+      expect((await phonePanel.getByRole("button", { name }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
     // The whole page, as tall as it is, on Mat's iPhone and on a desktop.
     if (SHOTS || PRINT_SHOTS) {
       for (const [name, size] of [["phone", { width: 390, height: 699 }], ["desktop", { width: 1440, height: 900 }]] as const) {

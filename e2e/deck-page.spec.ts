@@ -82,6 +82,18 @@ async function addFromPanel(page: Page, name: string, board: string, touch = fal
   await press(adder.getByRole("button", { name: new RegExp(`^Add ${name} \\(.*\\) to ${board}$`) }).first());
 }
 
+/** Deletes the deck from the header: a menu on wide screens, the More sheet on phones. */
+async function deleteFromHeader(page: Page, touch: boolean) {
+  const more = page.getByRole("button", { name: "More actions" });
+  if (touch) {
+    await more.tap();
+    await page.getByRole("dialog", { name: "More actions" }).getByRole("button", { name: "Delete deck" }).tap();
+  } else {
+    await more.click();
+    await page.getByRole("menuitem", { name: "Delete deck" }).click();
+  }
+}
+
 /** Make a deck, fill it, edit it, then delete, recover and destroy it. */
 async function fullRound(page: Page, label: string, problems: string[], touch = false) {
   const deck = await mutate<{ id: string }>(page.request, "deck.create", {
@@ -196,8 +208,7 @@ async function fullRound(page: Page, label: string, problems: string[], touch = 
     await expectAllLoaded(page, problems);
 
     // Delete from the menu, then recover from the banner.
-    await page.getByRole("button", { name: "More actions" }).click();
-    await page.getByRole("menuitem", { name: "Delete deck" }).click();
+    await deleteFromHeader(page, touch);
     await page.waitForURL((url) => url.pathname === "/decks");
     await expect(toasts(page).getByText(/You can recover it from Deleted decks\./)).toBeVisible();
 
@@ -211,8 +222,7 @@ async function fullRound(page: Page, label: string, problems: string[], touch = 
     await expect(page.getByLabel("Lightning Bolt (Sideboard) count")).toHaveText("2");
 
     // Delete again, then for good.
-    await page.getByRole("button", { name: "More actions" }).click();
-    await page.getByRole("menuitem", { name: "Delete deck" }).click();
+    await deleteFromHeader(page, touch);
     await page.waitForURL((url) => url.pathname === "/decks");
     await page.goto(`/deck/${deck.id}`);
     await page.getByRole("button", { name: "Delete permanently" }).click();

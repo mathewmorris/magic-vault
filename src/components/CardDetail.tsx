@@ -64,16 +64,16 @@ function FaceDetails({ face, titleAs = "h2" }: { face: FaceText; titleAs?: "h1" 
         : null;
 
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-950/60 dark:shadow-none">
+    <div className="flex flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm md:gap-3 md:p-4 dark:border-gray-700 dark:bg-gray-950/60 dark:shadow-none">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Title className={titleAs === "h1" ? "text-3xl font-semibold" : "text-xl font-semibold"}>
           {face.name}
         </Title>
         {face.mana_cost && <ManaSymbols cost={face.mana_cost} />}
       </div>
-      {face.type_line && <p className="border-t border-gray-200 pt-3 dark:border-gray-700">{face.type_line}</p>}
+      {face.type_line && <p className="border-t border-gray-200 pt-4 dark:border-gray-700 md:pt-3">{face.type_line}</p>}
       {face.oracle_text && (
-        <div className="flex flex-col gap-2 border-t border-gray-200 pt-3 dark:border-gray-700">
+        <div className="flex flex-col gap-3 border-t border-gray-200 pt-4 leading-relaxed dark:border-gray-700 md:gap-2 md:pt-3 md:leading-normal">
           {splitOracleText(face.oracle_text).map((line, index) => (
             <p key={index}>
               <SymbolText segments={line} />
@@ -91,9 +91,9 @@ function FaceDetails({ face, titleAs = "h2" }: { face: FaceText; titleAs?: "h1" 
 
 function LegalityGrid({ legalities }: { legalities: unknown }) {
   return (
-    <section className="flex flex-col gap-2">
+    <section className="flex flex-col gap-4 md:gap-2">
       <h2 className="text-lg font-semibold">Legality</h2>
-      <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:gap-2">
         {legalityRows(legalities).map(({ key, label, legality }) => (
           <li key={key} className="flex items-center gap-2">
             <span
@@ -122,7 +122,7 @@ function RulingList({ rulings }: { rulings: CardRuling[] }) {
     <>
       <ul className="flex flex-col divide-y divide-gray-200 dark:divide-gray-800">
         {shown.map((ruling, index) => (
-          <li key={index} className="flex flex-col gap-1 py-3 first:pt-0">
+          <li key={index} className="flex flex-col gap-2 py-4 leading-relaxed first:pt-0 md:gap-1 md:py-3 md:leading-normal">
             <p>
               <SymbolText segments={splitSymbols(ruling.comment)} />
             </p>
@@ -159,7 +159,7 @@ function Rulings({ id, initial }: { id: string; initial: CardRuling[] | null }) 
   const rulings = initial ?? query.data;
 
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="rulings-heading" aria-busy={!rulings && !query.isError}>
+    <section className="flex flex-col gap-4 md:gap-3" aria-labelledby="rulings-heading" aria-busy={!rulings && !query.isError}>
       <h2 id="rulings-heading" className="text-lg font-semibold">
         Rulings
         {rulings && rulings.length > 0 && (
@@ -193,7 +193,7 @@ function Rulings({ id, initial }: { id: string; initial: CardRuling[] | null }) 
 /** "Non-foil $1.25 · Foil $4.00", or "No price" for each finish Scryfall has none for. */
 function FinishPriceList({ prices }: { prices: FinishPrice[] }) {
   return (
-    <span className="flex flex-wrap justify-end gap-x-3 text-sm">
+    <span className="flex flex-wrap gap-x-4 gap-y-1 text-sm md:justify-end md:gap-x-3 md:gap-y-0">
       {prices.map(({ finish, cents }) => (
         <span key={finish} className="whitespace-nowrap">
           <span className="text-gray-500 dark:text-gray-400">{finishLabel(finish)}</span>{" "}
@@ -223,7 +223,7 @@ function MarketPrice({ card }: { card: CardDetailData }) {
   const days = new Set(series.flatMap((s) => s.points.map((p) => p.day))).size;
 
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="price-heading">
+    <section className="flex flex-col gap-4 md:gap-3" aria-labelledby="price-heading">
       <h2 id="price-heading" className="text-lg font-semibold">
         Market price
       </h2>
@@ -270,30 +270,33 @@ function PrintingRow({
       ) : (
         <span className="h-[50px] w-[36px] shrink-0 rounded bg-gray-200 dark:bg-gray-800" />
       )}
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span>
-          {printing.set_name ?? printing.name}
-          {printing.set && <span className="ml-1 text-gray-500 dark:text-gray-400">({printing.set.toUpperCase()})</span>}
-          {current && (
-            <span className="ml-2 rounded bg-gray-200 px-1.5 py-0.5 text-xs font-semibold text-gray-800 dark:bg-gray-700 dark:text-gray-200">
-              This printing
-            </span>
-          )}
+      {/* On a phone the prices go under the set, so a long set name isn't squeezed. */}
+      <span className="flex min-w-0 flex-1 flex-col gap-1.5 md:flex-row md:items-center md:gap-3">
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5 md:gap-0">
+          <span>
+            {printing.set_name ?? printing.name}
+            {printing.set && <span className="ml-1 text-gray-500 dark:text-gray-400">({printing.set.toUpperCase()})</span>}
+            {current && (
+              <span className="ml-2 rounded bg-gray-200 px-1.5 py-0.5 text-xs font-semibold text-gray-800 dark:bg-gray-700 dark:text-gray-200">
+                This printing
+              </span>
+            )}
+          </span>
+          {details && <span className="text-sm text-gray-500 dark:text-gray-400">{details}</span>}
         </span>
-        {details && <span className="text-sm text-gray-500 dark:text-gray-400">{details}</span>}
+        <FinishPriceList prices={printingPrices(printing.price?.prices, printing.finishes)} />
       </span>
-      <FinishPriceList prices={printingPrices(printing.price?.prices, printing.finishes)} />
     </>
   );
 
   return (
     <li>
       {current ? (
-        <div className="flex items-center gap-3 py-2" aria-current="page">
+        <div className="flex items-center gap-4 py-4 md:gap-3 md:py-2" aria-current="page">
           {body}
         </div>
       ) : (
-        <Link href={`/card/${printing.id}`} className="flex items-center gap-3 py-2 hover:text-pink-600 dark:hover:text-pink-300">
+        <Link href={`/card/${printing.id}`} className="flex items-center gap-4 py-4 hover:text-pink-600 dark:hover:text-pink-300 md:gap-3 md:py-2">
           {body}
         </Link>
       )}
@@ -362,7 +365,9 @@ export default function CardDetail({
     .join(" · ");
 
   return (
-    <div className="flex flex-col gap-8 px-4 md:flex-row md:items-start">
+    // Below md everything stacks with room to breathe (docs/adr/0002): one side
+    // margin (the layout's own), and more space between sections than inside them.
+    <div className="flex flex-col gap-10 md:flex-row md:items-start md:gap-8 md:px-4">
       <div className="flex flex-col items-center gap-3 md:w-[400px] md:shrink-0">
         {image ? (
           <Image
@@ -395,7 +400,7 @@ export default function CardDetail({
         )}
       </div>
 
-      <div className="flex min-w-0 flex-1 flex-col gap-6">
+      <div className="flex min-w-0 flex-1 flex-col gap-10 md:gap-6">
         {showFaces ? (
           <div className="flex flex-col gap-4">
             <h1 className="text-3xl font-semibold">{card.name}</h1>
@@ -407,7 +412,7 @@ export default function CardDetail({
           <FaceDetails face={card} titleAs="h1" />
         )}
 
-        <div className={`flex flex-col gap-1 text-sm ${mutedText}`}>
+        <div className={`flex flex-col gap-2 text-sm md:gap-1 ${mutedText}`}>
           {card.artist && <p>Illustrated by {card.artist}</p>}
           {setLine && <p>{setLine}</p>}
           <a
