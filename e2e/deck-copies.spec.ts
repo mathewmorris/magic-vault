@@ -300,3 +300,21 @@ test("another printing you own counts, and the deck can switch to it", async ({ 
     await mutate(request, "collection.softDelete", { collectionId: collection.id });
   }
 });
+
+/** Dana's full Commander deck, in every preview database. The tests below only look. */
+const FULL_DECK = "preview-user-deckbuilder--muldrotha-graveyard-value";
+/** Mat's iPhone, with Safari's bars showing. */
+const PHONE = { width: 390, height: 699 };
+const DESKTOP = { width: 1440, height: 900 };
+
+test("pictures: the deck header on a phone and on a desktop", async ({ page }) => {
+  test.skip(!SHOTS && !PRINT_SHOTS, "only takes pictures");
+  await signIn(page, "Dana");
+  for (const [name, size] of [["phone", PHONE], ["desktop", DESKTOP]] as const) {
+    await page.setViewportSize(size);
+    await page.goto(`/deck/${FULL_DECK}`);
+    await expect(page.getByTestId("deck-stats")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await shot(page, `room-deck-${name}`);
+  }
+});

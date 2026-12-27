@@ -16,9 +16,9 @@ const USER = process.env.E2E_USER ?? "Dana";
 test.skip(process.env.E2E_PREVIEW_LOGIN !== "on", "needs the preview test-user login");
 test.skip(process.env.NEXT_PUBLIC_FEATURE_CARD_COPIES_BY_PRINTING === "off", "copies by printing flag is off");
 
-async function shot(page: Page, name: string) {
+async function shot(page: Page, name: string, fullPage = false) {
   if (!SHOTS && !PRINT_SHOTS) return;
-  const image = await page.screenshot({ type: "jpeg", quality: 82, ...(SHOTS ? { path: `${SHOTS}/${name}.jpg` } : {}) });
+  const image = await page.screenshot({ type: "jpeg", quality: 82, fullPage, ...(SHOTS ? { path: `${SHOTS}/${name}.jpg` } : {}) });
   if (PRINT_SHOTS) console.log(`E2E_IMAGE ${name} data:image/jpeg;base64,${image.toString("base64")}`);
 }
 
@@ -132,6 +132,19 @@ test("each printing's page counts only its own copies and says where they are", 
     await expect(page.getByRole("region", { name: "Your copies" }).getByTestId("printing-copies")).toHaveCount(2);
     await page.getByRole("region", { name: "Your copies" }).scrollIntoViewIfNeeded();
     await shot(page, "card-copies-phone");
+
+    // The whole page, as tall as it is, on Mat's iPhone and on a desktop.
+    if (SHOTS || PRINT_SHOTS) {
+      for (const [name, size] of [["phone", { width: 390, height: 699 }], ["desktop", { width: 1440, height: 900 }]] as const) {
+        await page.setViewportSize(size);
+        await page.goto(`/card/${a.id}`);
+        await expect(page.getByRole("region", { name: "Your copies" }).getByTestId("printing-copies")).toHaveCount(2);
+        await page.waitForLoadState("networkidle");
+        await shot(page, `room-card-${name}`, true);
+        await page.getByRole("region", { name: "Your copies" }).evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await shot(page, `room-card-${name}-copies`);
+      }
+    }
 
     expect(realProblems()).toEqual([]);
   } finally {
