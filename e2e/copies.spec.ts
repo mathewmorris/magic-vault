@@ -1,4 +1,4 @@
-import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { test, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 
 // Real copies, step 1 (issue 206), on a preview as a test user. No screens
 // yet, so this drives the copies calls: a fresh collection with 2 copies of a
@@ -202,6 +202,7 @@ test("the owned pill opens a Manage drawer that shows each copy the deck asks fo
     await handle.click();
     await expect(drawer).toHaveAttribute("data-snap", "half");
     const scrollBefore = await page.evaluate(() => window.scrollY);
+    await settled(drawer);
     const grip = await handle.boundingBox();
     expect(grip, "the handle is on screen").toBeTruthy();
     const x = grip!.x + grip!.width / 2;
@@ -217,6 +218,7 @@ test("the owned pill opens a Manage drawer that shows each copy the deck asks fo
     await page.getByRole("button", { name: `Manage ${card!.name}` }).first().click();
     await handle.click();
     await expect(drawer).toHaveAttribute("data-snap", "full");
+    await settled(drawer);
     const top = await handle.boundingBox();
     const topY = top!.y + top!.height / 2;
     await page.mouse.move(x, topY);
@@ -224,6 +226,20 @@ test("the owned pill opens a Manage drawer that shows each copy the deck asks fo
     await page.mouse.move(x, topY + 150, { steps: 10 });
     await page.mouse.up();
     await expect(drawer).toHaveAttribute("data-snap", "half");
+
+    // Adding the missing copy from the drawer shows it there at once, as ready to put in.
+    const bar = page.getByRole("group", { name: "Missing cards" });
+    const picker = bar.getByLabel("Collection for missing cards");
+    if ((await picker.count()) > 0) {
+      await page.keyboard.press("Escape");
+      await picker.selectOption(collection.id);
+      await page.getByRole("button", { name: `Manage ${card!.name}` }).first().click();
+      const add = drawer.getByRole("button", { name: `Add 1 ${card!.name} to ${COLLECTION_NAME}` });
+      await add.click();
+      await expect(drawer.getByTestId("drawer-slots")).not.toContainText("Missing", { timeout: 1000 });
+      await expect(drawer.getByTestId("drawer-strip").getByText("Ready to put in").first()).toBeAttached();
+      await shot(page, "drawer-phone-added");
+    }
 
     // Still nothing placed in a deck.
     expect((await query<Summary>(request, "copies.summary")).placed).toBe(0);
@@ -303,6 +319,13 @@ test("the review puts a free copy into a Built deck, and Undo takes it back out"
     await mutate(request, "collection.softDelete", { collectionId: collection.id });
   }
 });
+
+/** Waits for the drawer's size change to finish, so the handle is where it ends up. */
+async function settled(drawer: Locator) {
+  await drawer.evaluate(async (element) => {
+    await Promise.all(element.getAnimations().map((animation) => animation.finished));
+  });
+}
 
 /** The action id of the latest "placed" event for the card in the deck, from its drawer data. */
 async function lastPlacedAction(request: APIRequestContext, deckId: string, cardId: string): Promise<string> {

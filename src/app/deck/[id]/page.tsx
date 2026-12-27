@@ -232,15 +232,17 @@ export default function DeckPage() {
   const [addingMissing, setAddingMissing] = useState<ReadonlySet<string>>(new Set());
 
   // A need count's one tap: the copies you're short of go to the picked collection.
-  async function addMissing(card: { cardId: string; name: string; finish: Finish; quantity: number }) {
+  async function addMissing(card: { cardId: string; name: string; finish: Finish; quantity: number }): Promise<boolean> {
     const target = collectionTarget.target;
-    if (!target) return;
+    if (!target) return false;
     setAddingMissing((current) => new Set(current).add(card.cardId));
     try {
       const { collectionName } = await collectionTarget.add(target, [card]);
       toast.success(`Added ${card.quantity} ${card.name} to ${collectionName}.`);
+      return true;
     } catch (error) {
       toast.error(mutationErrorMessage(`add ${card.name} to your collection`, error));
+      return false;
     } finally {
       setAddingMissing((current) => {
         const next = new Set(current);
@@ -773,11 +775,11 @@ export default function DeckPage() {
                         ? {
                             to: collectionTarget.targetName,
                             adding: addingMissing.has(managing.cardId),
-                            onAdd: () => {
+                            // The drawer stays open and shows the new copies at once.
+                            onAdd: async () => {
                               const { missing } = managing;
-                              if (!missing) return;
-                              setManaging(null);
-                              void addMissing({ cardId: managing.cardId, name: managing.name, ...missing });
+                              if (!missing) return false;
+                              return addMissing({ cardId: managing.cardId, name: managing.name, ...missing });
                             },
                           }
                         : undefined

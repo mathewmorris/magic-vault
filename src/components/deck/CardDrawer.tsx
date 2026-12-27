@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { iconButton } from "~/components/collection/ui";
@@ -18,7 +18,7 @@ import {
 } from "~/components/copies/icons";
 import { mutedText } from "~/components/home/styles";
 import { api } from "~/utils/api";
-import { copyLabel, groupSlots, summaryLine, type Slot, type SlotGroup } from "~/utils/copies/slots";
+import { copyLabel, groupSlots, showAdded, summaryLine, type Slot, type SlotGroup } from "~/utils/copies/slots";
 import { type DeckBoard } from "~/utils/deck/checkDeck";
 import { type Finish } from "~/utils/price";
 
@@ -37,7 +37,7 @@ type CardDrawerProps = {
    * Today's one-tap add of the missing copies, kept here until the smart
    * adds land (step 4). Left out, there's no add button.
    */
-  addMissing?: { to: string; adding: boolean; onAdd: () => void };
+  addMissing?: { to: string; adding: boolean; onAdd: () => Promise<boolean> };
 };
 
 const BOARD_NAMES: Record<DeckBoard, string> = { commander: "Commander", main: "Main deck", side: "Sideboard" };
@@ -182,13 +182,36 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
   const input = { deckId, cardId: card.cardId, board: card.board };
   // Bring copies in step with the collection first (usually nothing to do),
   // so the drawer never shows a count from before your latest adds.
-  const sync = api.copies.sync.useMutation();
+  const utils = api.useUtils();
+  // Each sync is followed by a fresh read, so the drawer never shows copies
+  // from before the latest adds (no waiting on a cache to go stale).
+  const sync = api.copies.sync.useMutation({
+    onSettled: () => void utils.copies.card.invalidate(input),
+  });
   const syncRef = useRef(sync.mutate);
   useEffect(() => {
     syncRef.current();
   }, []);
   const synced = sync.isSuccess || sync.isError;
-  const query = api.copies.card.useQuery(input, { staleTime: 10_000, enabled: synced });
+  const query = api.copies.card.useQuery(input, { enabled: synced });
+
+  // Adding the missing copies shows them in the drawer straight away, as
+  // copies ready to put in, and then checks with the server.
+  const [justAdded, setJustAdded] = useState(false);
+  async function addMissingNow() {
+    if (!addMissing || !card.missing) return;
+    const { finish, quantity } = card.missing;
+    const before = utils.copies.card.getData(input);
+    if (before) utils.copies.card.setData(input, showAdded(before, { finish, quantity, collectionName: addMissing.to }));
+    setJustAdded(true);
+    const added = await addMissing.onAdd();
+    if (!added) {
+      if (before) utils.copies.card.setData(input, before);
+      setJustAdded(false);
+      return;
+    }
+    sync.mutate();
+  }
 
   useEffect(() => {
     panelRef.current?.focus();
@@ -272,13 +295,13 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
         </div>
       </div>
 
-      {card.missing && addMissing && (
+      {card.missing && addMissing && !justAdded && (
         <button
           type="button"
           className="self-start rounded-full bg-pink-600 px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-pink-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-300 disabled:opacity-50"
           disabled={addMissing.adding}
           aria-label={`Add ${card.missing.quantity} ${card.name} to ${addMissing.to}`}
-          onClick={addMissing.onAdd}
+          onClick={() => void addMissingNow()}
         >
           {addMissing.adding ? "Adding..." : `Add ${card.missing.quantity} missing to ${addMissing.to}`}
         </button>

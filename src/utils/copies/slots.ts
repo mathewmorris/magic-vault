@@ -111,3 +111,36 @@ export function groupSlots(slots: Slot[]): SlotGroup[] {
   }
   return groups;
 }
+
+/**
+ * The drawer's data with copies you just added filling its missing slots, as
+ * copies ready to put in: what the drawer shows the moment you tap Add,
+ * until the server's answer lands.
+ */
+export function showAdded<T extends { cardId: string; slots: Slot[]; counts: Record<Slot["state"], number> }>(
+  data: T,
+  added: { finish: string; quantity: number; collectionName: string },
+): T {
+  let left = Math.max(0, added.quantity);
+  const slots = data.slots.map((slot, index): Slot => {
+    if (slot.state !== "missing" || left === 0) return slot;
+    left -= 1;
+    return {
+      state: "proposed",
+      copy: {
+        copyId: `just-added-${index}`,
+        cardId: data.cardId,
+        setCode: null,
+        collectorNumber: null,
+        finish: added.finish,
+        collectionName: added.collectionName,
+      },
+    };
+  });
+  const filled = Math.max(0, added.quantity) - left;
+  return {
+    ...data,
+    slots,
+    counts: { ...data.counts, missing: data.counts.missing - filled, proposed: data.counts.proposed + filled },
+  };
+}

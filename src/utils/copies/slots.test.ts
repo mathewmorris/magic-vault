@@ -1,6 +1,6 @@
 import { describe, expect, test } from "@jest/globals";
 
-import { buildSlots, copyLabel, groupSlots, slotCounts, summaryLine, type SlotCopy } from "./slots";
+import { buildSlots, copyLabel, groupSlots, showAdded, slotCounts, summaryLine, type SlotCopy } from "./slots";
 
 const copy = (copyId: string, extra: Partial<SlotCopy> = {}): SlotCopy => ({
   copyId,
@@ -87,5 +87,22 @@ describe("groupSlots", () => {
       ],
     });
     expect(groupSlots(slots)).toHaveLength(2);
+  });
+});
+
+describe("showAdded", () => {
+  test("fills missing slots with ready-to-put-in copies right away", () => {
+    const slots = buildSlots({ count: 3, proxies: 0, here: [copy("a")], proposedHere: [], elsewhere: [] });
+    const data = { cardId: "bolt-m10", slots, counts: slotCounts(slots) };
+    const shown = showAdded(data, { finish: "foil", quantity: 2, collectionName: "Trade Binder" });
+    expect(shown.slots.map((slot) => slot.state)).toEqual(["here", "proposed", "proposed"]);
+    expect(shown.counts).toMatchObject({ here: 1, proposed: 2, missing: 0 });
+    expect(shown.slots[1]).toMatchObject({ copy: { finish: "foil", collectionName: "Trade Binder" } });
+  });
+
+  test("never fills more than what's missing", () => {
+    const slots = buildSlots({ count: 2, proxies: 0, here: [copy("a")], proposedHere: [], elsewhere: [] });
+    const shown = showAdded({ cardId: "bolt-m10", slots, counts: slotCounts(slots) }, { finish: "nonfoil", quantity: 3, collectionName: "Binder" });
+    expect(shown.counts).toMatchObject({ here: 1, proposed: 1, missing: 0 });
   });
 });

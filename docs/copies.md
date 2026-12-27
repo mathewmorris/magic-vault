@@ -42,7 +42,7 @@ N.B. The review shows pictures, not sentences: each deck has its art, a "collect
 
 The drawer shows the card's picture and a strip of small cards, one per copy the deck asks for, coloured and iconed by what fills it (in deck, ready to put in, proxy, other deck, missing). Lines that read the same fold into one ("2× Not owned"). Empty sections are left out.
 
-On phones the drawer is a bottom sheet that works like the ones in Maps: drag the handle up for full height, down to shrink it, and further down to close it. A tap on the handle (or Enter on it) switches between half and full. The page behind is dimmed and doesn't scroll while it's open.
+On phones the drawer is a bottom sheet that works like the ones in Maps: drag the handle up for full height, down to shrink it, and further down to close it. A tap on the handle (or Enter on it) switches between half and full. The page behind is dimmed and doesn't scroll while it's open. **Add N missing** in the drawer keeps it open and shows the new copies right away as ready to put in, then checks with the server.
 
 ## Data
 
