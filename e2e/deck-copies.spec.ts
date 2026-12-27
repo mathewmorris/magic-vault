@@ -360,7 +360,7 @@ test("on a phone, Add cards and More reach everything the wide header does", asy
   for (const { id: look } of [...THEMES].reverse()) {
     await page.context().addCookies([
       { name: THEME_COOKIE, value: look, url: base },
-      { name: MODE_COOKIE, value: "dark", url: base },
+      { name: MODE_COOKIE, value: "light", url: base },
     ]);
     for (const width of [375, PHONE.width]) {
       await page.setViewportSize({ ...PHONE, width });

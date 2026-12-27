@@ -121,7 +121,7 @@ function CopiesByPrinting({ cardId }: { cardId: string }) {
                   {isCurrent && <span className={mutedText}>{` (${printingName(row)})`}</span>}
                   <span className={mutedText}>
                     <span className="hidden md:inline">{" · "}</span>
-                    {printingCopiesLabel(row)}
+                    <span data-testid="printing-count">{printingCopiesLabel(row)}</span>
                   </span>
                 </span>
                 <PrintingPlaces places={row.places} />

@@ -277,7 +277,7 @@ function PrintingRow({
             {printing.set_name ?? printing.name}
             {printing.set && <span className="ml-1 text-gray-500 dark:text-gray-400">({printing.set.toUpperCase()})</span>}
             {current && (
-              <span className="ml-2 rounded bg-gray-200 px-1.5 py-0.5 text-xs font-semibold text-gray-800 dark:bg-gray-700 dark:text-gray-200">
+              <span className="ml-2 inline-block whitespace-nowrap rounded bg-gray-200 px-1.5 py-0.5 text-xs font-semibold text-gray-800 dark:bg-gray-700 dark:text-gray-200">
                 This printing
               </span>
             )}
