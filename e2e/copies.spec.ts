@@ -213,6 +213,18 @@ test("the owned pill opens a Manage drawer that shows each copy the deck asks fo
     await expect(drawer).toBeHidden();
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
 
+    // From full height, a short drag down brings it back to half.
+    await page.getByRole("button", { name: `Manage ${card!.name}` }).first().click();
+    await handle.click();
+    await expect(drawer).toHaveAttribute("data-snap", "full");
+    const top = await handle.boundingBox();
+    const topY = top!.y + top!.height / 2;
+    await page.mouse.move(x, topY);
+    await page.mouse.down();
+    await page.mouse.move(x, topY + 150, { steps: 10 });
+    await page.mouse.up();
+    await expect(drawer).toHaveAttribute("data-snap", "half");
+
     // Still nothing placed in a deck.
     expect((await query<Summary>(request, "copies.summary")).placed).toBe(0);
   } finally {
