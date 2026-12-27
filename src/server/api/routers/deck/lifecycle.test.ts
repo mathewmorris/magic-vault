@@ -87,6 +87,22 @@ describe("deck page procedures", () => {
             expect(prismaMock.cardsOnDecks.upsert).not.toHaveBeenCalled();
         });
 
+        test("refuses a second commander that doesn't pair, and moves nothing", async () => {
+            const commander = (id: string) => buildCard({ id, name: id, type_line: "Legendary Creature", oracle_text: "Flying", card_faces: null });
+            prismaMock.deck.findUnique.mockResolvedValue(buildDeck({ format: "commander" }));
+            prismaMock.cardsOnDecks.findUnique.mockResolvedValue(buildEntry({ count: 1 }));
+            prismaMock.cardsOnDecks.findMany.mockResolvedValue([buildEntry({ cardId: "atraxa", board: "commander", count: 1 })]);
+            prismaMock.card.findMany.mockResolvedValue([commander("atraxa"), commander("bolt")]);
+
+            await expect(
+                authedCaller().deck.moveCard({ deckId, cardId: "bolt", from: "main", to: "commander" })
+            ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+            expect(prismaMock.cardsOnDecks.delete).not.toHaveBeenCalled();
+            expect(prismaMock.cardsOnDecks.update).not.toHaveBeenCalled();
+            expect(prismaMock.cardsOnDecks.upsert).not.toHaveBeenCalled();
+        });
+
         test("still moves leftover sideboard cards into a Commander deck", async () => {
             prismaMock.deck.findUnique.mockResolvedValue(buildDeck({ format: "commander" }));
             prismaMock.cardsOnDecks.findUnique.mockResolvedValue(buildEntry({ board: "side", count: 1 }));

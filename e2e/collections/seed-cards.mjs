@@ -42,6 +42,9 @@ const NAMES = [
   "The One Ring",
   // A double-faced card, for the deck page's flip (e2e/deck-card-views.spec.ts).
   "Delver of Secrets",
+  // A Partner pair, for two commanders (e2e/deck-page.spec.ts).
+  "Thrasios, Triton Hero",
+  "Tymna the Weaver",
 ];
 
 async function scryfall(url, tries = 5) {

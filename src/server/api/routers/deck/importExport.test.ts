@@ -108,6 +108,32 @@ describe("deck import and export procedures", () => {
       expect(result.totals).toEqual({ commander: 1, main: 3, side: 0 });
     });
 
+    test("a second commander that doesn't pair up is left out, with the reason", async () => {
+      prismaMock.deck.findUnique.mockResolvedValue({ ...deck, format: "commander" });
+      prismaMock.card.findMany.mockResolvedValue([
+        { ...solRing, type_line: "Artifact", oracle_text: "{T}: Add {C}{C}." },
+        { ...ragavan, type_line: "Legendary Creature — Monkey Pirate", oracle_text: "Dash {1}{R}" },
+        duress,
+      ]);
+
+      const result = await caller().deck.previewImport({
+        deckId,
+        text: "Commander\n1 Ragavan, Nimble Pilferer\n1 Sol Ring\n\nDeck\n1 Duress\n",
+      });
+
+      expect(result.matched.map(({ board, card }) => `${board}:${card.name}`)).toEqual([
+        "commander:Ragavan, Nimble Pilferer",
+        "main:Duress",
+      ]);
+      expect(result.unmatched).toEqual([
+        {
+          lineNumber: 3,
+          raw: "1 Sol Ring",
+          reason: expect.stringMatching(/^Ragavan, Nimble Pilferer is already the commander\..*so this line is left out$/) as string,
+        },
+      ]);
+    });
+
     test("matches a foil line even when the printing has no foil", async () => {
       prismaMock.card.findMany.mockResolvedValue([duress]);
 
@@ -150,6 +176,7 @@ describe("deck import and export procedures", () => {
 
     test("a Commander deck doesn't import sideboard lines", async () => {
       prismaMock.deck.findUnique.mockResolvedValue({ ...deck, format: "commander" });
+      prismaMock.cardsOnDecks.findMany.mockResolvedValue([]);
 
       const result = await caller().deck.applyImport({ deckId, text: LIST, mode: "add" });
 

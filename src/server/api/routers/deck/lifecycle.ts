@@ -2,7 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { protectedProcedure } from "~/server/api/trpc";
-import { assertBoardAllowed, verifyDeckOwnership } from "~/server/api/util";
+import { assertBoardAllowed, assertCommanderAllowed, verifyDeckOwnership } from "~/server/api/util";
 import { DECK_BOARDS } from "~/utils/deck/checkDeck";
 import { cardFinishes, defaultFinish, isFinish } from "~/utils/price";
 
@@ -51,6 +51,8 @@ export const deckPageProcedures = {
         }
 
         const moving = Math.min(input.count ?? source.count, source.count);
+        await assertCommanderAllowed(tx, deck, input.to, [{ cardId: input.cardId, count: moving }]);
+
         // Proxies go with the card when all of it moves; a split leaves them
         // where they were (read as at most the copies left).
         const movingProxies = moving >= source.count ? source.proxies : 0;

@@ -52,6 +52,11 @@ function deckLabel(name: string | null | undefined) {
 const PROBLEMS_ID = "deck-problems";
 
 
+type RouterError = { data?: { code?: string } | null };
+
+/** The server said no for a reason worth reading, like a full commander zone. It shows as a toast, near the card. */
+const isRefusal = (error: RouterError | null) => error?.data?.code === "BAD_REQUEST";
+
 export default function DeckPage() {
   const router = useRouter();
   const params = useParams<{ id: string }>();
@@ -166,7 +171,10 @@ export default function DeckPage() {
 
   const addCard = api.deck.addCard.useMutation({
     onMutate: ({ cardId, board }) => changeCachedCount(cardId, board ?? "main", 1),
-    onError: (_error, _input, context) => rollback(context),
+    onError: (error, _input, context) => {
+      rollback(context);
+      if (isRefusal(error)) toast.error(error.message);
+    },
     onSettled: () => refreshDeck(),
   });
 
@@ -178,7 +186,10 @@ export default function DeckPage() {
 
   const moveCard = api.deck.moveCard.useMutation({
     onMutate: ({ cardId, from, to }) => moveCached(cardId, from, to),
-    onError: (_error, _input, context) => rollback(context),
+    onError: (error, _input, context) => {
+      rollback(context);
+      if (isRefusal(error)) toast.error(error.message);
+    },
     onSettled: () => refreshDeck(),
   });
 
@@ -372,8 +383,9 @@ export default function DeckPage() {
   const owned = ownershipQuery.data?.totals;
   // Name and notes errors show next to their fields, and delete, recover and
   // permanent delete errors show as toasts, so they aren't repeated here.
+  const broke = <E extends RouterError>(error: E | null) => (isRefusal(error) ? null : error);
   const actionError =
-    addCard.error ?? removeCard.error ?? moveCard.error ?? setFinish.error ?? setProxies.error ?? setBuilt.error ?? setFormat.error;
+    broke(addCard.error) ?? removeCard.error ?? broke(moveCard.error) ?? setFinish.error ?? setProxies.error ?? setBuilt.error ?? setFormat.error;
 
   function openImport() {
     setImporting(true);

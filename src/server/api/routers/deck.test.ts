@@ -388,9 +388,25 @@ describe("deck procedures", () => {
             });
         });
 
+        test("refuses a second commander that doesn't pair, and adds nothing", async () => {
+            const commander = (id: string) => buildCard({ id, name: id, type_line: "Legendary Creature", oracle_text: "Flying", card_faces: null });
+            prismaMock.deck.findUnique.mockResolvedValue({ ...deck, format: "commander" });
+            prismaMock.card.findUnique.mockResolvedValue(commander("krenko"));
+            prismaMock.cardsOnDecks.findMany.mockResolvedValue([buildEntry({ cardId: "atraxa", board: "commander", count: 1 })]);
+            prismaMock.card.findMany.mockResolvedValue([commander("atraxa"), commander("krenko")]);
+
+            await expect(
+                authedCaller().deck.addCard({ deckId, cardId: "krenko", board: "commander" })
+            ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+            expect(prismaMock.cardsOnDecks.upsert).not.toHaveBeenCalled();
+        });
+
         test("adds to the board it's given", async () => {
             prismaMock.card.findUnique.mockResolvedValue(buildCard({ id: "atraxa" }));
             prismaMock.cardsOnDecks.upsert.mockResolvedValue(buildEntry({ cardId: "atraxa", board: "commander" }));
+            prismaMock.cardsOnDecks.findMany.mockResolvedValue([]);
+            prismaMock.card.findMany.mockResolvedValue([]);
 
             await authedCaller().deck.addCard({ deckId, cardId: "atraxa", board: "commander" });
 
@@ -468,6 +484,25 @@ describe("deck procedures", () => {
     });
 
     describe("setCount", () => {
+        test("refuses raising the commander to two copies, but can still lower it", async () => {
+            const krenko = buildCard({ id: "krenko", name: "Krenko", type_line: "Legendary Creature", oracle_text: "Flying", card_faces: null });
+            const zone = buildEntry({ cardId: "krenko", board: "commander", count: 1 });
+            prismaMock.deck.findUnique.mockResolvedValue(buildDeck({ format: "commander" }));
+            prismaMock.cardsOnDecks.findUnique.mockResolvedValue(zone);
+            prismaMock.cardsOnDecks.findMany.mockResolvedValue([zone]);
+            prismaMock.card.findUnique.mockResolvedValue(krenko);
+            prismaMock.card.findMany.mockResolvedValue([krenko]);
+            const setTo = (count: number) =>
+                authedCaller().deck.setCount({ deckId, cardId: "krenko", board: "commander", count });
+
+            await expect(setTo(2)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+            expect(prismaMock.cardsOnDecks.upsert).not.toHaveBeenCalled();
+
+            // An old deck already holding three can come down to two.
+            prismaMock.cardsOnDecks.findUnique.mockResolvedValue({ ...zone, count: 3 });
+            await expect(setTo(2)).resolves.toEqual({ removed: false });
+        });
+
         test("sets the count, adding the card if it isn't on the board yet", async () => {
             prismaMock.card.findUnique.mockResolvedValue(buildCard({ id: "bolt" }));
             prismaMock.cardsOnDecks.upsert.mockResolvedValue(buildEntry({ cardId: "bolt", count: 4 }));

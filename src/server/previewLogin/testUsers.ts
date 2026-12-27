@@ -113,6 +113,15 @@ const MULDROTHA_100: DeckLine[] = [
   deckCard("Swamp", 8),
 ];
 
+/** A legal deck with two commanders: a Partner pair. The rest is the Muldrotha deck, one Forest short. */
+const PARTNERS_100: DeckLine[] = [
+  deckCard("Thrasios, Triton Hero", 1, "commander"),
+  deckCard("Tymna the Weaver", 1, "commander"),
+  ...MULDROTHA_100.filter((line) => line.board !== "commander").map((line) =>
+    line.name === "Forest" ? { ...line, count: line.count - 1 } : line,
+  ),
+];
+
 /**
  * The only accounts the preview login can sign in as. Ids and emails are
  * fixed, and the emails use the reserved .invalid domain, so no real person
@@ -176,7 +185,7 @@ export const TEST_USERS: readonly TestUser[] = [
     id: "preview-user-deckbuilder",
     name: "Dana Deckbuilder",
     email: "dana@preview.magic-vault.invalid",
-    blurb: "One staples binder and four decks: two Commander (one a full 100), Modern and Pauper.",
+    blurb: "One staples binder and five decks: three Commander (two a full 100, one with partners), Modern and Pauper.",
     collections: [
       {
         name: "Deck staples",
@@ -224,6 +233,13 @@ export const TEST_USERS: readonly TestUser[] = [
         format: "commander",
         description: "All 100 cards. Everything in the graveyard is a second chance.",
         cards: MULDROTHA_100,
+        topUp: true,
+      },
+      {
+        name: "Thrasios and Tymna",
+        format: "commander",
+        description: "Two commanders, because both cards have Partner.",
+        cards: PARTNERS_100,
         topUp: true,
       },
       {

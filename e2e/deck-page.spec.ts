@@ -319,6 +319,70 @@ async function noSideboardRound(page: Page, label: string, problems: () => strin
   }
 }
 
+/**
+ * The commander zone holds one commander, or two that pair up (issue 210).
+ * Two partners go in, a third card is refused and stays where it was.
+ */
+async function commanderZoneRound(page: Page, label: string) {
+  const request = page.request;
+  const deck = await mutate<{ id: string }>(request, "deck.create", { name: `E2E ${label}`, format: "commander" });
+
+  try {
+    for (const name of ["Thrasios, Triton Hero", "Tymna the Weaver", "Lightning Bolt"]) {
+      await mutate(request, "deck.addCard", { deckId: deck.id, cardId: await cardId(request, name), board: "main" });
+    }
+    await page.goto(`/deck/${deck.id}`);
+    const toCommander = (name: string) =>
+      page.getByLabel(`Move ${name} (Main deck)`).selectOption({ label: "Commander" });
+
+    for (const name of ["Thrasios, Triton Hero", "Tymna the Weaver"]) {
+      await toCommander(name);
+      await expect(page.getByLabel(`${name} (Commander) count`)).toHaveText("1");
+      await page.waitForLoadState("networkidle");
+    }
+
+    await toCommander("Lightning Bolt");
+    await expect(
+      toasts(page).getByText("This deck already has two commanders, so Lightning Bolt can't be one too."),
+    ).toBeVisible();
+    await expect(page.getByLabel("Lightning Bolt (Main deck) count")).toHaveText("1");
+    await expect(page.getByLabel("Lightning Bolt (Commander) count")).toHaveCount(0);
+    await shot(page, `${label}-refused`);
+
+    await page.reload();
+    await expect(page.getByLabel("Lightning Bolt (Main deck) count")).toHaveText("1");
+    await expect(page.getByLabel("Tymna the Weaver (Commander) count")).toHaveText("1");
+  } finally {
+    if (await deckExists(request, deck.id)) {
+      await mutate(request, "deck.softDelete", { deckId: deck.id });
+      await mutate(request, "deck.destroy", { deckId: deck.id });
+    }
+  }
+}
+
+test.describe("commander zone", () => {
+  for (const [size, viewport] of [
+    ["desktop", { width: 1440, height: 900 }],
+    ["phone", { width: 390, height: 844 }],
+  ] as const) {
+    test(`takes a Partner pair and refuses a third card (${size})`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await signIn(page, "Dana");
+      await commanderZoneRound(page, `commander-zone-${size}`);
+    });
+  }
+
+  test("Dana's seeded deck has two commanders and no complaint about them", async ({ page }) => {
+    await signIn(page, "Dana");
+    await page.goto("/decks");
+    await page.getByRole("link", { name: /Thrasios and Tymna/ }).first().click();
+    await page.waitForURL(/\/deck\/(?!create)/);
+    await expect(page.getByLabel("Thrasios, Triton Hero (Commander) count")).toHaveText("1");
+    await expect(page.getByLabel("Tymna the Weaver (Commander) count")).toHaveText("1");
+    await expect(page.getByText(/can't be commanders together/)).toHaveCount(0);
+  });
+});
+
 test.describe("no sideboard in Commander", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 

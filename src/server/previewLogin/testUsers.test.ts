@@ -19,6 +19,16 @@ describe("TEST_USERS", () => {
   });
 });
 
+test("the two-commander deck is a full 100 cards with a pair on the commander board", () => {
+  const deck = findTestUser("preview-user-deckbuilder")!.decks.find(({ name }) => name === "Thrasios and Tymna")!;
+
+  expect(deck.cards.reduce((total, line) => total + line.count, 0)).toBe(100);
+  expect(deck.cards.filter((line) => line.board === "commander").map((line) => line.name)).toEqual([
+    "Thrasios, Triton Hero",
+    "Tymna the Weaver",
+  ]);
+});
+
 describe("findTestUser", () => {
   test("finds only the fixed ids", () => {
     expect(findTestUser("preview-user-vintage")?.name).toBe("Vic Vintage");
@@ -58,7 +68,10 @@ describe("ensureTestUser", () => {
   test("leaves an existing test user alone", async () => {
     const prisma = mockDeep<PrismaClient>();
     prisma.user.findUnique.mockResolvedValue({ email: dana.email } as never);
-    prisma.deck.findMany.mockResolvedValue([{ id: "renamed", name: "Muldrotha Graveyard Value" }] as never);
+    prisma.deck.findMany.mockResolvedValue([
+      { id: "renamed", name: "Muldrotha Graveyard Value" },
+      { id: "renamed-too", name: "Thrasios and Tymna" },
+    ] as never);
 
     await ensureTestUser(prisma, dana);
 
@@ -69,7 +82,7 @@ describe("ensureTestUser", () => {
   test("gives an existing test user a topUp deck they don't have", async () => {
     const prisma = mockDeep<PrismaClient>();
     prisma.user.findUnique.mockResolvedValue({ email: dana.email } as never);
-    prisma.deck.findMany.mockResolvedValue([]);
+    prisma.deck.findMany.mockResolvedValue([{ id: "have", name: "Thrasios and Tymna" }] as never);
     prisma.card.findMany.mockResolvedValue([
       { id: "muldrotha", name: "Muldrotha, the Gravetide", finishes: ["nonfoil"], released_at: "2018-06-08", price: null },
       { id: "forest", name: "Forest", finishes: ["nonfoil"], released_at: "2024-01-01", price: null },
@@ -123,7 +136,7 @@ describe("ensureTestUser", () => {
     expect(data.id).toBe(dana.id);
     expect(data.email).toBe(dana.email);
     expect(data.collections.create.map((c) => c.name)).toEqual(["Deck staples"]);
-    expect(data.decks.create.map((d) => d.name)).toEqual(["Atraxa Superfriends", "Mono-Red Burn", "Muldrotha Graveyard Value", "Izzet Tempo"]);
+    expect(data.decks.create.map((d) => d.name)).toEqual(["Atraxa Superfriends", "Mono-Red Burn", "Muldrotha Graveyard Value", "Thrasios and Tymna", "Izzet Tempo"]);
     expect(data.decks.create[0]!.cardEntries.create).toContainEqual({ cardId: "atraxa", board: "commander", count: 1 });
     // Cards the database doesn't have are skipped.
     expect(data.collections.create[0]!.cardEntries.create).toEqual([{ cardId: "bolt", finish: "nonfoil", count: 4 }]);

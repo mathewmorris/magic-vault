@@ -3,6 +3,8 @@
  * run the same on the server and in the browser.
  */
 
+import { canShareCommandZone, limitsCommanders } from "./commanderPair";
+
 export const DECK_BOARDS = ["main", "side", "commander"] as const;
 export type DeckBoard = (typeof DECK_BOARDS)[number];
 
@@ -97,6 +99,8 @@ export type DeckCheckCard = {
   legalities: Record<string, string> | null;
   color_identity: string[] | null;
   oracle_text: string | null;
+  /** For the text of two-faced cards. */
+  card_faces?: unknown;
   count: number;
   board: DeckBoard;
 };
@@ -111,6 +115,7 @@ export type DeckProblem = { message: string } & (
   | { kind: "deck_wrong_size"; count: number; expected: number }
   | { kind: "sideboard_too_large"; count: number; max: number }
   | { kind: "commander_count"; count: number; min: number; max?: number }
+  | { kind: "commander_pair"; cardNames: [string, string] }
   | { kind: "color_identity"; cardName: string; outside: string[] }
 );
 
@@ -284,6 +289,15 @@ export function checkDeck(format: string, cards: DeckCheckCard[]): DeckProblem[]
       });
     }
 
+    const [first, second] = commanders;
+    if (limitsCommanders(format) && count === 2 && first && second && canShareCommandZone(first, second) === false) {
+      problems.push({
+        kind: "commander_pair",
+        cardNames: [first.name, second.name],
+        message: `${first.name} and ${second.name} can't be commanders together`,
+      });
+    }
+
     // Only check color identity once every commander's identity is known.
     if (commanders.length > 0 && commanders.every((card) => card.color_identity)) {
       const allowed = new Set(commanders.flatMap((card) => card.color_identity ?? []));
@@ -332,6 +346,7 @@ export function toDeckCheckCard(
     oracle_text: string | null;
     legalities: unknown;
     color_identity: unknown;
+    card_faces?: unknown;
   },
   count: number,
   board: DeckBoard,
@@ -342,6 +357,7 @@ export function toDeckCheckCard(
     oracle_text: card.oracle_text,
     legalities: stringRecord(card.legalities),
     color_identity: stringArray(card.color_identity),
+    ...(card.card_faces === undefined ? {} : { card_faces: card.card_faces }),
     count,
     board,
   };

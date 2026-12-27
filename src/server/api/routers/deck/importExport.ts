@@ -3,9 +3,11 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { protectedProcedure } from "~/server/api/trpc";
-import { verifyDeckOwnership, verifyDeckReadAccess } from "~/server/api/util";
+import { assertCommanderAllowed, verifyDeckOwnership, verifyDeckReadAccess } from "~/server/api/util";
+import { commanderCardSelect } from "~/server/api/util/assertCommanderAllowed";
 import { matchImportRows, smallImage, type ImportCard } from "~/server/collectionImport";
 import { parseBoard, sideboardRefusal, type DeckBoard } from "~/utils/deck/checkDeck";
+import { commanderRefusal, limitsCommanders, type CommanderCard } from "~/utils/deck/commanderPair";
 import { DECK_EXPORT_FORMATS, exportDeck } from "~/utils/deck/deckExport";
 import { parseDeckList, type ParsedDeckList } from "~/utils/deck/deckList";
 import { ImportParseError, MAX_IMPORT_ROWS, MAX_IMPORT_TEXT_LENGTH } from "~/utils/import/types";
@@ -31,7 +33,8 @@ interface ReadDeckList {
  *
  * In a format with no sideboard (Commander, Brawl, Oathbreaker), lines that
  * would land on the sideboard (Sideboard, Maybeboard, "SB:") are moved from
- * matched to unmatched with the reason, so they're shown as left out.
+ * matched to unmatched with the reason, so they're shown as left out. So are
+ * commander lines past the first that can't share the commander zone.
  */
 async function readDeckList(
   prisma: Pick<PrismaClient, "card">,
@@ -62,7 +65,16 @@ async function readDeckList(
   );
 
   const boardOf = (lineNumber: number) => boards.get(lineNumber) ?? "main";
-  return { parsed, result: leaveOutSideboard(result, boardOf, format), boardOf };
+  const allowed = leaveOutSideboard(result, boardOf, format);
+  const commanders = allowed.matched.filter(({ row }) => boardOf(row.lineNumber) === "commander");
+  if (commanders.length < 2 && !commanders.some(({ row }) => row.quantity > 1)) return { parsed, result: allowed, boardOf };
+
+  const cards = await prisma.card.findMany({
+    where: { id: { in: commanders.map(({ card }) => card.id) } },
+    select: commanderCardSelect,
+  });
+  const byId = new Map<string, CommanderCard>(cards.map((card) => [card.id, card]));
+  return { parsed, result: leaveOutCommanders(allowed, boardOf, format, byId), boardOf };
 }
 
 /** Moves sideboard lines to unmatched when the deck's format has no sideboard. */
@@ -84,6 +96,35 @@ export function leaveOutSideboard<C extends MatchCard>(
       ...onSide.map(({ row }) => ({ row, reason: `${refusal}, so sideboard and maybeboard lines are left out` })),
     ],
   };
+}
+
+/** Moves commander lines there's no room for to unmatched. The first ones in the list win. */
+export function leaveOutCommanders<C extends MatchCard>(
+  result: MatchResult<C>,
+  boardOf: (lineNumber: number) => DeckBoard,
+  format: string,
+  cardsById: ReadonlyMap<string, CommanderCard>,
+): MatchResult<C> {
+  if (!limitsCommanders(format)) return result;
+
+  const zone: CommanderCard[] = [];
+  const kept: MatchResult<C> = { matched: [], unmatched: [...result.unmatched] };
+  for (const match of result.matched) {
+    const card = cardsById.get(match.card.id);
+    if (boardOf(match.row.lineNumber) !== "commander" || !card) {
+      kept.matched.push(match);
+      continue;
+    }
+    const reason =
+      match.row.quantity > 1 ? "Only one copy of a card can be the commander" : commanderRefusal(format, zone, card);
+    if (reason) {
+      kept.unmatched.push({ row: match.row, reason: `${reason}, so this line is left out` });
+    } else {
+      kept.matched.push(match);
+      zone.push(card);
+    }
+  }
+  return kept;
 }
 
 export interface DeckImportEntry {
@@ -191,6 +232,12 @@ export const deckImportExportProcedures = {
           code: "BAD_REQUEST",
           message: "Nothing in that list matched a card, so there's nothing to import.",
         });
+      }
+
+      // "replace" empties the zone first, and the list alone was checked above.
+      if (input.mode === "add") {
+        const commanders = entries.filter((entry) => entry.board === "commander");
+        if (commanders.length > 0) await assertCommanderAllowed(ctx.prisma, deck, "commander", commanders);
       }
 
       const writes: Prisma.PrismaPromise<unknown>[] = [];

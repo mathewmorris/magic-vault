@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
-import { assertBoardAllowed, isDeckShared, verifyDeckOwnership, verifyDeckReadAccess } from "~/server/api/util";
+import { assertBoardAllowed, assertCommanderAllowed, isDeckShared, verifyDeckOwnership, verifyDeckReadAccess } from "~/server/api/util";
 import { isFeatureEnabled } from "~/utils/featureFlags";
 import { deckImportExportProcedures } from "./deck/importExport";
 import { DECK_BOARDS, DECK_FORMATS, parseBoard } from "~/utils/deck/checkDeck";
@@ -226,6 +226,8 @@ export const deckRouter = createTRPCRouter({
         });
       }
 
+      await assertCommanderAllowed(ctx.prisma, deck, input.board, [{ cardId: card.id, count: 1 }]);
+
       return ctx.prisma.cardsOnDecks.upsert({
         where: {
           deckId_cardId_board: {
@@ -288,11 +290,15 @@ export const deckRouter = createTRPCRouter({
         return { removed: true };
       }
 
-      // A sideboard the format doesn't have can only shrink: cards left there
-      // from before can be taken off, never added to.
-      if (input.board === "side") {
+      // A sideboard the format doesn't have, or a full commander zone, can
+      // only shrink: cards there from before can be taken off, never added to.
+      if (input.board !== "main") {
         const existing = await ctx.prisma.cardsOnDecks.findUnique({ where: { deckId_cardId_board: key } });
-        if (!existing || input.count > existing.count) assertBoardAllowed(deck.format, input.board);
+        const more = input.count - (existing?.count ?? 0);
+        if (more > 0) {
+          assertBoardAllowed(deck.format, input.board);
+          await assertCommanderAllowed(ctx.prisma, deck, input.board, [{ cardId: input.cardId, count: more }]);
+        }
       }
 
       const card = await ctx.prisma.card.findUnique({

@@ -269,6 +269,21 @@ describe("checkDeck", () => {
       ]);
     });
 
+    test("flags two commanders whose cards don't pair up", () => {
+      const two = [
+        commander({ name: "Thrasios, Triton Hero", oracle_text: "Partner (You can have two commanders if both have partner.)" }),
+        commander({ name: "Muldrotha, the Gravetide", oracle_text: "During each of your turns, ..." }),
+      ];
+
+      expect(checkDeck("commander", [...two, ...singletons(98)])).toStrictEqual([
+        {
+          kind: "commander_pair",
+          cardNames: ["Thrasios, Triton Hero", "Muldrotha, the Gravetide"],
+          message: "Thrasios, Triton Hero and Muldrotha, the Gravetide can't be commanders together",
+        },
+      ]);
+    });
+
     test("flags three commanders", () => {
       const three = [commander({ name: "A" }), commander({ name: "B" }), commander({ name: "C" })];
 
