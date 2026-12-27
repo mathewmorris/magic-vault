@@ -57,6 +57,17 @@ Same flag. A deck and your copies now change together, in one server call under 
 
 The pill's text still counts the way it did before copies (step 4 or later changes that).
 
+## The magic drawer (issue 207)
+
+Behind its own flag, `magicDrawer` (`NEXT_PUBLIC_FEATURE_MAGIC_DRAWER`), on top of `copyTracking`. The Manage drawer slides open, from the side or up from the bottom on a phone, where you can also swipe it down to close. Every version of the card you own fans out like a hand of cards, one per printing and finish, with a count on the piles.
+
+- Tap a version to see its price, for that exact printing and finish, and where its copies are.
+- **Put in this deck** uses a free copy. **Move here from [deck]** takes one from another deck. When every slot is filled, **Swap in for [version]** sends that copy back to your collection. All three have Undo.
+- The fan takes the place of the "Your other copies" list.
+- With "reduce motion" on, nothing slides.
+
+`src/utils/copies/piles.ts` makes the piles and decides what a tap does.
+
 ## Data
 
 - `CardCopy`: user, collection, printing (`cardId`), finish, condition, language, the deck and board it sits in (if any), and `leftAt`.

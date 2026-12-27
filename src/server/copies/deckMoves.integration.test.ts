@@ -209,6 +209,41 @@ describe("picking a copy in the drawer", () => {
     expect(await caller.copies.undoMove({ actionId: move.actionId })).toEqual({ moved: 0 });
   });
 
+  test("the drawer gets each copy's own picture and its price in that finish", async () => {
+    const { deck, caller } = await setup([{ cardId: "bolt-m10", finish: "foil" }, { cardId: "bolt-m10" }]);
+    await prisma.card.update({
+      where: { id: "bolt-m10" },
+      data: { image_uris: { normal: "https://cards.scryfall.io/normal/bolt.jpg" }, price: { create: { prices: { usd: "1.50", usd_foil: "20.00" } } } },
+    });
+    await caller.deck.addCard({ deckId: deck.id, cardId: "bolt-m10" });
+
+    const card = await caller.copies.card({ deckId: deck.id, cardId: "bolt-m10", board: "main" });
+
+    expect(card.slots).toMatchObject([{ state: "here", copy: { priceCents: 150, image: "https://cards.scryfall.io/normal/bolt.jpg" } }]);
+    expect(card.otherCopies).toMatchObject([{ finish: "foil", priceCents: 2000 }]);
+  });
+
+  test("swaps one version for another when every slot is filled, and Undo swaps them back", async () => {
+    const { deck, newDeck, caller, copiesIn } = await setup([{ cardId: "bolt-m10" }, { cardId: "bolt-a25", finish: "foil" }]);
+    const elves = await newDeck("Elves");
+    await caller.deck.addCard({ deckId: deck.id, cardId: "bolt-m10" });
+    await caller.deck.addCard({ deckId: elves.id, cardId: "bolt-a25" });
+    const idOf = async (cardId: string) => (await prisma.cardCopy.findFirstOrThrow({ where: { cardId } })).id;
+    const swap = { deckId: deck.id, cardId: "bolt-m10", board: "main" as const, copyId: await idOf("bolt-a25") };
+
+    // Only a copy that's really in this card's slot can be swapped out.
+    await expect(caller.copies.useCopy({ ...swap, replaceId: swap.copyId })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const move = await caller.copies.useCopy({ ...swap, replaceId: await idOf("bolt-m10") });
+
+    expect(move).toMatchObject({ used: "A25 141 foil", fromDeck: "Elves", replaced: "M10 146 nonfoil" });
+    expect(await copiesIn(deck.id)).toEqual(["bolt-a25 foil main"]);
+    expect(await copiesIn(null)).toEqual(["bolt-m10 nonfoil"]);
+
+    expect(await caller.copies.undoMove({ actionId: move.actionId })).toEqual({ moved: 2 });
+    expect(await copiesIn(deck.id)).toEqual(["bolt-m10 nonfoil main"]);
+    expect(await copiesIn(elves.id)).toEqual(["bolt-a25 foil main"]);
+  });
+
   test("won't overfill a card, use another card's copy, or touch someone else's", async () => {
     const { deck, caller } = await setup([{ cardId: "bolt-m10", count: 2 }, { cardId: "ring-cmm" }]);
     await caller.deck.addCard({ deckId: deck.id, cardId: "bolt-m10" });

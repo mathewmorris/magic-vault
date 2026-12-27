@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { iconButton } from "~/components/collection/ui";
@@ -15,6 +15,7 @@ import {
   ProxyIcon,
   UndoIcon,
 } from "~/components/copies/icons";
+import PrintingPiles from "~/components/deck/PrintingPiles";
 import { mutedText } from "~/components/home/styles";
 import { api } from "~/utils/api";
 import {
@@ -29,8 +30,10 @@ import {
   type SlotGroup,
 } from "~/utils/copies/slots";
 import { type DeckBoard } from "~/utils/deck/checkDeck";
+import { isFeatureEnabled } from "~/utils/featureFlags";
 import { type Finish } from "~/utils/price";
 import { mutationErrorMessage } from "~/utils/toastMessages";
+import { useSwipeDownToClose } from "~/utils/useSwipeDownToClose";
 
 export type ManagedCard = {
   cardId: string;
@@ -55,6 +58,9 @@ type CardDrawerProps = {
 };
 
 const BOARD_NAMES: Record<DeckBoard, string> = { commander: "Commander", main: "Main deck", side: "Sideboard" };
+
+/** Below this the drawer is a bottom sheet (Tailwind's sm). */
+const DRAWER_SHEET_QUERY = "(max-width: 639px)";
 
 const sectionHeading = `text-xs font-semibold uppercase tracking-wide ${mutedText}`;
 const line = "flex items-center justify-between gap-3 text-sm";
@@ -215,7 +221,17 @@ const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "num
  * it floats over the list, so nothing underneath moves.
  */
 export default function CardDrawer({ deckId, card, onClose, editable = false, onChanged, addMissing }: CardDrawerProps) {
-  const panelRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  // Slides open, fans your versions out and swipes away on a phone (issue 207).
+  const magic = isFeatureEnabled("magicDrawer");
+  const swipeRef = useSwipeDownToClose(onClose, DRAWER_SHEET_QUERY);
+  const drawerRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      panelRef.current = el;
+      if (magic) swipeRef(el);
+    },
+    [magic, swipeRef],
+  );
   const input = { deckId, cardId: card.cardId, board: card.board };
   // Bring copies in step with the collection first (usually nothing to do),
   // so the drawer never shows a count from before your latest adds.
@@ -237,14 +253,14 @@ export default function CardDrawer({ deckId, card, onClose, editable = false, on
   };
   const pickCopy = api.copies.useCopy.useMutation({
     // The copy shows in the deck on the tap; the refetch confirms it.
-    onMutate: async ({ copyId }) => {
+    onMutate: async ({ copyId, replaceId }) => {
       setFailed(null);
       await utils.copies.card.cancel(input);
       const before = utils.copies.card.getData(input);
       if (!before) return { before };
       const slot = before.slots.find((item) => "copy" in item && item.copy.copyId === copyId);
       const copy = slot && "copy" in slot ? slot.copy : before.otherCopies.find((other) => other.copyId === copyId);
-      const filled = copy && fillSlot(before.slots, copy);
+      const filled = copy && fillSlot(before.slots, copy, replaceId);
       if (!filled) return { before };
       utils.copies.card.setData(input, {
         ...before,
@@ -254,8 +270,9 @@ export default function CardDrawer({ deckId, card, onClose, editable = false, on
       });
       return { before };
     },
-    onSuccess: ({ actionId, used, fromDeck }) => {
-      setMoved({ actionId, text: fromDeck ? `Moved your ${used} here from ${fromDeck}.` : `Put your ${used} in this deck.` });
+    onSuccess: ({ actionId, used, fromDeck, replaced }) => {
+      const went = fromDeck ? `Moved your ${used} here from ${fromDeck}.` : `Put your ${used} in this deck.`;
+      setMoved({ actionId, text: replaced ? `${went} Your ${replaced} is back in your collection.` : went });
     },
     onError: (error, _input, context) => {
       if (context?.before) utils.copies.card.setData(input, context.before);
@@ -297,12 +314,12 @@ export default function CardDrawer({ deckId, card, onClose, editable = false, on
   const canPick = editable && data !== undefined && openSlotCount(data.slots) > 0;
   const panel = (
     <div
-      ref={panelRef}
+      ref={drawerRef}
       role="dialog"
       aria-label={`Manage: ${card.name}`}
       tabIndex={-1}
       data-testid="card-drawer"
-      className="fixed inset-x-0 bottom-0 z-[60] flex max-h-[80vh] flex-col gap-4 overflow-y-auto rounded-t-2xl border border-gray-200 bg-white p-4 text-gray-900 shadow-2xl focus:outline-none dark:border-gray-800 dark:bg-gray-950 dark:text-gray-100 sm:inset-x-auto sm:inset-y-0 sm:right-0 sm:max-h-none sm:w-96 sm:rounded-none sm:rounded-l-2xl"
+      className={`${magic ? "overscroll-contain motion-safe:animate-drawer-up sm:motion-safe:animate-drawer-side " : ""}fixed inset-x-0 bottom-0 z-[60] flex max-h-[80vh] flex-col gap-4 overflow-y-auto rounded-t-2xl border border-gray-200 bg-white p-4 text-gray-900 shadow-2xl focus:outline-none dark:border-gray-800 dark:bg-gray-950 dark:text-gray-100 sm:inset-x-auto sm:inset-y-0 sm:right-0 sm:max-h-none sm:w-96 sm:rounded-none sm:rounded-l-2xl`}
     >
       <div aria-hidden="true" className="mx-auto h-1 w-10 shrink-0 rounded-full bg-gray-300 dark:bg-gray-700 sm:hidden" />
       <div className="flex items-start gap-3">
@@ -355,6 +372,20 @@ export default function CardDrawer({ deckId, card, onClose, editable = false, on
         </div>
       ) : (
         <>
+          {magic && (
+            <PrintingPiles
+              name={data.name}
+              slots={data.slots}
+              otherCopies={data.otherCopies}
+              exactCardId={data.exactPrinting ? data.cardId : null}
+              busy={busy}
+              onPick={
+                editable
+                  ? ({ copy, replace }) => pickCopy.mutate({ ...input, copyId: copy.copyId, replaceId: replace?.copyId })
+                  : undefined
+              }
+            />
+          )}
           {data.counts.proposed > 0 && (
             <Link
               href="/decks/placements"
@@ -393,7 +424,7 @@ export default function CardDrawer({ deckId, card, onClose, editable = false, on
             </p>
           )}
 
-          {data.otherCopies.length > 0 && (
+          {!magic && data.otherCopies.length > 0 && (
             <section aria-label="Your other copies" className="flex flex-col gap-1.5">
               <h3 className={sectionHeading}>Your other copies</h3>
               <ul className="flex flex-col gap-1.5" data-testid="drawer-other-copies">

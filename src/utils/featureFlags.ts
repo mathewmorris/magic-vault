@@ -174,6 +174,13 @@ const FLAG_ENV = {
    * until it's turned on there.
    */
   copyTracking: "NEXT_PUBLIC_FEATURE_COPY_TRACKING",
+  /**
+   * The magic drawer (issue 207): the Manage drawer slides open, and every
+   * version of the card you own fans out so you can pick which goes in the
+   * deck. Needs copyTracking too. Follows aiScanDebug while unset, so it's on
+   * in previews and off in production until it's turned on there.
+   */
+  magicDrawer: "NEXT_PUBLIC_FEATURE_MAGIC_DRAWER",
 } as const;
 
 export type FeatureFlag = keyof typeof FLAG_ENV;
@@ -211,6 +218,7 @@ function rawFlagValues(): Record<FeatureFlag, string | undefined> {
     splitFinishes: process.env.NEXT_PUBLIC_FEATURE_SPLIT_FINISHES,
     deckAddCopies: process.env.NEXT_PUBLIC_FEATURE_DECK_ADD_COPIES,
     copyTracking: process.env.NEXT_PUBLIC_FEATURE_COPY_TRACKING,
+    magicDrawer: process.env.NEXT_PUBLIC_FEATURE_MAGIC_DRAWER,
   };
 }
 
@@ -236,6 +244,7 @@ const FOLLOWS: Partial<Record<FeatureFlag, FeatureFlag>> = {
   splitFinishes: "aiScanDebug",
   deckAddCopies: "aiScanDebug",
   copyTracking: "aiScanDebug",
+  magicDrawer: "aiScanDebug",
 };
 
 /** Flags that are on while their own variable is unset (or blank). */

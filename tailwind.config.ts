@@ -77,10 +77,22 @@ export default {
           '20%': { opacity: '1' },
           '100%': { opacity: '0' },
         },
+        // The magic drawer (issue 207): it slides open, then the cards slide
+        // in from its edge, run a touch past their spot and settle.
+        'drawer-up': { from: { transform: 'translateY(100%)' }, to: { transform: 'translateY(0)' } },
+        'drawer-side': { from: { transform: 'translateX(100%)' }, to: { transform: 'translateX(0)' } },
+        'card-deal': {
+          '0%': { opacity: '0', transform: 'translate(9rem, 2.5rem) rotate(18deg)' },
+          '65%': { opacity: '1', transform: 'translate(-0.4rem, -0.2rem) rotate(-2deg)' },
+          '100%': { opacity: '1', transform: 'none' },
+        },
       },
       animation: {
         'toast-in': 'toast-in 150ms ease-out',
         'scan-lock': 'scan-lock 700ms ease-out forwards',
+        'drawer-up': 'drawer-up 280ms cubic-bezier(0.2, 0.9, 0.3, 1)',
+        'drawer-side': 'drawer-side 280ms cubic-bezier(0.2, 0.9, 0.3, 1)',
+        'card-deal': 'card-deal 420ms cubic-bezier(0.2, 0.8, 0.3, 1) backwards',
       },
       container: {
         padding: {

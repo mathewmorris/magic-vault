@@ -15,6 +15,9 @@ export type SlotCopy = {
   collectorNumber: string | null;
   finish: string;
   collectionName: string;
+  /** This printing's picture, and its price in this finish. */
+  image?: string | null;
+  priceCents?: number | null;
 };
 
 export type Slot =
@@ -120,9 +123,13 @@ export function openSlotCount(slots: Slot[]): number {
 /**
  * The slots right after you pick a copy, so the drawer changes on the tap: the
  * copy fills the slot that already named it, else a missing one, else the
- * first other open one. Null when there's no open slot.
+ * first other open one. `replaceId` is a copy that goes back to make room.
+ * Null when there's no open slot.
  */
-export function fillSlot(slots: Slot[], copy: SlotCopy): Slot[] | null {
+export function fillSlot(all: Slot[], copy: SlotCopy, replaceId?: string): Slot[] | null {
+  const slots = all.map((slot): Slot =>
+    replaceId && slot.state === "here" && slot.copy.copyId === replaceId ? { state: "missing" } : slot,
+  );
   const named = slots.findIndex(
     (slot) => (slot.state === "proposed" || slot.state === "elsewhere") && slot.copy.copyId === copy.copyId,
   );

@@ -96,6 +96,7 @@ export const copiesRouter = createTRPCRouter({
         cardId: z.string().min(1),
         board: z.enum(DECK_BOARDS),
         copyId: z.string().min(1),
+        replaceId: z.string().min(1).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {

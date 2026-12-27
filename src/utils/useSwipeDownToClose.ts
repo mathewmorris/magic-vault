@@ -11,9 +11,10 @@ export const CLOSE_DISTANCE = 90;
  * in a list you've scrolled down, or in a text box, scrolls or types instead.
  * Only while the panel is a sheet; on a wide screen it does nothing.
  *
+ * @param sheetQuery when the panel is a sheet, if not below Tailwind's lg
  * @returns a ref callback for the sheet
  */
-export function useSwipeDownToClose(onClose: () => void) {
+export function useSwipeDownToClose(onClose: () => void, sheetQuery = SHEET_QUERY) {
   const [sheet, setSheet] = useState<HTMLElement | null>(null);
   // The latest onClose, so a new function each render doesn't drop a swipe in progress.
   const close = useRef(onClose);
@@ -22,7 +23,7 @@ export function useSwipeDownToClose(onClose: () => void) {
   }, [onClose]);
 
   useEffect(() => {
-    if (!sheet || typeof window.matchMedia !== "function" || !window.matchMedia(SHEET_QUERY).matches) return;
+    if (!sheet || typeof window.matchMedia !== "function" || !window.matchMedia(sheetQuery).matches) return;
 
     let startY: number | null = null;
     let startX = 0;
@@ -84,7 +85,7 @@ export function useSwipeDownToClose(onClose: () => void) {
       sheet.style.transform = "";
       sheet.style.transition = "";
     };
-  }, [sheet]);
+  }, [sheet, sheetQuery]);
 
   return setSheet;
 }

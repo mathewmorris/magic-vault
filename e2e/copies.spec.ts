@@ -355,6 +355,63 @@ test("+ uses your free copy, - gives it back, both with Undo, and Move here swap
   }
 });
 
+test("the magic drawer fans out every version you own and swaps the one you pick", async ({ page }) => {
+  test.skip(process.env.NEXT_PUBLIC_FEATURE_MAGIC_DRAWER === "off", "magic drawer flag is off");
+  await signIn(page, USER);
+  const request = page.request;
+
+  const card = await pickCard(request);
+  test.skip(!card, `${USER} already owns every card this test can use`);
+  const name = card!.name;
+  const collection = await mutate<{ id: string }>(request, "collection.create", { name: COLLECTION_NAME, cards: [card!.id] });
+  const deck = await mutate<{ id: string }>(request, "deck.create", { name: deckNameFor(name), format: "modern" });
+
+  try {
+    await mutate(request, "collection.addCard", { collectionId: collection.id, cardId: card!.id, finish: "foil" });
+    await mutate(request, "deck.addCard", { deckId: deck.id, cardId: card!.id, board: "main" });
+    const drawer = page.getByRole("dialog", { name: `Manage: ${name}` });
+    const animation = () => drawer.evaluate((el) => getComputedStyle(el).animationName);
+
+    for (const [size, viewport] of [
+      ["desktop", { width: 1280, height: 900 }],
+      ["phone", { width: 412, height: 915 }],
+    ] as const) {
+      await page.setViewportSize(viewport);
+      await page.goto(`/deck/${deck.id}`);
+      await page.getByRole("button", { name: `Manage ${name}` }).first().click();
+      expect(await animation()).toBe(size === "phone" ? "drawer-up" : "drawer-side");
+
+      const piles = drawer.getByTestId("drawer-piles").getByRole("button");
+      await expect(piles).toHaveCount(2);
+      await piles.nth(1).click();
+      await expect(piles.nth(1)).toHaveAttribute("aria-pressed", "true");
+      // Everything stays inside the drawer.
+      const wide = await drawer.evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(wide).toBeLessThanOrEqual(0);
+      await page.waitForTimeout(700); // let the cards settle for the picture
+      await shot(page, `magic-${size}`);
+
+      // The deck's one slot is filled, so picking the foil swaps the plain one out.
+      await drawer.getByRole("button", { name: /^Swap in for .*nonfoil$/ }).click();
+      await expect(drawer.getByTestId("drawer-moved")).toContainText("is back in your collection");
+      await expect(drawer.getByTestId("drawer-slots")).toContainText(" foil");
+      await shot(page, `magic-${size}-swapped`);
+      await drawer.getByTestId("drawer-moved").getByRole("button", { name: "Undo" }).click();
+      await expect(drawer.getByTestId("drawer-slots")).toContainText("nonfoil");
+    }
+
+    // Less motion asked for: it just appears.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.reload();
+    await page.getByRole("button", { name: `Manage ${name}` }).first().click();
+    expect(await animation()).toBe("none");
+    await expect(drawer.getByTestId("drawer-piles").getByRole("listitem").first()).toHaveCSS("animation-name", "none");
+  } finally {
+    await mutate(request, "deck.softDelete", { deckId: deck.id });
+    await mutate(request, "collection.softDelete", { collectionId: collection.id });
+  }
+});
+
 /** The action id of the latest "placed" event for the card in the deck, from its drawer data. */
 async function lastPlacedAction(request: APIRequestContext, deckId: string, cardId: string): Promise<string> {
   const card = await query<{ slots: { state: string; copy?: { copyId: string } }[] }>(request, "copies.card", {

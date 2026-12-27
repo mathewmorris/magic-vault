@@ -253,17 +253,19 @@ export async function emptyDeck<T>(db: Db, userId: string, deck: DeckRef, write:
   });
 }
 
-export type UseCopyResult = { actionId: string; used: string; fromDeck: string | null };
+export type UseCopyResult = { actionId: string; used: string; fromDeck: string | null; replaced: string | null };
 
 /**
  * Puts the one copy you picked into a deck card's open slot: "use it" for a
  * free copy, "move here" for one sitting in another deck, whose slot opens up.
+ * `replaceId` swaps: that copy leaves this card's slot and goes back to your
+ * collection first (issue 207).
  */
 export async function putCopyInDeck(
   db: Db,
   userId: string,
   deck: DeckRef,
-  input: RowRef & { copyId: string },
+  input: RowRef & { copyId: string; replaceId?: string },
 ): Promise<UseCopyResult> {
   return withCopyLock(db, userId, async (tx) => {
     await syncInside(tx, userId);
@@ -286,19 +288,37 @@ export async function putCopyInDeck(
     if (row.exactPrinting && copy.cardId !== row.cardId) {
       throw new TRPCError({ code: "BAD_REQUEST", message: "This deck card wants its exact printing" });
     }
-    if (openSlots(row) === 0) {
+    const replaced = input.replaceId
+      ? await tx.cardCopy.findFirst({
+          where: { id: input.replaceId, userId, deckId: deck.id, board: input.board, leftAt: null },
+          select: { id: true, cardId: true, finish: true },
+        })
+      : null;
+    if (input.replaceId && (!replaced || (await oracleKeys(tx, [replaced.cardId]))(replaced.cardId) !== row.oracleKey)) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "The copy to swap out isn't in this deck anymore" });
+    }
+    if (!replaced && openSlots(row) === 0) {
       throw new TRPCError({ code: "BAD_REQUEST", message: "Every copy this deck asks for is already filled" });
     }
 
     const actionId = randomUUID();
+    if (replaced) {
+      await put(tx, userId, [replaced.id], null);
+      await record(tx, userId, actionId, "freed", [{ copyId: replaced.id, deck, board: input.board }]);
+    }
     if (copy.deckId) {
       const from = { id: copy.deckId, name: copy.deck?.name ?? null };
       await record(tx, userId, actionId, "freed", [{ copyId: copy.id, deck: from, board: copy.board }]);
     }
     await put(tx, userId, [copy.id], { deckId: deck.id, board: input.board });
     await record(tx, userId, actionId, "placed", [{ copyId: copy.id, deck, board: input.board }]);
-    const [used] = await labels(tx, [copy]);
-    return { actionId, used: used ?? "a copy", fromDeck: copy.deckId ? (copy.deck?.name ?? "another deck") : null };
+    const [used, out] = await labels(tx, replaced ? [copy, replaced] : [copy]);
+    return {
+      actionId,
+      used: used ?? "a copy",
+      fromDeck: copy.deckId ? (copy.deck?.name ?? "another deck") : null,
+      replaced: out ?? null,
+    };
   });
 }
 

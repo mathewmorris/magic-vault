@@ -1,7 +1,8 @@
-import { type PrismaClient } from "@prisma/client";
+import { type Prisma, type PrismaClient } from "@prisma/client";
 
 import { proposeForUser } from "~/server/copies/sync";
 import { normalImageUrl } from "~/utils/cardImage";
+import { priceFor } from "~/utils/price";
 import { buildSlots, slotCounts, type ElsewhereCopy, type Slot, type SlotCopy } from "~/utils/copies/slots";
 
 type Db = PrismaClient;
@@ -37,6 +38,15 @@ export type CardInDeck = {
 
 const HISTORY_LINES = 10;
 
+const printingSelect = {
+  id: true,
+  set: true,
+  collector_number: true,
+  image_uris: true,
+  card_faces: true,
+  price: { select: { prices: true } },
+} satisfies Prisma.CardSelect;
+
 /**
  * One deck card, slot by slot, with your other copies of it and their
  * history: what the drawer shows (issue 206, step 2). Read only. Returns null
@@ -69,9 +79,9 @@ export async function cardInDeck(
   const printings = card?.oracle_id
     ? await db.card.findMany({
         where: { oracle_id: card.oracle_id },
-        select: { id: true, set: true, collector_number: true },
+        select: printingSelect,
       })
-    : await db.card.findMany({ where: { id: input.cardId }, select: { id: true, set: true, collector_number: true } });
+    : await db.card.findMany({ where: { id: input.cardId }, select: printingSelect });
   const printingById = new Map(printings.map((printing) => [printing.id, printing]));
 
   const [copies, proposal] = await Promise.all([
@@ -100,6 +110,9 @@ export async function cardInDeck(
       collectorNumber: printing?.collector_number ?? null,
       finish: copy.finish,
       collectionName: copy.collection.name ?? "a collection",
+      image: printing ? normalImageUrl(printing) : null,
+      // Never another finish's price: a foil and a nonfoil differ a lot.
+      priceCents: printing ? priceFor(printing.price?.prices, copy.finish) : null,
     };
   };
   const copyById = new Map(copies.map((copy) => [copy.id, copy]));
