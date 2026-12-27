@@ -6,6 +6,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { iconButton } from "~/components/collection/ui";
+import { SHEET_HEIGHT, useIsPhone, useScrollLock, useSheetDrag } from "~/components/deck/bottomSheet";
 import {
   ArrowIcon,
   CheckIcon,
@@ -175,6 +176,9 @@ const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "num
  */
 export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDrawerProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const phone = useIsPhone();
+  const sheet = useSheetDrag(onClose);
+  useScrollLock();
   const input = { deckId, cardId: card.cardId, board: card.board };
   // Bring copies in step with the collection first (usually nothing to do),
   // so the drawer never shows a count from before your latest adds.
@@ -207,16 +211,42 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
   }, [onClose]);
 
   const data = query.data;
+  // On phones the drawer is a bottom sheet you can drag: up for full height,
+  // down to shrink or close. Wider screens get a side panel.
+  const sheetStyle = phone
+    ? {
+        height: `min(calc(${SHEET_HEIGHT[sheet.snap]}dvh + ${Math.max(0, sheet.pulledUp)}px), ${SHEET_HEIGHT.full}dvh)`,
+        transform: sheet.pulledUp < 0 ? `translateY(${-sheet.pulledUp}px)` : undefined,
+        transition: sheet.dragging ? "none" : undefined,
+      }
+    : undefined;
   const panel = (
+    <>
+    <div aria-hidden="true" className="fixed inset-0 z-[59] bg-gray-950/40" />
     <div
       ref={panelRef}
       role="dialog"
+      aria-modal="true"
+      style={sheetStyle}
+      data-snap={phone ? sheet.snap : undefined}
       aria-label={`Manage: ${card.name}`}
       tabIndex={-1}
       data-testid="card-drawer"
-      className="fixed inset-x-0 bottom-0 z-[60] flex max-h-[80vh] flex-col gap-4 overflow-y-auto rounded-t-2xl border border-gray-200 bg-white p-4 text-gray-900 shadow-2xl focus:outline-none dark:border-gray-800 dark:bg-gray-950 dark:text-gray-100 sm:inset-x-auto sm:inset-y-0 sm:right-0 sm:max-h-none sm:w-96 sm:rounded-none sm:rounded-l-2xl"
+      className="fixed inset-x-0 bottom-0 z-[60] flex flex-col gap-4 overflow-y-auto overscroll-contain rounded-t-2xl border border-gray-200 bg-white px-4 pb-4 text-gray-900 shadow-2xl focus:outline-none motion-safe:transition-[height,transform] motion-safe:duration-200 dark:border-gray-800 dark:bg-gray-950 dark:text-gray-100 sm:inset-x-auto sm:inset-y-0 sm:right-0 sm:w-96 sm:rounded-none sm:rounded-l-2xl sm:pt-4"
     >
-      <div aria-hidden="true" className="mx-auto h-1 w-10 shrink-0 rounded-full bg-gray-300 dark:bg-gray-700 sm:hidden" />
+      <button
+        type="button"
+        aria-label={sheet.snap === "half" ? "Open all the way" : "Make smaller"}
+        data-testid="drawer-handle"
+        className="sticky top-0 z-10 -mx-4 flex shrink-0 touch-none cursor-grab justify-center bg-inherit pb-2 pt-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-300 active:cursor-grabbing sm:hidden"
+        {...sheet.handlers}
+        // Enter or Space on the handle (a click with no pointer) also switches size.
+        onClick={(event) => {
+          if (event.detail === 0) sheet.setSnap(sheet.snap === "half" ? "full" : "half");
+        }}
+      >
+        <span aria-hidden="true" className="h-1.5 w-12 rounded-full bg-gray-300 dark:bg-gray-700" />
+      </button>
       <div className="flex items-start gap-3">
         <span className="relative block aspect-[488/680] w-16 shrink-0 overflow-hidden rounded-md bg-gray-100 shadow-sm dark:bg-gray-900">
           {data?.image && <Image src={data.image} alt="" fill sizes="64px" className="object-cover" unoptimized />}
@@ -333,6 +363,7 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
         </>
       )}
     </div>
+    </>
   );
 
   return createPortal(panel, document.body);
