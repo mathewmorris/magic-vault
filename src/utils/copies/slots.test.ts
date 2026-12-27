@@ -1,6 +1,6 @@
 import { describe, expect, test } from "@jest/globals";
 
-import { buildSlots, copyLabel, groupSlots, slotCounts, summaryLine, type SlotCopy } from "./slots";
+import { buildSlots, copyLabel, fillSlot, groupSlots, openSlotCount, slotCounts, summaryLine, type SlotCopy } from "./slots";
 
 const copy = (copyId: string, extra: Partial<SlotCopy> = {}): SlotCopy => ({
   copyId,
@@ -87,5 +87,26 @@ describe("groupSlots", () => {
       ],
     });
     expect(groupSlots(slots)).toHaveLength(2);
+  });
+});
+
+describe("fillSlot", () => {
+  const elsewhere = { deckId: "elves", deckName: "Elves", proposed: false, copy: copy("c") };
+  const slots = buildSlots({ count: 4, proxies: 1, here: [copy("a")], proposedHere: [], elsewhere: [elsewhere] });
+
+  test("a copy that a slot already points at fills that slot", () => {
+    const filled = fillSlot(slots, copy("c"))!;
+    expect(filled.map((slot) => slot.state)).toEqual(["here", "here", "proxy", "missing"]);
+    expect(openSlotCount(filled)).toBe(1);
+  });
+
+  test("any other copy fills a missing slot first", () => {
+    expect(fillSlot(slots, copy("d"))!.map((slot) => slot.state)).toEqual(["here", "here", "proxy", "elsewhere"]);
+  });
+
+  test("copies here and proxies are never pushed out", () => {
+    const full = buildSlots({ count: 2, proxies: 1, here: [copy("a")], proposedHere: [], elsewhere: [] });
+    expect(openSlotCount(full)).toBe(0);
+    expect(fillSlot(full, copy("d"))).toBeNull();
   });
 });

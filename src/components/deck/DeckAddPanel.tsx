@@ -6,6 +6,7 @@ import AddCardPicker, { type NameKeys, type PickedName, type PrintingRow } from 
 import { chip, iconButton, textInput } from "~/components/collection/ui";
 import { mutedText } from "~/components/home/styles";
 import { FORMAT_LABELS, isDeckFormat, type DeckBoard } from "~/utils/deck/checkDeck";
+import { usedLine } from "~/utils/copies/messages";
 import { boardLabel } from "~/utils/deck/deckCardView";
 import { searchInputProps } from "~/components/searchInputProps";
 import { isFeatureEnabled } from "~/utils/featureFlags";
@@ -21,15 +22,18 @@ type DeckAddPanelProps = {
   /** Copies of each card in the deck on any board, by card id. */
   inDeck: Map<string, number>;
   /** Adds one copy; resolves once the deck has it, rejects if the add failed. */
-  onAdd: (cardId: string, board: DeckBoard) => Promise<unknown>;
-  /** Takes back one copy added from this panel. */
-  onUndo: (cardId: string, board: DeckBoard) => void;
+  onAdd: (cardId: string, board: DeckBoard) => Promise<{ copies?: AddedCopies }>;
+  /** Takes back one copy added from this panel, with the copy of yours it used. */
+  onUndo: (cardId: string, board: DeckBoard, copies?: AddedCopies) => void;
   onClose: () => void;
   /** This deck's id, so the "which decks hold it" line can leave it out. */
   deckId?: string;
 };
 
-type LastAdded = { key: number; cardId: string; label: string; board: DeckBoard };
+/** What the add did with your real copies (issue 206). Left out while that's off. */
+type AddedCopies = { actionId: string | null; used: string[]; freed: string[]; elsewhere: string[] };
+
+type LastAdded = { key: number; cardId: string; label: string; board: DeckBoard; copies?: AddedCopies };
 
 const SEARCH_DELAY_MS = 300;
 
@@ -99,7 +103,9 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
     inputNow.current = "";
     // Keep the box focused so the next card can be typed straight away.
     inputRef.current?.focus();
-    onAdd(card.id, target).then(undefined, () => {
+    onAdd(card.id, target).then(({ copies }) => {
+      if (copies) setLast((current) => (current?.key === key ? { ...current, copies } : current));
+    }, () => {
       // Failed add: put the search back so it can be tried again, unless
       // something new was typed meanwhile.
       setLast((current) => (current?.key === key ? null : current));
@@ -112,7 +118,7 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
   }
 
   function undo(item: LastAdded) {
-    onUndo(item.cardId, item.board);
+    onUndo(item.cardId, item.board, item.copies);
     setLast(null);
   }
 
@@ -164,7 +170,8 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
         }}
       />
 
-      <p role="status" className={`flex min-h-[1.25rem] items-baseline gap-1.5 text-sm ${mutedText}`}>
+      <div role="status" className={`min-h-[1.25rem] text-sm ${mutedText}`}>
+        <p className="flex items-baseline gap-1.5">
         {last && (
           <>
             <span className="min-w-0 truncate" title={`Added ${last.label} to ${boardLabel(last.board, format)}.`}>
@@ -180,7 +187,9 @@ export default function DeckAddPanel({ format, boards, inDeck, onAdd, onUndo, on
             </button>
           </>
         )}
-      </p>
+        </p>
+        {last?.copies && <p data-testid="add-panel-copy">{usedLine(last.copies)}</p>}
+      </div>
 
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1">
         <AddCardPicker

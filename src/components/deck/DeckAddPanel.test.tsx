@@ -51,14 +51,14 @@ jest.mock("next/image", () => ({
   default: () => null,
 }));
 
-function renderPanel(onAdd: jest.Mock) {
+function renderPanel(onAdd: jest.Mock, onUndo = jest.fn()) {
   render(
     <DeckAddPanel
       format="commander"
       boards={["main"]}
       inDeck={new Map()}
       onAdd={onAdd}
-      onUndo={jest.fn()}
+      onUndo={onUndo}
       onClose={jest.fn()}
     />,
   );
@@ -73,7 +73,7 @@ async function search(box: HTMLInputElement, text: string) {
 }
 
 test("clears the box after a card is added and keeps focus there", async () => {
-  const onAdd = jest.fn(() => Promise.resolve());
+  const onAdd = jest.fn(() => Promise.resolve({}));
   const box = renderPanel(onAdd);
   await search(box, "sol ring");
 
@@ -136,8 +136,8 @@ test("a failed add leaves new typing alone", async () => {
 
 test("leaves new typing alone if the add lands after it", async () => {
   let finish: () => void = () => undefined;
-  const onAdd = jest.fn(() => new Promise<void>((resolve) => {
-    finish = resolve;
+  const onAdd = jest.fn(() => new Promise<object>((resolve) => {
+    finish = () => resolve({});
   }));
   const box = renderPanel(onAdd);
   await search(box, "sol ring");
@@ -150,4 +150,18 @@ test("leaves new typing alone if the add lands after it", async () => {
   });
 
   expect(box.value).toBe("arcane");
+});
+
+test("says which copy of yours the add used, and Undo gives that copy back", async () => {
+  const copies = { actionId: "action-1", used: ["C21 263"], freed: [], elsewhere: [] };
+  const onUndo = jest.fn();
+  const box = renderPanel(jest.fn(() => Promise.resolve({ copies })), onUndo);
+  await search(box, "sol ring");
+
+  fireEvent.click(screen.getByRole("button", { name: /^Add Sol Ring/ }));
+  expect((await screen.findByTestId("add-panel-copy")).textContent).toBe("Used your C21 263.");
+  fireEvent.click(screen.getByRole("button", { name: /^Undo/ }));
+
+  expect(onUndo).toHaveBeenCalledWith("sol-ring", "main", copies);
+  expect(screen.queryByTestId("add-panel-copy")).toBeNull();
 });

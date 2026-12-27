@@ -7,6 +7,8 @@ import { ToastProvider } from "./ToastProvider";
 import { DEFAULT_DURATIONS } from "./toastState";
 import { useToast } from "./useToast";
 
+const undo = jest.fn();
+
 function Trigger() {
   const toast = useToast();
   return (
@@ -19,6 +21,9 @@ function Trigger() {
       </button>
       <button type="button" onClick={() => toast.info("FYI", { duration: 500 })}>
         info
+      </button>
+      <button type="button" onClick={() => toast.success("Took it out", { action: { label: "Undo", onClick: undo } })}>
+        with undo
       </button>
     </>
   );
@@ -48,6 +53,15 @@ describe("ToastProvider", () => {
     const toast = screen.getByRole("status");
     expect(toast.textContent).toContain("Saved it");
     expect(toast.getAttribute("aria-live")).toBe("polite");
+  });
+
+  test("a toast's button runs once and closes the toast", () => {
+    setup();
+    fireEvent.click(screen.getByText("with undo"));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Took it out")).toBeNull();
   });
 
   test("shows an error toast as an alert", () => {

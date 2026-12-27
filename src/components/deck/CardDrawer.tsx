@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { iconButton } from "~/components/collection/ui";
@@ -17,9 +17,20 @@ import {
 } from "~/components/copies/icons";
 import { mutedText } from "~/components/home/styles";
 import { api } from "~/utils/api";
-import { copyLabel, groupSlots, summaryLine, type Slot, type SlotGroup } from "~/utils/copies/slots";
+import {
+  copyLabel,
+  fillSlot,
+  groupSlots,
+  openSlotCount,
+  slotCounts,
+  summaryLine,
+  type Slot,
+  type SlotCopy,
+  type SlotGroup,
+} from "~/utils/copies/slots";
 import { type DeckBoard } from "~/utils/deck/checkDeck";
 import { type Finish } from "~/utils/price";
+import { mutationErrorMessage } from "~/utils/toastMessages";
 
 export type ManagedCard = {
   cardId: string;
@@ -32,6 +43,10 @@ type CardDrawerProps = {
   deckId: string;
   card: ManagedCard;
   onClose: () => void;
+  /** Your own live deck: your copies get "Use it" and "Move here". */
+  editable?: boolean;
+  /** Runs after a copy moved, so the page behind can catch up. */
+  onChanged?: () => void;
   /**
    * Today's one-tap add of the missing copies, kept here until the smart
    * adds land (step 4). Left out, there's no add button.
@@ -108,7 +123,22 @@ function StateIcon({ state }: { state: Slot["state"] }) {
   );
 }
 
-function SlotLine({ group }: { group: SlotGroup }) {
+/** "Use it" on a free copy, "Move here" on one in another deck. Tall enough for a thumb. */
+function PickButton({ copy, fromDeck, busy, onPick }: { copy: SlotCopy; fromDeck: string | null; busy: boolean; onPick: (copy: SlotCopy) => void }) {
+  return (
+    <button
+      type="button"
+      className="-my-1 min-h-[2.75rem] shrink-0 rounded-full border border-pink-600 px-3 text-sm font-semibold text-pink-600 transition hover:bg-pink-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-300 disabled:opacity-50 dark:border-pink-300 dark:text-pink-300 dark:hover:bg-gray-900 sm:min-h-[2rem]"
+      aria-label={fromDeck ? `Move ${copyLabel(copy)} here from ${fromDeck}` : `Use ${copyLabel(copy)}`}
+      disabled={busy}
+      onClick={() => onPick(copy)}
+    >
+      {fromDeck ? "Move here" : "Use it"}
+    </button>
+  );
+}
+
+function SlotLine({ group, pick }: { group: SlotGroup; pick?: { busy: boolean; onPick: (copy: SlotCopy) => void } }) {
   const { slot, count } = group;
   const times = count > 1 ? <span className="font-semibold">{count}× </span> : null;
   const look = STATE_LOOK[slot.state];
@@ -153,7 +183,17 @@ function SlotLine({ group }: { group: SlotGroup }) {
           {what}
         </span>
       </span>
-      <span className={`shrink-0 text-right font-semibold ${look.tone}`}>{where}</span>
+      <span className="flex shrink-0 items-center gap-2">
+        <span className={`text-right font-semibold ${look.tone}`}>{where}</span>
+        {pick && (slot.state === "proposed" || slot.state === "elsewhere") && (
+          <PickButton
+            copy={slot.copy}
+            fromDeck={slot.state === "elsewhere" && !slot.proposed ? slot.deckName : null}
+            busy={pick.busy}
+            onPick={pick.onPick}
+          />
+        )}
+      </span>
     </li>
   );
 }
@@ -170,10 +210,11 @@ const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "num
 /**
  * The "Manage this card" drawer the pill opens (issue 206, step 2): each copy
  * the deck asks for and what fills it, your other copies, and their history.
- * Read only for now. A side panel on wide screens, a bottom sheet on phones;
+ * A free copy can go in with "Use it", and one in another deck with "Move
+ * here" (step 3); each says so with Undo. A side panel on wide screens, a bottom sheet on phones;
  * it floats over the list, so nothing underneath moves.
  */
-export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDrawerProps) {
+export default function CardDrawer({ deckId, card, onClose, editable = false, onChanged, addMissing }: CardDrawerProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const input = { deckId, cardId: card.cardId, board: card.board };
   // Bring copies in step with the collection first (usually nothing to do),
@@ -185,6 +226,52 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
   }, []);
   const synced = sync.isSuccess || sync.isError;
   const query = api.copies.card.useQuery(input, { staleTime: 10_000, enabled: synced });
+
+  const utils = api.useUtils();
+  // The last move, on one line with an Undo.
+  const [moved, setMoved] = useState<{ text: string; actionId?: string } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const settled = () => {
+    onChanged?.();
+    return utils.copies.invalidate();
+  };
+  const pickCopy = api.copies.useCopy.useMutation({
+    // The copy shows in the deck on the tap; the refetch confirms it.
+    onMutate: async ({ copyId }) => {
+      setFailed(null);
+      await utils.copies.card.cancel(input);
+      const before = utils.copies.card.getData(input);
+      if (!before) return { before };
+      const slot = before.slots.find((item) => "copy" in item && item.copy.copyId === copyId);
+      const copy = slot && "copy" in slot ? slot.copy : before.otherCopies.find((other) => other.copyId === copyId);
+      const filled = copy && fillSlot(before.slots, copy);
+      if (!filled) return { before };
+      utils.copies.card.setData(input, {
+        ...before,
+        slots: filled,
+        counts: slotCounts(filled),
+        otherCopies: before.otherCopies.filter((other) => other.copyId !== copyId),
+      });
+      return { before };
+    },
+    onSuccess: ({ actionId, used, fromDeck }) => {
+      setMoved({ actionId, text: fromDeck ? `Moved your ${used} here from ${fromDeck}.` : `Put your ${used} in this deck.` });
+    },
+    onError: (error, _input, context) => {
+      if (context?.before) utils.copies.card.setData(input, context.before);
+      setMoved(null);
+      setFailed(mutationErrorMessage("move that copy", error));
+    },
+    onSettled: settled,
+  });
+  const undoMove = api.copies.undoMove.useMutation({
+    onSuccess: ({ moved: count }) =>
+      setMoved({ text: count > 0 ? "Put it back where it was." : "That copy has moved since, so it stays put." }),
+    onError: (error) => setFailed(mutationErrorMessage("undo that", error)),
+    onSettled: settled,
+  });
+  const busy = pickCopy.isLoading || undoMove.isLoading;
+  const onPick = (copy: SlotCopy) => pickCopy.mutate({ ...input, copyId: copy.copyId });
 
   useEffect(() => {
     panelRef.current?.focus();
@@ -207,6 +294,7 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
   }, [onClose]);
 
   const data = query.data;
+  const canPick = editable && data !== undefined && openSlotCount(data.slots) > 0;
   const panel = (
     <div
       ref={panelRef}
@@ -280,10 +368,30 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
             <h3 className={sectionHeading}>This deck</h3>
             <ul className="flex flex-col gap-1.5" data-testid="drawer-slots">
               {groupSlots(data.slots).map((group, index) => (
-                <SlotLine key={index} group={group} />
+                <SlotLine key={index} group={group} pick={canPick ? { busy, onPick } : undefined} />
               ))}
             </ul>
           </section>
+
+          {(moved ?? failed) && (
+            <p
+              role={failed ? "alert" : "status"}
+              data-testid="drawer-moved"
+              className={`flex items-center justify-between gap-3 text-sm ${failed ? "text-red-600 dark:text-red-400" : ""}`}
+            >
+              <span>{failed ?? moved?.text}</span>
+              {!failed && moved?.actionId && (
+                <button
+                  type="button"
+                  className="min-h-[2.75rem] shrink-0 px-2 font-semibold text-pink-600 underline disabled:opacity-50 dark:text-pink-300 sm:min-h-[2rem]"
+                  disabled={busy}
+                  onClick={() => moved.actionId && undoMove.mutate({ actionId: moved.actionId })}
+                >
+                  Undo
+                </button>
+              )}
+            </p>
+          )}
 
           {data.otherCopies.length > 0 && (
             <section aria-label="Your other copies" className="flex flex-col gap-1.5">
@@ -295,12 +403,22 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
                       {copy.where.kind === "free" ? <CollectionIcon /> : <DeckIcon />}
                       {copyLabel(copy)}
                     </span>
-                    <span className={`shrink-0 text-right ${mutedText}`}>
-                      {copy.where.kind === "free"
-                        ? copy.collectionName
-                        : copy.where.proposed
-                          ? `Going to ${copy.where.deckName}`
-                          : `In ${copy.where.deckName}`}
+                    <span className="flex shrink-0 items-center gap-2">
+                      <span className={`text-right ${mutedText}`}>
+                        {copy.where.kind === "free"
+                          ? copy.collectionName
+                          : copy.where.proposed
+                            ? `Going to ${copy.where.deckName}`
+                            : `In ${copy.where.deckName}`}
+                      </span>
+                      {canPick && (!data.exactPrinting || copy.cardId === data.cardId) && (
+                        <PickButton
+                          copy={copy}
+                          fromDeck={copy.where.kind === "deck" && !copy.where.proposed ? copy.where.deckName : null}
+                          busy={busy}
+                          onPick={onPick}
+                        />
+                      )}
                     </span>
                   </li>
                 ))}

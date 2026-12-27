@@ -5,9 +5,11 @@ import { z } from "zod";
 import { protectedProcedure } from "~/server/api/trpc";
 import { verifyDeckOwnership, verifyDeckReadAccess } from "~/server/api/util";
 import { matchImportRows, smallImage, type ImportCard } from "~/server/collectionImport";
+import { changeDeck } from "~/server/copies/deckMoves";
 import { parseBoard, sideboardRefusal, type DeckBoard } from "~/utils/deck/checkDeck";
 import { DECK_EXPORT_FORMATS, exportDeck } from "~/utils/deck/deckExport";
 import { parseDeckList, type ParsedDeckList } from "~/utils/deck/deckList";
+import { isFeatureEnabled } from "~/utils/featureFlags";
 import { ImportParseError, MAX_IMPORT_ROWS, MAX_IMPORT_TEXT_LENGTH } from "~/utils/import/types";
 import { type MatchCard, type MatchResult } from "~/utils/import/match";
 
@@ -193,14 +195,22 @@ export const deckImportExportProcedures = {
         });
       }
 
-      const writes: Prisma.PrismaPromise<unknown>[] = [];
-      if (input.mode === "replace") {
-        writes.push(ctx.prisma.cardsOnDecks.deleteMany({ where: { deckId: deck.id } }));
+      const writes = (db: Pick<Prisma.TransactionClient, "cardsOnDecks" | "deck" | "$executeRaw">) => [
+        ...(input.mode === "replace" ? [db.cardsOnDecks.deleteMany({ where: { deckId: deck.id } })] : []),
+        db.$executeRaw(deckImportUpsertSql(deck.id, entries)),
+        // So the deck moves to the top of "recently changed".
+        db.deck.update({ where: { id: deck.id }, data: { updatedAt: new Date() } }),
+      ];
+      if (isFeatureEnabled("copyTracking")) {
+        // Your free copies go in with the list (issue 206, step 3).
+        await changeDeck(ctx.prisma, ctx.session.user.id, deck, async (tx) => {
+          // Prisma runs these one at a time, in order, inside a transaction.
+          for (const write of writes(tx)) await write;
+          return { result: null, added: entries };
+        });
+      } else {
+        await ctx.prisma.$transaction(writes(ctx.prisma));
       }
-      writes.push(ctx.prisma.$executeRaw(deckImportUpsertSql(deck.id, entries)));
-      // So the deck moves to the top of "recently changed".
-      writes.push(ctx.prisma.deck.update({ where: { id: deck.id }, data: { updatedAt: new Date() } }));
-      await ctx.prisma.$transaction(writes);
 
       return {
         entries: entries.length,

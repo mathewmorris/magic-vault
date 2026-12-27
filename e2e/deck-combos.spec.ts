@@ -120,7 +120,9 @@ test("adding the missing card from One card away completes the combo", async ({ 
     const name = ((await add.textContent()) ?? "").replace(/^Add /, "");
     await shot(page, "combos-new-deck-one-away", panel);
     await add.click();
-    await expect(page.getByText(`Added ${name} to the main deck.`)).toBeVisible();
+    // With real copies on, it says which copy it used instead of the board.
+    const added = `Added ${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`;
+    await expect(page.getByText(new RegExp(`^${added}( to the main deck)?\\.`))).toBeVisible();
 
     // The panel asks again with the new list, and the combo moves over.
     await expect

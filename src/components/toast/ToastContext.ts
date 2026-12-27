@@ -1,10 +1,12 @@
 import { createContext } from "react";
 
-import { type ToastType } from "./toastState";
+import { type ToastButton, type ToastType } from "./toastState";
 
 export type ShowToastOptions = {
   /** Override how long the toast stays up, in milliseconds. */
   duration?: number;
+  /** A button on the toast, like Undo. */
+  action?: ToastButton;
 };
 
 export type ToastApi = {

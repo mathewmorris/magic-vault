@@ -1,11 +1,15 @@
 export type ToastType = "success" | "error" | "info";
 
+/** One button on a toast, like Undo. Tapping it also closes the toast. */
+export type ToastButton = { label: string; onClick: () => void };
+
 export type Toast = {
   id: string;
   type: ToastType;
   message: string;
   /** How long the toast stays up, in milliseconds. */
   duration: number;
+  action?: ToastButton;
 };
 
 export type ToastAction =
@@ -41,13 +45,18 @@ export function toastReducer(state: Toast[], action: ToastAction): Toast[] {
   }
 }
 
+/** A toast with a button stays up longer, so there's time to tap it. */
+export const ACTION_DURATION = 8000;
+
 let counter = 0;
 
 export function createToast(
   type: ToastType,
   message: string,
-  duration: number = DEFAULT_DURATIONS[type],
+  duration?: number,
+  action?: ToastButton,
 ): Toast {
   counter += 1;
-  return { id: `toast-${counter}`, type, message, duration };
+  const upFor = duration ?? (action ? Math.max(ACTION_DURATION, DEFAULT_DURATIONS[type]) : DEFAULT_DURATIONS[type]);
+  return { id: `toast-${counter}`, type, message, duration: upFor, ...(action ? { action } : {}) };
 }

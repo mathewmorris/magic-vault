@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Spinner from "~/components/Spinner";
 import { COLOR_SWATCH } from "~/components/collection/ui";
 import DeckAddPanel from "~/components/deck/DeckAddPanel";
@@ -30,9 +30,10 @@ import {
 } from "~/utils/deck/checkDeck";
 import { addTargetsFor, boardsFor, deckCardView, deckSummary } from "~/utils/deck/deckCardView";
 import { copiesCaveat, type OwnershipEntry } from "~/utils/deck/ownership";
+import { addedMessage, removedMessage } from "~/utils/copies/messages";
 import { isFeatureEnabled } from "~/utils/featureFlags";
 import { useKeepTappedInPlace } from "~/utils/useKeepTappedInPlace";
-import { formatUsd, type Finish } from "~/utils/price";
+import { formatUsd, isFinish, type Finish } from "~/utils/price";
 import { mutationErrorMessage } from "~/utils/toastMessages";
 
 const NO_RETRY_CODES = ["NOT_FOUND", "FORBIDDEN", "UNAUTHORIZED", "BAD_REQUEST"];
@@ -86,6 +87,7 @@ export default function DeckPage() {
       utils.deck.getById.invalidate({ id }),
       utils.deck.ownership.invalidate({ deckId: id }),
       utils.deck.getAll.invalidate(),
+      utils.copies.invalidate(),
     ]);
   }
 
@@ -164,14 +166,53 @@ export default function DeckPage() {
     onError: (error) => toast.error(mutationErrorMessage("change sharing on this deck", error)),
   });
 
+  // Each + and - says what it did with your copy, with Undo (issue 206, step
+  // 3). A new one takes the last one's place, so quick taps don't pile up.
+  const stepToast = useRef<string | null>(null);
+  // Adds from the add panel, which has its own line with Undo.
+  const panelAdds = useRef(new WeakSet<object>());
+  function sayStep(message: string, undo: () => void) {
+    if (stepToast.current) toast.dismiss(stepToast.current);
+    stepToast.current = toast.success(message, { action: { label: "Undo", onClick: undo } });
+  }
+  const undoStep = api.deck.undoStep.useMutation({
+    onMutate: ({ cardId, board, step }) => changeCachedCount(cardId, board ?? "main", step === "added" ? -1 : 1),
+    onError: (error, _input, context) => {
+      rollback(context);
+      toast.error(mutationErrorMessage("undo that", error));
+    },
+    onSettled: () => refreshDeck(),
+  });
+
   const addCard = api.deck.addCard.useMutation({
     onMutate: ({ cardId, board }) => changeCachedCount(cardId, board ?? "main", 1),
+    onSuccess: ({ copies, name }, input) => {
+      if (!copies || panelAdds.current.has(input)) return;
+      const { deckId, cardId, board } = input;
+      sayStep(addedMessage(name ?? "that card", copies), () =>
+        undoStep.mutate({ deckId, cardId, board, step: "added", actionId: copies.actionId }),
+      );
+    },
     onError: (_error, _input, context) => rollback(context),
     onSettled: () => refreshDeck(),
   });
 
   const removeCard = api.deck.removeCard.useMutation({
     onMutate: ({ cardId, board }) => changeCachedCount(cardId, board ?? "main", -1),
+    onSuccess: ({ copies, row }, { deckId, cardId, board }, context) => {
+      if (!copies || !row) return;
+      const name = context?.previous?.cards.find((entry) => entry.card.id === cardId)?.card.name ?? "that card";
+      sayStep(removedMessage(name, copies), () =>
+        undoStep.mutate({
+          deckId,
+          cardId,
+          board,
+          step: "removed",
+          actionId: copies.actionId,
+          row: { ...row, finish: isFinish(row.finish) ? row.finish : "nonfoil" },
+        }),
+      );
+    },
     onError: (_error, _input, context) => rollback(context),
     onSettled: () => refreshDeck(),
   });
@@ -768,6 +809,8 @@ export default function DeckPage() {
                     deckId={deck.id}
                     card={managing}
                     onClose={() => setManaging(null)}
+                    editable={editable}
+                    onChanged={() => void refreshDeck()}
                     addMissing={
                       canAddToCollection && collectionTarget.target && managing.missing
                         ? {
@@ -796,7 +839,12 @@ export default function DeckPage() {
                       ? (cardId, name) =>
                           addCard.mutate(
                             { deckId: deck.id, cardId, board: "main" },
-                            { onSuccess: () => toast.success(`Added ${name} to the main deck.`) },
+                            {
+                              // With copies on, the add says which copy it used instead.
+                              onSuccess: ({ copies }) => {
+                                if (!copies) toast.success(`Added ${name} to the main deck.`);
+                              },
+                            },
                           )
                       : undefined
                   }
@@ -811,8 +859,16 @@ export default function DeckPage() {
             boards={addTargetsFor(boards, deck.format)}
             inDeck={inDeck}
             deckId={deck.id}
-            onAdd={(cardId, board) => addCard.mutateAsync({ deckId: deck.id, cardId, board })}
-            onUndo={(cardId, board) => removeCard.mutate({ deckId: deck.id, cardId, board })}
+            onAdd={(cardId, board) => {
+              const input = { deckId: deck.id, cardId, board };
+              panelAdds.current.add(input);
+              return addCard.mutateAsync(input);
+            }}
+            onUndo={(cardId, board, copies) =>
+              copies
+                ? undoStep.mutate({ deckId: deck.id, cardId, board, step: "added", actionId: copies.actionId })
+                : removeCard.mutate({ deckId: deck.id, cardId, board })
+            }
             onClose={() => setAdding(false)}
           />
         )}

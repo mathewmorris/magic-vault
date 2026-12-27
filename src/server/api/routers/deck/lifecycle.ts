@@ -1,9 +1,12 @@
+import { type Prisma } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { protectedProcedure } from "~/server/api/trpc";
 import { assertBoardAllowed, verifyDeckOwnership } from "~/server/api/util";
+import { changeDeck } from "~/server/copies/deckMoves";
 import { DECK_BOARDS } from "~/utils/deck/checkDeck";
+import { isFeatureEnabled } from "~/utils/featureFlags";
 import { cardFinishes, defaultFinish, isFinish } from "~/utils/price";
 
 const deckBoard = z.enum(DECK_BOARDS);
@@ -36,7 +39,7 @@ export const deckPageProcedures = {
         deckId_cardId_board: { deckId: deck.id, cardId: input.cardId, board },
       });
 
-      return ctx.prisma.$transaction(async (tx) => {
+      const move = async (tx: Prisma.TransactionClient) => {
         const source = await tx.cardsOnDecks.findUnique({ where: key(input.from) });
 
         if (!source) {
@@ -80,7 +83,12 @@ export const deckPageProcedures = {
             proxies: { increment: movingProxies },
           },
         });
-      });
+      };
+      if (!isFeatureEnabled("copyTracking")) return ctx.prisma.$transaction(move);
+
+      // Your copies go to the new board with the card (issue 206, step 3).
+      const { result } = await changeDeck(ctx.prisma, ctx.session.user.id, deck, async (tx) => ({ result: await move(tx) }));
+      return result;
     }),
 
   // Swaps a deck entry to another printing of the same card, like the one

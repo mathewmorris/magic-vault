@@ -111,3 +111,27 @@ export function groupSlots(slots: Slot[]): SlotGroup[] {
   }
   return groups;
 }
+
+/** Slots a real copy can still go in: not filled by a copy here or a proxy. */
+export function openSlotCount(slots: Slot[]): number {
+  return slots.filter((slot) => slot.state !== "here" && slot.state !== "proxy").length;
+}
+
+/**
+ * The slots right after you pick a copy, so the drawer changes on the tap: the
+ * copy fills the slot that already named it, else a missing one, else the
+ * first other open one. Null when there's no open slot.
+ */
+export function fillSlot(slots: Slot[], copy: SlotCopy): Slot[] | null {
+  const named = slots.findIndex(
+    (slot) => (slot.state === "proposed" || slot.state === "elsewhere") && slot.copy.copyId === copy.copyId,
+  );
+  const missing = slots.findIndex((slot) => slot.state === "missing");
+  const open = slots.findIndex((slot) => slot.state !== "here" && slot.state !== "proxy");
+  const at = named !== -1 ? named : missing !== -1 ? missing : open;
+  if (at === -1) return null;
+  const rest = slots.filter((_, index) => index !== at);
+  const here = rest.filter((slot) => slot.state === "here");
+  const others = rest.filter((slot) => slot.state !== "here");
+  return [...here, { state: "here", copy }, ...others];
+}

@@ -100,14 +100,15 @@ test("copies follow the collection counts, and a built deck gets a proposed copy
 
   const card = await pickCard(request);
   test.skip(!card, `${USER} already owns every card this test can use`);
+  const deck = await mutate<{ id: string }>(request, "deck.create", { name: deckNameFor(card!.name), format: "modern" });
+  // In the deck before you own it: adding a card you own puts your copy straight in (step 3).
+  await mutate(request, "deck.addCard", { deckId: deck.id, cardId: card!.id, board: "main" });
   const collection = await mutate<{ id: string }>(request, "collection.create", {
     name: COLLECTION_NAME,
     cards: [card!.id, card!.id],
   });
-  const deck = await mutate<{ id: string }>(request, "deck.create", { name: deckNameFor(card!.name), format: "modern" });
 
   try {
-    await mutate(request, "deck.addCard", { deckId: deck.id, cardId: card!.id, board: "main" });
     await mutate(request, "deck.setBuilt", { id: deck.id, built: true });
 
     await mutate(request, "copies.sync");
@@ -146,16 +147,16 @@ test("the owned pill opens a Manage drawer that shows each copy the deck asks fo
 
   const card = await pickCard(request);
   test.skip(!card, `${USER} already owns every card this test can use`);
+  const deck = await mutate<{ id: string }>(request, "deck.create", { name: deckNameFor(card!.name), format: "modern" });
+  // In the deck before you own it: adding a card you own puts your copy straight in (step 3).
+  await mutate(request, "deck.addCard", { deckId: deck.id, cardId: card!.id, board: "main" });
+  await mutate(request, "deck.addCard", { deckId: deck.id, cardId: card!.id, board: "main" });
   const collection = await mutate<{ id: string }>(request, "collection.create", {
     name: COLLECTION_NAME,
     cards: [card!.id],
   });
-  const deck = await mutate<{ id: string }>(request, "deck.create", { name: deckNameFor(card!.name), format: "modern" });
 
   try {
-    await mutate(request, "deck.addCard", { deckId: deck.id, cardId: card!.id, board: "main" });
-    await mutate(request, "deck.addCard", { deckId: deck.id, cardId: card!.id, board: "main" });
-
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`/deck/${deck.id}`);
     await page.getByRole("button", { name: `Manage ${card!.name}` }).first().click();
@@ -208,14 +209,15 @@ test("the review puts a free copy into a Built deck, and Undo takes it back out"
   const card = await pickCard(request);
   test.skip(!card, `${USER} already owns every card this test can use`);
   const deckName = deckNameFor(card!.name);
+  const deck = await mutate<{ id: string }>(request, "deck.create", { name: deckName, format: "modern" });
+  // In the deck before you own it: adding a card you own puts your copy straight in (step 3).
+  await mutate(request, "deck.addCard", { deckId: deck.id, cardId: card!.id, board: "main" });
   const collection = await mutate<{ id: string }>(request, "collection.create", {
     name: COLLECTION_NAME,
     cards: [card!.id],
   });
-  const deck = await mutate<{ id: string }>(request, "deck.create", { name: deckName, format: "modern" });
 
   try {
-    await mutate(request, "deck.addCard", { deckId: deck.id, cardId: card!.id, board: "main" });
     await mutate(request, "deck.setBuilt", { id: deck.id, built: true });
 
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -268,6 +270,87 @@ test("the review puts a free copy into a Built deck, and Undo takes it back out"
     await shot(page, "placements-phone");
   } finally {
     await mutate(request, "deck.softDelete", { deckId: deck.id });
+    await mutate(request, "collection.softDelete", { collectionId: collection.id });
+  }
+});
+
+test("+ uses your free copy, - gives it back, both with Undo, and Move here swaps decks", async ({ page }) => {
+  await signIn(page, USER);
+  const request = page.request;
+
+  const card = await pickCard(request);
+  test.skip(!card, `${USER} already owns every card this test can use`);
+  const name = card!.name;
+  const deckName = deckNameFor(name);
+  const otherName = "Friday Night Deck";
+  const collection = await mutate<{ id: string }>(request, "collection.create", {
+    name: COLLECTION_NAME,
+    cards: [card!.id, card!.id],
+  });
+  const deck = await mutate<{ id: string }>(request, "deck.create", { name: deckName, format: "modern" });
+  const other = await mutate<{ id: string }>(request, "deck.create", { name: otherName, format: "modern" });
+  const placed = async () => (await query<Summary>(request, "copies.summary")).placed;
+  const toasts = page.getByRole("region", { name: "Notifications" });
+
+  try {
+    const before = await placed();
+    // The other deck takes one of the two copies, this one the second.
+    await mutate(request, "deck.addCard", { deckId: other.id, cardId: card!.id, board: "main" });
+    await mutate(request, "deck.addCard", { deckId: deck.id, cardId: card!.id, board: "main" });
+    expect(await placed()).toBe(before + 2);
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/deck/${deck.id}`);
+    const count = page.getByLabel(`${name} (Main deck) count`).first();
+    await expect(count).toHaveText("1");
+
+    // None free for a second one: it says which deck has your copy.
+    await page.getByRole("button", { name: `Add one ${name} (Main deck)` }).first().click();
+    await expect(count).toHaveText("2");
+    await expect(toasts).toContainText(`Added ${name}. Your copy is in ${otherName}.`);
+    await page.waitForTimeout(400); // let the message fade in for the picture
+    await shot(page, "smart-add-toast");
+
+    // Move here, from the drawer. The slot fills on the tap.
+    await page.getByRole("button", { name: `Manage ${name}` }).first().click();
+    const drawer = page.getByRole("dialog", { name: `Manage: ${name}` });
+    const strip = drawer.getByTestId("drawer-strip");
+    await expect(strip.getByText("In deck")).toHaveCount(1);
+    await shot(page, "smart-add-move-before");
+    await drawer.getByRole("button", { name: /^Move .* here from Friday Night Deck$/ }).click();
+    await expect(strip.getByText("In deck")).toHaveCount(2);
+    await expect(drawer.getByTestId("drawer-moved")).toContainText(`here from ${otherName}`);
+    await shot(page, "smart-add-moved");
+    await drawer.getByTestId("drawer-moved").getByRole("button", { name: "Undo" }).click();
+    await expect(drawer.getByTestId("drawer-moved")).toContainText("Put it back where it was");
+    await expect(strip.getByText("In deck")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+
+    // - gives a copy back when its slot goes, and Undo takes it in again.
+    const less = page.getByRole("button", { name: `Remove one ${name} (Main deck)` }).first();
+    await less.click();
+    await expect(count).toHaveText("1");
+    await less.click();
+    await expect(toasts).toContainText("is back in your collection");
+    expect(await placed()).toBe(before + 1);
+    await toasts.getByRole("button", { name: "Undo" }).click();
+    await expect(count).toHaveText("1");
+    await expect.poll(placed).toBe(before + 2);
+
+    // On a phone.
+    await page.setViewportSize({ width: 412, height: 915 });
+    await mutate(request, "deck.addCard", { deckId: deck.id, cardId: card!.id, board: "main" });
+    await page.goto(`/deck/${deck.id}`);
+    await page.getByRole("button", { name: `Manage ${name}` }).first().click();
+    const move = drawer.getByRole("button", { name: /^Move .* here from Friday Night Deck$/ });
+    await expect(move).toBeVisible();
+    // Big enough for a thumb, and inside the screen.
+    const box = await move.boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(412);
+    await shot(page, "smart-add-phone");
+  } finally {
+    for (const { id } of [deck, other]) await mutate(request, "deck.softDelete", { deckId: id });
     await mutate(request, "collection.softDelete", { collectionId: collection.id });
   }
 });

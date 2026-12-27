@@ -1,4 +1,5 @@
 import {
+  ACTION_DURATION,
   createToast,
   DEFAULT_DURATIONS,
   MAX_TOASTS,
@@ -87,6 +88,13 @@ describe("createToast", () => {
 
   test("errors stay up longer than successes", () => {
     expect(DEFAULT_DURATIONS.error).toBeGreaterThan(DEFAULT_DURATIONS.success);
+  });
+
+  test("a toast with a button stays up longer, unless told how long", () => {
+    const action = { label: "Undo", onClick: () => undefined };
+    expect(createToast("success", "ok", undefined, action).duration).toBe(ACTION_DURATION);
+    expect(createToast("success", "ok", undefined, action).action).toBe(action);
+    expect(createToast("success", "ok", 250, action).duration).toBe(250);
   });
 
   test("takes a custom duration", () => {

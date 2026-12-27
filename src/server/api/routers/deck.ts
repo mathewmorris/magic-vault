@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
 import { assertBoardAllowed, isDeckShared, verifyDeckOwnership, verifyDeckReadAccess } from "~/server/api/util";
+import { changeDeck, emptyDeck, undoDeckStep, type CopyMove, type RowDetails } from "~/server/copies/deckMoves";
 import { isFeatureEnabled } from "~/utils/featureFlags";
 import { deckImportExportProcedures } from "./deck/importExport";
 import { DECK_BOARDS, DECK_FORMATS, parseBoard } from "~/utils/deck/checkDeck";
@@ -203,15 +204,17 @@ export const deckRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const deck = await verifyDeckOwnership(ctx.prisma, ctx.session.user.id, input.deckId);
 
-      return ctx.prisma.deck.update({
-        where: { id: deck.id },
-        data: { deletedAt: new Date() },
-      });
+      const remove = (db: Pick<Prisma.TransactionClient, "deck">) =>
+        db.deck.update({ where: { id: deck.id }, data: { deletedAt: new Date() } });
+      if (!isFeatureEnabled("copyTracking")) return remove(ctx.prisma);
+
+      // Its copies go back to the collection, so your other decks can use them.
+      return emptyDeck(ctx.prisma, ctx.session.user.id, deck, remove);
     }),
 
   addCard: protectedProcedure
     .input(z.object({ deckId: z.string(), cardId: z.string().min(1), board: deckBoard.default("main") }))
-    .mutation(async ({ ctx, input }) => {
+    .mutation(async ({ ctx, input }): Promise<CardsOnDecks & { copies?: CopyMove; name?: string }> => {
       const deck = await verifyDeckOwnership(ctx.prisma, ctx.session.user.id, input.deckId);
       assertBoardAllowed(deck.format, input.board);
 
@@ -226,7 +229,7 @@ export const deckRouter = createTRPCRouter({
         });
       }
 
-      return ctx.prisma.cardsOnDecks.upsert({
+      const add = (db: Pick<Prisma.TransactionClient, "cardsOnDecks">) => db.cardsOnDecks.upsert({
         where: {
           deckId_cardId_board: {
             deckId: deck.id,
@@ -244,29 +247,78 @@ export const deckRouter = createTRPCRouter({
           count: { increment: 1 },
         },
       });
+      if (!isFeatureEnabled("copyTracking")) return add(ctx.prisma);
+
+      // One of your free copies goes in with it (issue 206, step 3).
+      const { result, copies } = await changeDeck(ctx.prisma, ctx.session.user.id, deck, async (tx) => ({
+        result: await add(tx),
+        added: [{ cardId: card.id, board: input.board, count: 1 }],
+      }));
+      return { ...result, copies, name: card.name };
     }),
 
   // Takes one copy off the board. The last copy removes the card from it.
   removeCard: protectedProcedure
     .input(z.object({ deckId: z.string(), cardId: z.string(), board: deckBoard.default("main") }))
-    .mutation(async ({ ctx, input }) => {
+    .mutation(async ({ ctx, input }): Promise<{ removed: boolean; copies?: CopyMove; row?: RowDetails }> => {
       const deck = await verifyDeckOwnership(ctx.prisma, ctx.session.user.id, input.deckId);
       const where = { deckId: deck.id, cardId: input.cardId, board: input.board };
 
-      // Only decrements while there's more than one copy, so two quick
-      // clicks can never leave a row sitting at 0.
-      const decremented = await ctx.prisma.cardsOnDecks.updateMany({
-        where: { ...where, count: { gt: 1 } },
-        data: { count: { decrement: 1 } },
+      const takeOne = async (db: Pick<Prisma.TransactionClient, "cardsOnDecks">) => {
+        // Only decrements while there's more than one copy, so two quick
+        // clicks can never leave a row sitting at 0.
+        const decremented = await db.cardsOnDecks.updateMany({
+          where: { ...where, count: { gt: 1 } },
+          data: { count: { decrement: 1 } },
+        });
+
+        if (decremented.count > 0) {
+          return { removed: false };
+        }
+
+        await db.cardsOnDecks.deleteMany({ where });
+
+        return { removed: true };
+      };
+      if (!isFeatureEnabled("copyTracking")) return takeOne(ctx.prisma);
+
+      // The copy goes back to your collection. `row` lets Undo put a card
+      // whose last copy came off back the way it was.
+      const { result, copies } = await changeDeck(ctx.prisma, ctx.session.user.id, deck, async (tx) => {
+        const row = await tx.cardsOnDecks.findUnique({
+          where: { deckId_cardId_board: where },
+          select: { finish: true, proxies: true, exactPrinting: true },
+        });
+        return { result: { ...(await takeOne(tx)), row: row ?? undefined } };
       });
+      return { ...result, copies };
+    }),
 
-      if (decremented.count > 0) {
-        return { removed: false };
+  // Takes back one + or -, with exactly the copy it moved (issue 206, step 3).
+  undoStep: protectedProcedure
+    .input(
+      z.object({
+        deckId: z.string(),
+        cardId: z.string().min(1),
+        board: deckBoard.default("main"),
+        step: z.enum(["added", "removed"]),
+        actionId: z.string().min(1).nullable(),
+        row: z
+          .object({
+            finish: z.enum(FINISHES),
+            proxies: z.number().int().min(0).max(MAX_COPIES),
+            exactPrinting: z.boolean(),
+          })
+          .optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      if (!isFeatureEnabled("copyTracking")) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Copy tracking isn't on here." });
       }
-
-      await ctx.prisma.cardsOnDecks.deleteMany({ where });
-
-      return { removed: true };
+      const { deckId, ...step } = input;
+      const deck = await verifyDeckOwnership(ctx.prisma, ctx.session.user.id, deckId);
+      return undoDeckStep(ctx.prisma, ctx.session.user.id, deck, step);
     }),
 
   // Sets how many copies are on a board. 0 takes the card off it.
@@ -283,8 +335,11 @@ export const deckRouter = createTRPCRouter({
       const deck = await verifyDeckOwnership(ctx.prisma, ctx.session.user.id, input.deckId);
       const key = { deckId: deck.id, cardId: input.cardId, board: input.board };
 
+      const tracked = isFeatureEnabled("copyTracking");
       if (input.count === 0) {
-        await ctx.prisma.cardsOnDecks.deleteMany({ where: key });
+        const clear = (db: Pick<Prisma.TransactionClient, "cardsOnDecks">) => db.cardsOnDecks.deleteMany({ where: key });
+        if (tracked) await changeDeck(ctx.prisma, ctx.session.user.id, deck, async (tx) => ({ result: await clear(tx) }));
+        else await clear(ctx.prisma);
         return { removed: true };
       }
 
@@ -306,11 +361,21 @@ export const deckRouter = createTRPCRouter({
         });
       }
 
-      await ctx.prisma.cardsOnDecks.upsert({
-        where: { deckId_cardId_board: key },
-        create: { ...key, count: input.count },
-        update: { count: input.count },
-      });
+      const set = (db: Pick<Prisma.TransactionClient, "cardsOnDecks">) =>
+        db.cardsOnDecks.upsert({
+          where: { deckId_cardId_board: key },
+          create: { ...key, count: input.count },
+          update: { count: input.count },
+        });
+      if (tracked) {
+        await changeDeck(ctx.prisma, ctx.session.user.id, deck, async (tx) => {
+          const before = await tx.cardsOnDecks.findUnique({ where: { deckId_cardId_board: key } });
+          const more = Math.max(0, input.count - (before?.count ?? 0));
+          return { result: await set(tx), added: [{ cardId: input.cardId, board: input.board, count: more }] };
+        });
+      } else {
+        await set(ctx.prisma);
+      }
 
       return { removed: false };
     }),
@@ -388,10 +453,17 @@ export const deckRouter = createTRPCRouter({
       }
 
       const proxies = Math.min(input.proxies, entry.count);
-      await ctx.prisma.cardsOnDecks.update({
-        where: { deckId_cardId_board: key },
-        data: { proxies },
-      });
+      const set = (db: Pick<Prisma.TransactionClient, "cardsOnDecks">) =>
+        db.cardsOnDecks.update({
+          where: { deckId_cardId_board: key },
+          data: { proxies },
+        });
+      // A proxy in a slot gives the copy that sat there back (issue 206).
+      if (isFeatureEnabled("copyTracking")) {
+        await changeDeck(ctx.prisma, ctx.session.user.id, deck, async (tx) => ({ result: await set(tx) }));
+      } else {
+        await set(ctx.prisma);
+      }
       return { proxies };
     }),
 

@@ -2,7 +2,9 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
+import { verifyDeckOwnership } from "~/server/api/util";
 import { cardInDeck } from "~/server/copies/card";
+import { undoCopyMove, putCopyInDeck } from "~/server/copies/deckMoves";
 import { applyPlacements, placementReview, undoPlacements } from "~/server/copies/placements";
 import { proposeForUser, syncCopies } from "~/server/copies/sync";
 import { DECK_BOARDS } from "~/utils/deck/checkDeck";
@@ -83,6 +85,32 @@ export const copiesRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       assertCopyTracking();
       return undoPlacements(ctx.prisma, ctx.session.user.id, input.actionId);
+    }),
+
+  // Puts the copy you picked into a deck card's open slot: "use it" for a free
+  // one, "move here" for one in another deck (step 3). Returns an action id for Undo.
+  useCopy: protectedProcedure
+    .input(
+      z.object({
+        deckId: z.string().min(1),
+        cardId: z.string().min(1),
+        board: z.enum(DECK_BOARDS),
+        copyId: z.string().min(1),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      assertCopyTracking();
+      const { deckId, ...pick } = input;
+      const deck = await verifyDeckOwnership(ctx.prisma, ctx.session.user.id, deckId);
+      return putCopyInDeck(ctx.prisma, ctx.session.user.id, deck, pick);
+    }),
+
+  // Takes back one "use it" or "move here": the copy goes back where it was.
+  undoMove: protectedProcedure
+    .input(z.object({ actionId: z.string().min(1) }))
+    .mutation(async ({ ctx, input }) => {
+      assertCopyTracking();
+      return undoCopyMove(ctx.prisma, ctx.session.user.id, input.actionId);
     }),
 
   // One copy's history, oldest first.

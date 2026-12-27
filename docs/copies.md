@@ -2,7 +2,7 @@
 
 Magic Vault is moving from counts to real copies. Today a collection says "3 Lightning Bolt" and decks only compare against that number. With real copies, each card you own is its own row (`CardCopy`), and a deck pulls copies out of your collection. One copy sits in one deck at a time, and every copy keeps a history (`CopyEvent`).
 
-The plan and Mat's answers live on issue 206. This page covers what's built so far (steps 1, 2 and 2b).
+The plan and Mat's answers live on issue 206. This page covers what's built so far (steps 1, 2, 2b and 3).
 
 ## Step 1: copies, where they sit, history
 
@@ -21,7 +21,7 @@ Behind the `copyTracking` flag (`NEXT_PUBLIC_FEATURE_COPY_TRACKING`): on in prev
 
 ## Step 2: the pill opens a Manage drawer
 
-Same flag. On your own deck, tapping the owned pill ("own 1 of 2", "need 1") opens a **Manage** drawer instead of adding the missing copies straight away. Apart from that add, it's read only for now:
+Same flag. On your own deck, tapping the owned pill ("own 1 of 2", "need 1") opens a **Manage** drawer instead of adding the missing copies straight away. Step 3 adds buttons to it. It shows:
 
 - **This deck:** one line per copy the deck card asks for: *here* (a copy sitting in this deck), *proxy*, *would go here* (the free copy the placement review would put here), *in [deck]* or *would go to [deck]* (your copy belongs to another deck), or *missing*.
 - **Your other copies** of the card, any printing, and where each one is.
@@ -41,6 +41,21 @@ N.B. The review shows pictures, not sentences: each deck has its art, a "collect
 - After that, the drawer shows the copy as *In deck* instead of *Ready to put in*.
 
 The drawer shows the card's picture and a strip of small cards, one per copy the deck asks for, coloured and iconed by what fills it (in deck, ready to put in, proxy, other deck, missing). Lines that read the same fold into one ("2× Not owned"). Empty sections are left out.
+
+## Step 3: adds and removes move your copies
+
+Same flag. A deck and your copies now change together, in one server call under the same per-user lock (`src/server/copies/deckMoves.ts`).
+
+- **Adding a card** (the add panel, `+`, combos, an import, a scanner deck run) pulls in a free copy: the same printing and finish first, then another finish, then other art. A row marked exact printing only takes that printing. The toast says which copy went in.
+- **It never takes a copy from another deck.** The toast names the deck that has it, and the drawer offers **Move here**. If you have none, the card goes in as missing. Your collection never changes.
+- **Taking a card out** gives the copy back to your collection as free. When only some of a card's copies come out, the ones that don't match the deck's printing go first. Lowering a count, replacing the deck with an import and adding proxies do the same. Moving a card to another board takes its copies along.
+- **Deleting a deck** frees its copies. Recovering it brings the card list back, not the copies: **Put cards in decks** fills it again.
+- **In the drawer:** **Use it** on a free copy and **Move here** on one in another deck, while the card has an open slot. The screen changes on the tap.
+- **Undo** on every one of these. It takes back that tap only: the count, and exactly the copy that moved. A copy that moved again since stays where it is. A copy sent back to a deck that has filled the slot meanwhile comes back free.
+
+`copies.useCopy` and `copies.undoMove` are the drawer's calls. `deck.undoStep` undoes a `+` or `-`. Events of one tap share an action id, so a move writes "freed" and "placed" as a pair.
+
+The pill's text still counts the way it did before copies (step 4 or later changes that).
 
 ## Data
 
