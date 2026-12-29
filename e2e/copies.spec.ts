@@ -392,7 +392,8 @@ test("taking a card from 4 down to 1 sends the other 3 copies back to the collec
     await page.getByRole("button", { name: `Remove one ${label}` }).first().click();
   };
   const drawer = page.getByRole("dialog", { name: `Manage: ${card!.name}` });
-  const inDeck = drawer.getByTestId("drawer-slots").getByText("In deck");
+  // The strip has one small card per copy; the lines below it fold repeats into "4×".
+  const inDeck = drawer.getByTestId("drawer-strip").getByText("In deck");
   const backInCollection = async () => {
     await expect(inDeck).toHaveCount(1, { timeout: 15_000 });
     await expect(drawer.getByTestId("drawer-other-copies").getByRole("listitem")).toHaveCount(3);
