@@ -52,7 +52,7 @@ async function trpc<T>(page: Page, procedure: string, input: unknown): Promise<T
   return body.result.data.json;
 }
 
-async function importRound(page: Page, label: string, problems: string[]) {
+async function importRound(page: Page, label: string, problems: string[], phone = false) {
   const deck = await trpc<{ id: string }>(page, "deck.create", { name: `E2E import ${label}`, format: "commander" });
 
   try {
@@ -88,8 +88,14 @@ async function importRound(page: Page, label: string, problems: string[]) {
     expect(await brokenImagesInView(page)).toEqual([]);
     await shot(page, `${label}-deck-imported`);
 
-    await page.getByRole("button", { name: "Export", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Copy as text" }).click();
+    if (phone) {
+      // On a phone the exports are in the More sheet.
+      await page.getByRole("button", { name: "More actions" }).tap();
+      await page.getByRole("dialog", { name: "More actions" }).getByRole("button", { name: "Copy as text" }).tap();
+    } else {
+      await page.getByRole("button", { name: "Export", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Copy as text" }).click();
+    }
     await expect(page.getByRole("status").filter({ hasText: "Copied the deck list." })).toBeVisible();
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     expect(copied).toContain("Commander\n1 Ragavan, Nimble Pilferer\n");
@@ -128,6 +134,6 @@ test.describe("phone", () => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     const problems = watchPage(page);
     await signIn(page, "Casey");
-    await importRound(page, "Casey-phone", problems);
+    await importRound(page, "Casey-phone", problems, true);
   });
 });

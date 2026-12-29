@@ -16,9 +16,9 @@ const USER = process.env.E2E_USER ?? "Dana";
 test.skip(process.env.E2E_PREVIEW_LOGIN !== "on", "needs the preview test-user login");
 test.skip(process.env.NEXT_PUBLIC_FEATURE_CARD_COPIES_BY_PRINTING === "off", "copies by printing flag is off");
 
-async function shot(page: Page, name: string) {
+async function shot(page: Page, name: string, fullPage = false) {
   if (!SHOTS && !PRINT_SHOTS) return;
-  const image = await page.screenshot({ type: "jpeg", quality: 82, ...(SHOTS ? { path: `${SHOTS}/${name}.jpg` } : {}) });
+  const image = await page.screenshot({ type: "jpeg", quality: 82, fullPage, ...(SHOTS ? { path: `${SHOTS}/${name}.jpg` } : {}) });
   if (PRINT_SHOTS) console.log(`E2E_IMAGE ${name} data:image/jpeg;base64,${image.toString("base64")}`);
 }
 
@@ -81,6 +81,8 @@ async function pickPrintings(request: APIRequestContext) {
 const label = (p: Printing) => `${p.set_name} #${p.collector_number}`;
 
 test("each printing's page counts only its own copies and says where they are", async ({ page }) => {
+  // Five or more page loads: room for a cold preview, and for the cleanup at the end.
+  test.slow();
   const problems = watchPage(page);
   const realProblems = skipOptionsProbes(page, problems);
   await signIn(page, USER);
@@ -132,6 +134,34 @@ test("each printing's page counts only its own copies and says where they are", 
     await expect(page.getByRole("region", { name: "Your copies" }).getByTestId("printing-copies")).toHaveCount(2);
     await page.getByRole("region", { name: "Your copies" }).scrollIntoViewIfNeeded();
     await shot(page, "card-copies-phone");
+
+    // Room to read on Mat's iPhone (his note on PR 215): one side margin, not
+    // two, each printing's facts on their own lines, and buttons a thumb can hit.
+    await page.setViewportSize({ width: 390, height: 699 });
+    const phonePanel = page.getByRole("region", { name: "Your copies" });
+    expect(Math.round((await phonePanel.boundingBox())?.x ?? 0)).toBe(16);
+    const firstRow = phonePanel.getByTestId("printing-copies").first();
+    const nameBox = await firstRow.getByText("This printing", { exact: true }).boundingBox();
+    const countBox = await firstRow.getByTestId("printing-count").boundingBox();
+    expect(countBox?.y ?? 0).toBeGreaterThanOrEqual((nameBox?.y ?? 0) + (nameBox?.height ?? 0));
+    expect(countBox?.height ?? 99, "the count stays on one line").toBeLessThan(30);
+    for (const name of ["Add to collection", "Add to deck"]) {
+      expect((await phonePanel.getByRole("button", { name }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+    // The whole page, as tall as it is, on Mat's iPhone and on a desktop.
+    if (SHOTS || PRINT_SHOTS) {
+      for (const [name, size] of [["phone", { width: 390, height: 699 }], ["desktop", { width: 1440, height: 900 }]] as const) {
+        await page.setViewportSize(size);
+        await page.goto(`/card/${a.id}`);
+        await expect(page.getByRole("region", { name: "Your copies" }).getByTestId("printing-copies")).toHaveCount(2);
+        await page.waitForLoadState("networkidle");
+        await shot(page, `room-card-${name}`, true);
+        await page.getByRole("region", { name: "Your copies" }).evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await shot(page, `room-card-${name}-copies`);
+      }
+    }
 
     expect(realProblems()).toEqual([]);
   } finally {

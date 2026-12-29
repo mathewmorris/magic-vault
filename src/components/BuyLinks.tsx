@@ -32,7 +32,7 @@ export default function BuyLinks({
   return (
     <div
       className={
-        compact ? "flex flex-col items-center gap-1" : "flex flex-col gap-2"
+        compact ? "flex flex-col items-center gap-1" : "flex flex-col gap-4 md:gap-2"
       }
     >
       {!compact && <h2 className="text-lg font-semibold">Buy this card</h2>}
@@ -40,7 +40,7 @@ export default function BuyLinks({
         className={
           compact
             ? "flex flex-wrap justify-center gap-x-2 text-xs"
-            : "flex flex-wrap gap-2"
+            : "flex flex-wrap gap-3 md:gap-2"
         }
         aria-label={compact ? `Buy ${cardName}` : undefined}
       >
@@ -57,7 +57,7 @@ export default function BuyLinks({
               className={
                 compact
                   ? "text-gray-600 underline hover:text-pink-600 dark:text-gray-300 dark:hover:text-pink-300"
-                  : "inline-block rounded-full border border-gray-300 px-3 py-1.5 font-semibold hover:border-pink-500 hover:text-pink-600 dark:border-gray-600 dark:hover:border-pink-300 dark:hover:text-pink-300"
+                  : "inline-block rounded-full border border-gray-300 px-4 py-2.5 font-semibold md:px-3 md:py-1.5 hover:border-pink-500 hover:text-pink-600 dark:border-gray-600 dark:hover:border-pink-300 dark:hover:text-pink-300"
               }
             >
               <span className="sr-only">Buy {cardName} on </span>
