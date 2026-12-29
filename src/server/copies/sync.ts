@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { type Prisma, type PrismaClient } from "@prisma/client";
 
 import { ownershipKey } from "~/utils/deck/ownership";
-import { planSync, proposePlacements, type PlacementProposal } from "~/utils/copies/plan";
+import { planOverflow, planSync, proposePlacements, type PlacementProposal } from "~/utils/copies/plan";
 
 type Db = PrismaClient;
 type Tx = Prisma.TransactionClient;
@@ -62,6 +62,16 @@ export async function syncInside(tx: Tx, userId: string): Promise<SyncResult> {
     select: { id: true, collectionId: true, cardId: true, finish: true, deckId: true, board: true, createdAt: true },
   });
   const plan = planSync(rows, copies);
+  const retiring = new Set(plan.retire.map((copy) => copy.id));
+  await freeOverflow(
+    tx,
+    userId,
+    copies.flatMap((copy) =>
+      copy.deckId && !retiring.has(copy.id)
+        ? [{ id: copy.id, cardId: copy.cardId, deckId: copy.deckId, board: copy.board ?? "main", createdAt: copy.createdAt }]
+        : [],
+    ),
+  );
   if (plan.create.length === 0 && plan.retire.length === 0) {
     return { created: 0, retired: 0, live: copies.length };
   }
@@ -106,6 +116,70 @@ export async function syncInside(tx: Tx, userId: string): Promise<SyncResult> {
   for (const data of chunks(events)) await tx.copyEvent.createMany({ data });
 
   return { created: created.length, retired: plan.retire.length, live: copies.length + created.length - plan.retire.length };
+}
+
+/**
+ * Takes copies back out of a deck that now asks for fewer than it holds, so
+ * taking a card from 4 down to 1 in the deck sends 3 copies back to the
+ * collection with a "freed" event, instead of leaving them in the deck
+ * (Mat on PR 215). Deleted decks keep their copies for a recovery.
+ */
+async function freeOverflow(
+  tx: Tx,
+  userId: string,
+  placed: { id: string; cardId: string; deckId: string; board: string; createdAt: Date }[],
+): Promise<number> {
+  if (placed.length === 0) return 0;
+  const decks = await tx.deck.findMany({
+    where: { userId, deletedAt: null, id: { in: [...new Set(placed.map((copy) => copy.deckId))] } },
+    select: { id: true, name: true, cardEntries: { select: { cardId: true, board: true, count: true, proxies: true } } },
+  });
+  const live = new Map(decks.map((deck) => [deck.id, deck]));
+  const inLive = placed.filter((copy) => live.has(copy.deckId));
+  if (inLive.length === 0) return 0;
+
+  const cardIds = [...new Set([...inLive.map((copy) => copy.cardId), ...decks.flatMap((deck) => deck.cardEntries.map((entry) => entry.cardId))])];
+  const cards = await tx.card.findMany({ where: { id: { in: cardIds } }, select: { id: true, oracle_id: true } });
+  const cardById = new Map(cards.map((card) => [card.id, card]));
+  const keyOf = (cardId: string) => {
+    const card = cardById.get(cardId);
+    return card ? ownershipKey(card) : `card:${cardId}`;
+  };
+
+  const out = new Set(
+    planOverflow(
+      inLive.map((copy) => ({ ...copy, oracleKey: keyOf(copy.cardId) })),
+      decks.flatMap((deck) =>
+        deck.cardEntries.map((entry) => ({
+          deckId: deck.id,
+          board: entry.board,
+          oracleKey: keyOf(entry.cardId),
+          room: entry.count - entry.proxies,
+        })),
+      ),
+    ),
+  );
+  if (out.size === 0) return 0;
+
+  const now = new Date();
+  const freed = inLive.filter((copy) => out.has(copy.id));
+  for (const ids of chunks(freed.map((copy) => copy.id))) {
+    await tx.cardCopy.updateMany({ where: { id: { in: ids }, leftAt: null }, data: { deckId: null, board: null } });
+  }
+  for (const data of chunks(
+    freed.map((copy) => ({
+      copyId: copy.id,
+      userId,
+      kind: "freed",
+      deckId: copy.deckId,
+      deckName: live.get(copy.deckId)?.name ?? null,
+      board: copy.board,
+      createdAt: now,
+    })),
+  )) {
+    await tx.copyEvent.createMany({ data });
+  }
+  return freed.length;
 }
 
 /**

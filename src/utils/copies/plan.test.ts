@@ -1,6 +1,6 @@
 import { describe, expect, test } from "@jest/globals";
 
-import { planSync, proposePlacements, type FreeCopy, type PlacementDeck } from "./plan";
+import { planOverflow, planSync, proposePlacements, type FreeCopy, type PlacementDeck } from "./plan";
 
 const row = (cardId: string, count: number, extra: Partial<{ collectionId: string; finish: string }> = {}) => ({
   collectionId: extra.collectionId ?? "binder",
@@ -124,5 +124,44 @@ describe("proposePlacements", () => {
       [free("c1", "bolt-m10", "oracle:bolt"), free("c2", "bolt-m10", "oracle:bolt")],
     );
     expect(proposal.placements.map((p) => p.board)).toEqual(["commander", "main"]);
+  });
+});
+
+describe("planOverflow", () => {
+  const placed = (id: string, at: number, extra: Partial<{ deckId: string; board: string; oracleKey: string }> = {}) => ({
+    id,
+    deckId: extra.deckId ?? "blue",
+    board: extra.board ?? "main",
+    oracleKey: extra.oracleKey ?? "opt",
+    createdAt: new Date(at),
+  });
+  const room = (n: number, extra: Partial<{ deckId: string; board: string; oracleKey: string }> = {}) => ({
+    deckId: extra.deckId ?? "blue",
+    board: extra.board ?? "main",
+    oracleKey: extra.oracleKey ?? "opt",
+    room: n,
+  });
+
+  test("taking a card from 4 down to 1 frees the 3 newest copies", () => {
+    const copies = [placed("a", 1), placed("b", 2), placed("c", 3), placed("d", 4)];
+    expect(planOverflow(copies, [room(1)]).sort()).toEqual(["b", "c", "d"]);
+  });
+
+  test("a card taken out of the deck frees all its copies", () => {
+    expect(planOverflow([placed("a", 1), placed("b", 2)], []).sort()).toEqual(["a", "b"]);
+  });
+
+  test("leaves copies alone when the deck still asks for them", () => {
+    expect(planOverflow([placed("a", 1), placed("b", 2)], [room(2)])).toEqual([]);
+    expect(planOverflow([placed("a", 1)], [room(1, { board: "side" }), room(1)])).toEqual([]);
+  });
+
+  test("two printings of one card share the room", () => {
+    expect(planOverflow([placed("a", 1), placed("b", 2)], [room(1), room(1)])).toEqual([]);
+  });
+
+  test("other decks and boards don't count", () => {
+    expect(planOverflow([placed("a", 1, { board: "side" })], [room(1)])).toEqual(["a"]);
+    expect(planOverflow([placed("a", 1, { deckId: "red" })], [room(1)])).toEqual(["a"]);
   });
 });

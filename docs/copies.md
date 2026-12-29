@@ -48,6 +48,8 @@ N.B. Dragging or tapping outside never closes the phone drawer, it only shrinks 
 
 N.B. The drawer updates in place when the server answers (Mat on PR 215): it only shows "Loading" before its first answer, never after an add, and keeps its size and scroll. The browser test fails if the copy lines are rebuilt or "Loading" comes back.
 
+N.B. Taking a card down in a deck (4 to 1, or out entirely) sends the copies the deck no longer asks for back to the collection, newest first, each with a "Came out of [deck]" line in its history. It happens on the next sync, which runs before the drawer or the review reads anything. A deleted deck keeps its copies so recovering it brings them back (Mat on PR 215).
+
 ## Data
 
 - `CardCopy`: user, collection, printing (`cardId`), finish, condition, language, the deck and board it sits in (if any), and `leftAt`.

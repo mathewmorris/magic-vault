@@ -250,6 +250,58 @@ describe("copies procedures (integration)", () => {
     expect(copies.map((copy) => copy.deckId).sort()).toEqual([burn.id, null].sort());
   });
 
+  test("taking a card down in a deck sends the extra copies back to the collection", async () => {
+    const me = await createUser();
+    await addCard("opt-xln", "opt");
+    const binder = await createCollection(me.id, { name: "Binder" });
+    await prisma.cardsOnCollections.create({ data: { collectionId: binder.id, cardId: "opt-xln", count: 4 } });
+    const blue = await prisma.deck.create({ data: { name: "Blue Power", userId: me.id, built: true } });
+    await prisma.cardsOnDecks.create({ data: { deckId: blue.id, cardId: "opt-xln", board: "main", count: 4 } });
+    const caller = callerFor(me.id);
+    await caller.copies.sync();
+    expect(await caller.copies.applyPlacements({})).toMatchObject({ placed: 4 });
+
+    // Mat on PR 215: from 4 down to 1, the 3 he took out showed as still in Blue Power.
+    await prisma.cardsOnDecks.update({
+      where: { deckId_cardId_board: { deckId: blue.id, cardId: "opt-xln", board: "main" } },
+      data: { count: 1 },
+    });
+    await caller.copies.sync();
+    const card = await caller.copies.card({ deckId: blue.id, cardId: "opt-xln", board: "main" });
+    expect(card.slots.map((slot) => slot.state)).toEqual(["here"]);
+    expect(card.otherCopies.map((copy) => copy.where.kind)).toEqual(["free", "free", "free"]);
+    expect(card.history.filter((line) => line.kind === "freed").map((line) => line.deckName)).toEqual([
+      "Blue Power",
+      "Blue Power",
+      "Blue Power",
+    ]);
+    expect(await prisma.cardCopy.count({ where: { userId: me.id, deckId: blue.id } })).toBe(1);
+    // A second sync changes nothing.
+    await caller.copies.sync();
+    expect(await prisma.copyEvent.count({ where: { userId: me.id, kind: "freed" } })).toBe(3);
+
+    // Out of the deck entirely: the last one comes back too.
+    await prisma.cardsOnDecks.deleteMany({ where: { deckId: blue.id } });
+    await caller.copies.sync();
+    expect(await prisma.cardCopy.count({ where: { userId: me.id, deckId: { not: null } } })).toBe(0);
+  });
+
+  test("a deleted deck keeps its copies for when it's recovered", async () => {
+    const me = await createUser();
+    await addCard("opt-xln", "opt");
+    const binder = await createCollection(me.id, { name: "Binder" });
+    await prisma.cardsOnCollections.create({ data: { collectionId: binder.id, cardId: "opt-xln", count: 2 } });
+    const blue = await prisma.deck.create({ data: { name: "Blue Power", userId: me.id, built: true } });
+    await prisma.cardsOnDecks.create({ data: { deckId: blue.id, cardId: "opt-xln", board: "main", count: 2 } });
+    const caller = callerFor(me.id);
+    await caller.copies.sync();
+    await caller.copies.applyPlacements({});
+    await prisma.deck.update({ where: { id: blue.id }, data: { deletedAt: new Date() } });
+    await prisma.cardsOnDecks.deleteMany({ where: { deckId: blue.id } });
+    await caller.copies.sync();
+    expect(await prisma.cardCopy.count({ where: { userId: me.id, deckId: blue.id } })).toBe(2);
+  });
+
   test("someone else's undo does nothing to your copies", async () => {
     const me = await createUser();
     const someoneElse = await createUser();

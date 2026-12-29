@@ -84,6 +84,42 @@ export function planSync(rows: CountRow[], copies: LiveCopy[]): SyncPlan {
   return { create, retire };
 }
 
+/** A copy sitting in a deck, with the card it's a printing of. */
+export type PlacedCopy = { id: string; deckId: string; board: string; oracleKey: string; createdAt: Date };
+
+/** How many real copies one deck row can hold: its count less its proxies. */
+export type DeckRoom = { deckId: string; board: string; oracleKey: string; room: number };
+
+const roomKey = (row: { deckId: string; board: string; oracleKey: string }) =>
+  `${row.deckId}\u0000${row.board}\u0000${row.oracleKey}`;
+
+/**
+ * Copies that have to come out of a deck because the deck asks for fewer
+ * than it holds: you took the card down from 4 to 1, or out of the deck
+ * entirely (Mat on PR 215). Newest copies come out first. Only pass copies
+ * and rows of live (not deleted) decks, so a deleted deck keeps its copies
+ * for when it's recovered.
+ */
+export function planOverflow(placed: PlacedCopy[], rooms: DeckRoom[]): string[] {
+  const room = new Map<string, number>();
+  for (const row of rooms) room.set(roomKey(row), (room.get(roomKey(row)) ?? 0) + Math.max(0, row.room));
+  const byKey = new Map<string, PlacedCopy[]>();
+  for (const copy of placed) {
+    const key = roomKey(copy);
+    const list = byKey.get(key);
+    if (list) list.push(copy);
+    else byKey.set(key, [copy]);
+  }
+  const out: string[] = [];
+  for (const [key, list] of byKey) {
+    const extra = list.length - (room.get(key) ?? 0);
+    if (extra <= 0) continue;
+    const newestFirst = [...list].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    out.push(...newestFirst.slice(0, extra).map((copy) => copy.id));
+  }
+  return out;
+}
+
 export const PLACEMENT_BOARDS = ["commander", "main", "side"] as const;
 
 /** A free copy that could be placed, with the card it's a printing of. */
