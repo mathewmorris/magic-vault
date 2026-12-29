@@ -609,16 +609,26 @@ function AddCopyButton({ row, handlers, className }: { row: Row; handlers: Handl
   );
 }
 
-function Price({ row, label }: { row: Row; label: string }) {
+/**
+ * The price of one copy. `steady` keeps it the same width at any count, for
+ * tiles where it shares a line with the owned pill: "each" turning up with the
+ * second copy didn't fit on a phone, and the new line pushed the cards below
+ * down as you tapped +. Screen readers still hear it.
+ */
+function Price({ row, label, steady = false }: { row: Row; label: string; steady?: boolean }) {
   const { priceCents } = row.view;
   return (
-    <span className="shrink-0 text-sm font-semibold tabular-nums" aria-label={`${label} price`}>
+    <span
+      className="relative shrink-0 text-sm font-semibold tabular-nums"
+      aria-label={`${label} price`}
+      title={priceCents !== null && row.count > 1 ? "Price for one copy" : undefined}
+    >
       {priceCents === null ? (
         <span className={`font-normal ${mutedText}`}>no price</span>
       ) : row.count > 1 ? (
         <>
           {formatUsd(priceCents)}
-          <span className={`font-normal ${mutedText}`}> each</span>
+          <span className={steady ? "sr-only" : `font-normal ${mutedText}`}> each</span>
         </>
       ) : (
         formatUsd(priceCents)
@@ -741,7 +751,7 @@ function CardImageTile({ row, label, owned, editable, moveTargets, format, handl
                 Flip
               </button>
             )}
-            <Price row={row} label={label} />
+            <Price row={row} label={label} steady />
           </span>
         </div>
         {editable && <Controls row={row} label={label} moveTargets={moveTargets} format={format} handlers={handlers} />}
@@ -799,7 +809,7 @@ function ArtTile({ row, label, owned, editable, moveTargets, format, handlers }:
         <div ref={badges.ref} style={badges.style} className="flex items-center justify-between gap-2">
           <OwnedBadge row={row} entry={owned} count={row.count} handlers={handlers} />
           <span className="ml-auto">
-            <Price row={row} label={label} />
+            <Price row={row} label={label} steady />
           </span>
         </div>
         {view.art && (

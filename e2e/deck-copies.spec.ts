@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { MODE_COOKIE, THEMES, THEME_COOKIE } from "../src/utils/theme/themes";
 import { watchPage } from "./pageWatch";
 
 // Owned copies while building (Mat and Reid, Dec 6): builds a collection with
@@ -299,4 +300,127 @@ test("another printing you own counts, and the deck can switch to it", async ({ 
     await mutate(request, "deck.softDelete", { deckId: deck.id });
     await mutate(request, "collection.softDelete", { collectionId: collection.id });
   }
+});
+
+/** Dana's full Commander deck, in every preview database. The tests below only look. */
+const FULL_DECK = "preview-user-deckbuilder--muldrotha-graveyard-value";
+/** Mat's iPhone, with Safari's bars showing. */
+const PHONE = { width: 390, height: 699 };
+const DESKTOP = { width: 1440, height: 900 };
+
+test("pictures: the deck header on a phone and on a desktop", async ({ page }) => {
+  test.skip(!SHOTS && !PRINT_SHOTS, "only takes pictures");
+  await signIn(page, "Dana");
+  for (const [name, size] of [["phone", PHONE], ["desktop", DESKTOP]] as const) {
+    await page.setViewportSize(size);
+    await page.goto(`/deck/${FULL_DECK}`);
+    await expect(page.getByTestId("deck-stats")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await shot(page, `room-deck-${name}`);
+  }
+});
+
+/** Where each button in the wide header is in the phone's More sheet. Add cards stays in the header. */
+const IN_SHEET: Record<string, string[]> = {
+  "Add cards": [],
+  "Import a deck list": ["Import a deck list"],
+  Share: ["Share"],
+  Shared: ["Share"],
+  "Add to collection": ["Add to collection"],
+  Export: ["Copy as text", "Copy for MTG Arena", "Download Moxfield CSV"],
+  "More actions": ["Delete deck"],
+};
+
+/** Big enough for a thumb (Apple's 44pt). */
+const TAP = 44;
+
+test("on a phone, Add cards and More reach everything the wide header does", async ({ page }) => {
+  test.slow();
+  const problems = watchPage(page);
+  const realProblems = skipOptionsProbes(page, problems);
+  await signIn(page, "Dana");
+  const input = encodeURIComponent(JSON.stringify({ json: { id: FULL_DECK } }));
+  const found = await page.request.get(`/api/trpc/deck.getById?input=${input}`);
+  test.skip(!found.ok(), "this database doesn't have Dana's full deck");
+
+  // What the wide header offers today. A new button there has to go in the
+  // sheet and in the list above, or phones lose it.
+  await page.setViewportSize(DESKTOP);
+  await page.goto(`/deck/${FULL_DECK}`);
+  const wide = page.getByTestId("deck-actions").getByRole("button");
+  await expect(wide.first()).toBeVisible();
+  const names = await wide.evaluateAll((all) => all.map((el) => el.getAttribute("aria-label") ?? el.textContent?.trim() ?? ""));
+  expect(names.filter((name) => !(name in IN_SHEET))).toEqual([]);
+  expect(names).toContain("Export");
+  const wanted = names.flatMap((name) => IN_SHEET[name] ?? []);
+
+  // One row of two in every look, also on the narrowest iPhones.
+  const phoneRow = page.getByTestId("deck-actions-phone");
+  const base = process.env.E2E_BASE_URL ?? "http://localhost:3000";
+  for (const { id: look } of [...THEMES].reverse()) {
+    await page.context().addCookies([
+      { name: THEME_COOKIE, value: look, url: base },
+      { name: MODE_COOKIE, value: "light", url: base },
+    ]);
+    for (const width of [375, PHONE.width]) {
+      await page.setViewportSize({ ...PHONE, width });
+      await page.goto(`/deck/${FULL_DECK}`);
+      await expect(phoneRow.getByRole("button")).toHaveCount(2);
+      await expect(page.getByTestId("deck-actions")).toBeHidden();
+      const [add, more] = await Promise.all(["Add cards", "More actions"].map((name) => phoneRow.getByRole("button", { name }).boundingBox()));
+      expect(Math.abs((add?.y ?? 0) - (more?.y ?? 99)), `${look} at ${width}: one row`).toBeLessThan(2);
+      expect(Math.min(add?.height ?? 0, more?.height ?? 0)).toBeGreaterThanOrEqual(TAP);
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(over, `${look} at ${width}: nothing off the side`).toBeLessThanOrEqual(0);
+    }
+  }
+
+  // The sheet has all of it, each with room for a thumb.
+  const moreButton = phoneRow.getByRole("button", { name: "More actions" });
+  const sheet = page.getByRole("dialog", { name: "More actions" });
+  await moreButton.click();
+  await expect(sheet).toBeVisible();
+  const rows = sheet.getByRole("listitem").getByRole("button");
+  expect((await rows.allTextContents()).map((text) => text.replace(/On$/, ""))).toEqual(wanted);
+  for (const box of await Promise.all((await rows.all()).map((row) => row.boundingBox()))) {
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(TAP);
+  }
+  // It slides in, so this waits for it to land on the bottom edge, full width.
+  await expect
+    .poll(async () => {
+      const box = await sheet.boundingBox();
+      return [Math.round((box?.y ?? 0) + (box?.height ?? 0)), Math.round(box?.width ?? 0)];
+    })
+    .toEqual([PHONE.height, PHONE.width]);
+  await shot(page, "room-deck-phone-more");
+
+  // Escape closes it and hands focus back; so does a tap on the page behind.
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(moreButton).toBeFocused();
+  await moreButton.click();
+  await expect(sheet).toBeVisible();
+  await page.mouse.click(PHONE.width / 2, 20);
+  await expect(sheet).toBeHidden();
+
+  // Its rows open the same panels the wide buttons do, and the page scrolls again after.
+  await moreButton.click();
+  await sheet.getByRole("button", { name: "Import a deck list" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole("region", { name: "Import a deck list" })).toBeVisible();
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflowY)).not.toBe("hidden");
+  if (wanted.includes("Add to collection")) {
+    await moreButton.click();
+    await sheet.getByRole("button", { name: "Add to collection" }).click();
+    await expect(page.getByRole("region", { name: "Add to a collection" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Import a deck list" })).toBeHidden();
+  }
+  if (wanted.includes("Share")) {
+    await moreButton.click();
+    await sheet.getByRole("button", { name: /^Share/ }).click();
+    await expect(page.getByRole("region", { name: "Share this deck" })).toBeVisible();
+  }
+
+  await page.waitForLoadState("networkidle");
+  expect(realProblems()).toEqual([]);
 });

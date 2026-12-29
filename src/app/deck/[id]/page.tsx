@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import Spinner from "~/components/Spinner";
+import ActionSheet, { type SheetGroup } from "~/components/deck/ActionSheet";
+import { AddToCollectionIcon, CopyIcon, FileIcon, ImportIcon, TrashIcon } from "~/components/deck/actionIcons";
 import { COLOR_SWATCH } from "~/components/collection/ui";
 import DeckAddPanel from "~/components/deck/DeckAddPanel";
 import CardDrawer, { type ManagedCard } from "~/components/deck/CardDrawer";
@@ -12,13 +14,14 @@ import DeckCombos from "~/components/deck/DeckCombos";
 import DeckName, { DeckFormatSelect } from "~/components/deck/DeckName";
 import DeckNotes from "~/components/deck/DeckNotes";
 import DeckSharePanel from "~/components/deck/DeckSharePanel";
-import DeckExportMenu from "~/components/deck/DeckExportMenu";
+import DeckExportMenu, { DECK_EXPORT_OPTIONS, useDeckExport } from "~/components/deck/DeckExportMenu";
 import DeckImportPanel from "~/components/deck/DeckImportPanel";
 import DeckStats from "~/components/deck/DeckStats";
 import DeckToCollectionPanel from "~/components/deck/DeckToCollectionPanel";
 import MissingCardsBar from "~/components/deck/MissingCardsBar";
 import { useCollectionTarget } from "~/components/deck/useCollectionTarget";
 import { mutedText, panel, primaryAction, secondaryAction } from "~/components/home/styles";
+import { ShareIcon } from "~/components/share/ShareIcons";
 import { useToast } from "~/components/toast";
 import { api } from "~/utils/api";
 import {
@@ -61,6 +64,8 @@ export default function DeckPage() {
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  // The phone's More sheet; wider screens show its actions as buttons.
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [toCollection, setToCollection] = useState(false);
   const [sharing, setSharing] = useState(false);
 
@@ -291,6 +296,7 @@ export default function DeckPage() {
   });
 
   const deck = deckQuery.data;
+  const deckExport = useDeckExport(id, deck?.name ?? "");
 
   const problems = useMemo(
     () =>
@@ -405,10 +411,65 @@ export default function DeckPage() {
     setToCollection(false);
   }
 
+  // Everything the wide header has besides Add cards. Something new up there
+  // goes in here too, or phones can't reach it.
+  const sheetGroups: SheetGroup[] = [
+    {
+      actions: [
+        {
+          label: "Import a deck list",
+          icon: <ImportIcon />,
+          onSelect: () => (importing ? setImporting(false) : openImport()),
+        },
+        ...(canShare
+          ? [
+              {
+                label: "Share",
+                icon: <ShareIcon />,
+                status: deck.shareEnabled ? "On" : undefined,
+                onSelect: () => (sharing ? setSharing(false) : openSharing()),
+              },
+            ]
+          : []),
+        ...(!empty && canAddToCollection
+          ? [
+              {
+                label: "Add to collection",
+                icon: <AddToCollectionIcon />,
+                onSelect: () => (toCollection ? setToCollection(false) : openToCollection()),
+              },
+            ]
+          : []),
+      ],
+    },
+    {
+      heading: "Export",
+      actions: empty
+        ? []
+        : DECK_EXPORT_OPTIONS.map((option) => ({
+            label: option.label,
+            icon: option.action === "copy" ? <CopyIcon /> : <FileIcon />,
+            disabled: deckExport.pending,
+            onSelect: () => void deckExport.run(option),
+          })),
+    },
+    {
+      actions: [
+        {
+          label: "Delete deck",
+          icon: <TrashIcon />,
+          danger: true,
+          disabled: lifecyclePending,
+          onSelect: () => softDelete.mutate({ deckId: deck.id }),
+        },
+      ],
+    },
+  ];
+
   return (
     <div className={`flex flex-col gap-6 ${adding ? "pb-[70vh] lg:pb-0" : ""}`}>
-      <header className="z-30 -mx-4 flex flex-col gap-3 border-b border-gray-200 bg-white/95 px-4 py-3 backdrop-blur lg:sticky lg:top-0 lg:flex-row lg:items-center lg:justify-between lg:gap-6 dark:border-gray-800 dark:bg-gray-900/95">
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <header className="z-30 -mx-4 flex flex-col gap-5 border-b border-gray-200 bg-white/95 px-4 pb-5 pt-3 backdrop-blur sm:gap-3 sm:pb-3 lg:sticky lg:top-0 lg:flex-row lg:items-center lg:justify-between lg:gap-6 dark:border-gray-800 dark:bg-gray-900/95">
+        <div className="flex min-w-0 flex-1 flex-col gap-2.5 sm:gap-1">
           <Link href="/decks" className={`text-xs font-semibold ${mutedText} hover:text-pink-600`}>
             &larr; Your decks
           </Link>
@@ -418,12 +479,15 @@ export default function DeckPage() {
               you like, it&apos;s read only.
             </p>
           )}
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <DeckName
-              name={deck.name}
-              editable={editable}
-              onSave={(name) => rename.mutateAsync({ id: deck.id, name })}
-            />
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-3 sm:gap-y-2">
+            {/* On a phone the name gets a line to itself. */}
+            <div className="w-full min-w-0 sm:contents">
+              <DeckName
+                name={deck.name}
+                editable={editable}
+                onSave={(name) => rename.mutateAsync({ id: deck.id, name })}
+              />
+            </div>
             <DeckFormatSelect
               value={deck.format}
               disabled={!editable || setFormat.isLoading}
@@ -525,7 +589,34 @@ export default function DeckPage() {
           )}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        {/* Phones: the one thing you do most, and the rest behind More (docs/adr/0002). */}
+        {editable && (
+          <div data-testid="deck-actions-phone" className="flex items-center gap-3 sm:hidden">
+            <button
+              type="button"
+              className={`${primaryAction} min-h-[3rem] flex-1`}
+              aria-expanded={adding}
+              onClick={() => (adding ? setAdding(false) : openAdd())}
+            >
+              Add cards
+            </button>
+            <button
+              type="button"
+              className={`${secondaryAction} min-h-[3rem]`}
+              aria-haspopup="dialog"
+              aria-expanded={sheetOpen}
+              aria-label="More actions"
+              onClick={() => setSheetOpen(true)}
+            >
+              More
+            </button>
+          </div>
+        )}
+
+        <div
+          data-testid="deck-actions"
+          className={`${editable ? "hidden sm:flex" : "flex"} shrink-0 flex-wrap items-center gap-2`}
+        >
           {editable && (
             <>
               <button
@@ -605,6 +696,10 @@ export default function DeckPage() {
           )}
         </div>
       </header>
+
+      {sheetOpen && editable && (
+        <ActionSheet label="More actions" title={deck.name} groups={sheetGroups} onClose={() => setSheetOpen(false)} />
+      )}
 
       {isDeleted && isOwner && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-700 dark:bg-amber-950/40">
