@@ -214,6 +214,21 @@ export default function DeckPage() {
   // Real copies (issue 206, step 2): the owned pill opens the Manage drawer.
   const copyTracking = isFeatureEnabled("copyTracking");
   const [managing, setManaging] = useState<ManagedCard | null>(null);
+  // The managed card's row as the deck has it now, so the drawer follows -1 and +1.
+  const managingEntry = managing
+    ? deckQuery.data?.cards.find((entry) => entry.card.id === managing.cardId && entry.board === managing.board)
+    : undefined;
+  const deckSaving =
+    addCard.isLoading ||
+    removeCard.isLoading ||
+    moveCard.isLoading ||
+    setProxies.isLoading ||
+    switchPrinting.isLoading ||
+    deckQuery.isFetching;
+  // Taken out of the deck entirely: nothing left to manage.
+  useEffect(() => {
+    if (managing && deckQuery.data && !managingEntry && !deckSaving) setManaging(null);
+  }, [managing, managingEntry, deckSaving, deckQuery.data]);
   // Taps in the card list stay put on a phone while the counts above them change.
   const [cardsSection, setCardsSection] = useState<HTMLElement | null>(null);
   // The missing-cards bar stays once it's shown on this deck, so getting the
@@ -860,11 +875,12 @@ export default function DeckPage() {
                   addingMissing={addingMissing}
                   onManage={copyTracking && isOwner ? setManaging : undefined}
                 />
-                {managing && (
+                {managing && managingEntry && (
                   <CardDrawer
                     deckId={deck.id}
                     card={managing}
                     onClose={() => setManaging(null)}
+                    deckCount={{ count: managingEntry.count, proxies: managingEntry.proxies, settled: !deckSaving }}
                     addMissing={
                       canAddToCollection && collectionTarget.target && managing.missing
                         ? {

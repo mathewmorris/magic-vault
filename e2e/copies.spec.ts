@@ -364,6 +364,89 @@ test("the review puts a free copy into a Built deck, and Undo takes it back out"
 });
 
 /** Waits for the drawer's size change to finish, so the handle is where it ends up. */
+test("taking a card from 4 down to 1 sends the other 3 copies back to the collection", async ({ page }) => {
+  // Mat on PR 215: after taking a card from 4 down to 1, the drawer said the
+  // 3 he took out were still in the deck he took them out of.
+  await signIn(page, USER);
+  const request = page.request;
+
+  const card = await pickCard(request);
+  test.skip(!card, `${USER} already owns every card this test can use`);
+  const deckName = deckNameFor(card!.name);
+  const label = `${card!.name} (Main deck)`;
+  const collection = await mutate<{ id: string }>(request, "collection.create", {
+    name: COLLECTION_NAME,
+    cards: [card!.id, card!.id, card!.id, card!.id],
+  });
+  const deck = await mutate<{ id: string }>(request, "deck.create", { name: deckName, format: "modern" });
+  const fillDeck = async () => {
+    await mutate(request, "deck.setCount", { deckId: deck.id, cardId: card!.id, board: "main", count: 4 });
+    await mutate(request, "deck.setBuilt", { id: deck.id, built: true });
+    await mutate(request, "copies.sync");
+    await mutate(request, "copies.applyPlacements", { deckIds: [deck.id] });
+  };
+  const removeOne = async () => {
+    // Phones keep the -1 behind a card's Edit button (PR 216).
+    const edit = page.getByRole("button", { name: `Edit ${label}` }).first();
+    if ((await edit.count()) > 0 && (await edit.getAttribute("aria-expanded")) !== "true") await edit.click();
+    await page.getByRole("button", { name: `Remove one ${label}` }).first().click();
+  };
+  const drawer = page.getByRole("dialog", { name: `Manage: ${card!.name}` });
+  const inDeck = drawer.getByTestId("drawer-slots").getByText("In deck");
+  const backInCollection = async () => {
+    await expect(inDeck).toHaveCount(1, { timeout: 15_000 });
+    await expect(drawer.getByTestId("drawer-other-copies").getByRole("listitem")).toHaveCount(3);
+    await expect(drawer.getByTestId("drawer-other-copies")).toContainText(COLLECTION_NAME);
+    await expect(drawer.getByTestId("drawer-other-copies")).not.toContainText(`In ${deckName}`);
+    await expect(drawer.getByTestId("drawer-history").getByText(`Came out of ${deckName}`)).toHaveCount(3);
+  };
+
+  try {
+    await fillDeck();
+
+    // Phone: the drawer stays open as its small bar while you tap -1 three
+    // times, and catches up by itself, with no page reload.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/deck/${deck.id}`);
+    await page.evaluate(() => ((window as unknown as { samePage: boolean }).samePage = true));
+    await page.getByRole("button", { name: `Manage ${card!.name}` }).first().click();
+    await expect(inDeck).toHaveCount(4);
+    await page.mouse.click(200, 120);
+    await expect(drawer).toHaveAttribute("data-snap", "min");
+    for (let i = 3; i >= 1; i--) {
+      await removeOne();
+      await expect(page.getByLabel(`${label} count`).first()).toHaveText(String(i), { timeout: 15_000 });
+    }
+    await drawer.getByTestId("drawer-handle").click();
+    await expect(drawer).toHaveAttribute("data-snap", "half");
+    await backInCollection();
+    expect(await page.evaluate(() => (window as unknown as { samePage?: boolean }).samePage)).toBe(true);
+    await settled(drawer);
+    await shot(page, "drawer-phone-taken-down");
+    await drawer.getByRole("button", { name: "Close" }).click();
+
+    // Computer: back to 4 placed, then -1 three times with the side panel
+    // closed (a click outside closes it there), and open it again.
+    await fillDeck();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/deck/${deck.id}`);
+    await page.getByRole("button", { name: `Manage ${card!.name}` }).first().click();
+    await expect(inDeck).toHaveCount(4);
+    await page.keyboard.press("Escape");
+    for (let i = 3; i >= 1; i--) {
+      await removeOne();
+      await expect(page.getByLabel(`${label} count`).first()).toHaveText(String(i), { timeout: 15_000 });
+    }
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.getByRole("button", { name: `Manage ${card!.name}` }).first().click();
+    await backInCollection();
+    await shot(page, "drawer-desktop-taken-down");
+  } finally {
+    await mutate(request, "deck.softDelete", { deckId: deck.id });
+    await mutate(request, "collection.softDelete", { collectionId: collection.id });
+  }
+});
+
 async function settled(drawer: Locator) {
   await drawer.evaluate(async (element) => {
     await Promise.all(element.getAnimations().map((animation) => animation.finished));

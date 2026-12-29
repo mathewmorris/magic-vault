@@ -38,6 +38,12 @@ type CardDrawerProps = {
    * adds land (step 4). Left out, there's no add button.
    */
   addMissing?: { to: string; adding: boolean; onAdd: () => Promise<boolean> };
+  /**
+   * The deck's live count for this card, and whether its changes have reached
+   * the server. When the count changes and settles, the drawer checks again
+   * in place, so copies the deck no longer asks for go back to the collection.
+   */
+  deckCount?: { count: number; proxies: number; settled: boolean };
 };
 
 const BOARD_NAMES: Record<DeckBoard, string> = { commander: "Commander", main: "Main deck", side: "Sideboard" };
@@ -174,7 +180,7 @@ const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "num
  * Read only for now. A side panel on wide screens, a bottom sheet on phones;
  * it floats over the list, so nothing underneath moves.
  */
-export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDrawerProps) {
+export default function CardDrawer({ deckId, card, onClose, addMissing, deckCount }: CardDrawerProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const phone = useIsPhone();
   const sheet = useSheetDrag();
@@ -199,6 +205,15 @@ export default function CardDrawer({ deckId, card, onClose, addMissing }: CardDr
   useEffect(() => {
     syncRef.current();
   }, []);
+  // Taking the card down (or up) in the deck while the drawer is open, say
+  // from its small bar on a phone: check again once the change is saved.
+  const countKey = deckCount ? `${deckCount.count}/${deckCount.proxies}` : null;
+  const syncedFor = useRef(countKey);
+  useEffect(() => {
+    if (!deckCount?.settled || countKey === syncedFor.current) return;
+    syncedFor.current = countKey;
+    syncRef.current();
+  }, [countKey, deckCount?.settled]);
   // Read only once the first sync is done, so the first numbers are already right.
   const query = api.copies.card.useQuery(input, { enabled: synced });
 
