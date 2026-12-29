@@ -214,6 +214,21 @@ export default function DeckPage() {
   // Real copies (issue 206, step 2): the owned pill opens the Manage drawer.
   const copyTracking = isFeatureEnabled("copyTracking");
   const [managing, setManaging] = useState<ManagedCard | null>(null);
+  // The managed card's row as the deck has it now, so the drawer follows -1 and +1.
+  const managingEntry = managing
+    ? deckQuery.data?.cards.find((entry) => entry.card.id === managing.cardId && entry.board === managing.board)
+    : undefined;
+  const deckSaving =
+    addCard.isLoading ||
+    removeCard.isLoading ||
+    moveCard.isLoading ||
+    setProxies.isLoading ||
+    switchPrinting.isLoading ||
+    deckQuery.isFetching;
+  // Taken out of the deck entirely: nothing left to manage.
+  useEffect(() => {
+    if (managing && deckQuery.data && !managingEntry && !deckSaving) setManaging(null);
+  }, [managing, managingEntry, deckSaving, deckQuery.data]);
   // Taps in the card list stay put on a phone while the counts above them change.
   const [cardsSection, setCardsSection] = useState<HTMLElement | null>(null);
   // The missing-cards bar stays once it's shown on this deck, so getting the
@@ -237,15 +252,17 @@ export default function DeckPage() {
   const [addingMissing, setAddingMissing] = useState<ReadonlySet<string>>(new Set());
 
   // A need count's one tap: the copies you're short of go to the picked collection.
-  async function addMissing(card: { cardId: string; name: string; finish: Finish; quantity: number }) {
+  async function addMissing(card: { cardId: string; name: string; finish: Finish; quantity: number }): Promise<boolean> {
     const target = collectionTarget.target;
-    if (!target) return;
+    if (!target) return false;
     setAddingMissing((current) => new Set(current).add(card.cardId));
     try {
       const { collectionName } = await collectionTarget.add(target, [card]);
       toast.success(`Added ${card.quantity} ${card.name} to ${collectionName}.`);
+      return true;
     } catch (error) {
       toast.error(mutationErrorMessage(`add ${card.name} to your collection`, error));
+      return false;
     } finally {
       setAddingMissing((current) => {
         const next = new Set(current);
@@ -858,21 +875,22 @@ export default function DeckPage() {
                   addingMissing={addingMissing}
                   onManage={copyTracking && isOwner ? setManaging : undefined}
                 />
-                {managing && (
+                {managing && managingEntry && (
                   <CardDrawer
                     deckId={deck.id}
                     card={managing}
                     onClose={() => setManaging(null)}
+                    deckCount={{ count: managingEntry.count, proxies: managingEntry.proxies, settled: !deckSaving }}
                     addMissing={
                       canAddToCollection && collectionTarget.target && managing.missing
                         ? {
                             to: collectionTarget.targetName,
                             adding: addingMissing.has(managing.cardId),
-                            onAdd: () => {
+                            // The drawer stays open and shows the new copies at once.
+                            onAdd: async () => {
                               const { missing } = managing;
-                              if (!missing) return;
-                              setManaging(null);
-                              void addMissing({ cardId: managing.cardId, name: managing.name, ...missing });
+                              if (!missing) return false;
+                              return addMissing({ cardId: managing.cardId, name: managing.name, ...missing });
                             },
                           }
                         : undefined

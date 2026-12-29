@@ -77,3 +77,70 @@ export function summaryLine(counts: Record<Slot["state"], number>, total: number
   if (counts.missing > 0) parts.push(`${counts.missing} missing`);
   return parts.join(" · ");
 }
+
+/** A run of slots that read the same, shown as one line with a count. */
+export type SlotGroup = { slot: Slot; count: number };
+
+/**
+ * Folds slots that would read the same into one line ("3 missing" instead of
+ * the same line three times): same state, same printing and finish, same deck.
+ */
+export function groupSlots(slots: Slot[]): SlotGroup[] {
+  const groups: SlotGroup[] = [];
+  const keyOf = (slot: Slot) => {
+    switch (slot.state) {
+      case "here":
+      case "proposed":
+        return `${slot.state}|${copyLabel(slot.copy)}|${slot.copy.collectionName}`;
+      case "elsewhere":
+        return `${slot.state}|${copyLabel(slot.copy)}|${slot.deckId}|${slot.proposed}`;
+      default:
+        return slot.state;
+    }
+  };
+  const index = new Map<string, SlotGroup>();
+  for (const slot of slots) {
+    const key = keyOf(slot);
+    const group = index.get(key);
+    if (group) group.count += 1;
+    else {
+      const fresh = { slot, count: 1 };
+      index.set(key, fresh);
+      groups.push(fresh);
+    }
+  }
+  return groups;
+}
+
+/**
+ * The drawer's data with copies you just added filling its missing slots, as
+ * copies ready to put in: what the drawer shows the moment you tap Add,
+ * until the server's answer lands.
+ */
+export function showAdded<T extends { cardId: string; slots: Slot[]; counts: Record<Slot["state"], number> }>(
+  data: T,
+  added: { finish: string; quantity: number; collectionName: string },
+): T {
+  let left = Math.max(0, added.quantity);
+  const slots = data.slots.map((slot, index): Slot => {
+    if (slot.state !== "missing" || left === 0) return slot;
+    left -= 1;
+    return {
+      state: "proposed",
+      copy: {
+        copyId: `just-added-${index}`,
+        cardId: data.cardId,
+        setCode: null,
+        collectorNumber: null,
+        finish: added.finish,
+        collectionName: added.collectionName,
+      },
+    };
+  });
+  const filled = Math.max(0, added.quantity) - left;
+  return {
+    ...data,
+    slots,
+    counts: { ...data.counts, missing: data.counts.missing - filled, proposed: data.counts.proposed + filled },
+  };
+}
