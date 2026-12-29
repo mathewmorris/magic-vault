@@ -394,12 +394,13 @@ test("taking a card from 4 down to 1 sends the other 3 copies back to the collec
   const drawer = page.getByRole("dialog", { name: `Manage: ${card!.name}` });
   // The strip has one small card per copy; the lines below it fold repeats into "4×".
   const inDeck = drawer.getByTestId("drawer-strip").getByText("In deck");
-  const backInCollection = async () => {
+  // Each round of taking 3 out adds 3 "Came out of" lines to the history.
+  const backInCollection = async (rounds: number) => {
     await expect(inDeck).toHaveCount(1, { timeout: 15_000 });
     await expect(drawer.getByTestId("drawer-other-copies").getByRole("listitem")).toHaveCount(3);
     await expect(drawer.getByTestId("drawer-other-copies")).toContainText(COLLECTION_NAME);
     await expect(drawer.getByTestId("drawer-other-copies")).not.toContainText(`In ${deckName}`);
-    await expect(drawer.getByTestId("drawer-history").getByText(`Came out of ${deckName}`)).toHaveCount(3);
+    await expect(drawer.getByTestId("drawer-history").getByText(`Came out of ${deckName}`)).toHaveCount(3 * rounds);
   };
 
   try {
@@ -420,7 +421,7 @@ test("taking a card from 4 down to 1 sends the other 3 copies back to the collec
     }
     await drawer.getByTestId("drawer-handle").click();
     await expect(drawer).toHaveAttribute("data-snap", "half");
-    await backInCollection();
+    await backInCollection(1);
     expect(await page.evaluate(() => (window as unknown as { samePage?: boolean }).samePage)).toBe(true);
     await settled(drawer);
     await shot(page, "drawer-phone-taken-down");
@@ -440,7 +441,7 @@ test("taking a card from 4 down to 1 sends the other 3 copies back to the collec
     }
     await page.waitForLoadState("networkidle").catch(() => {});
     await page.getByRole("button", { name: `Manage ${card!.name}` }).first().click();
-    await backInCollection();
+    await backInCollection(2);
     await shot(page, "drawer-desktop-taken-down");
   } finally {
     await mutate(request, "deck.softDelete", { deckId: deck.id });
