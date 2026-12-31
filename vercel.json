@@ -8,7 +8,8 @@
   "ignoreCommand": "bash scripts/skip-docs-preview.sh",
   "git": {
     "deploymentEnabled": {
-      "pr-screenshots": false
+      "pr-screenshots": false,
+      "preview-vercel-login": false
     }
   }
 }
