@@ -1,32 +1,20 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
+import { PASS_FILE } from "./e2e/vercelPass";
 
-// Real Vercel previews are closed to anyone without a key (src/middleware.ts).
-// CI's key goes in a cookie tied to the preview. Don't use extraHTTPHeaders for
-// it: those also go to every site a page loads from, like Scryfall's images.
-const previewKey = process.env.E2E_PREVIEW_KEY;
-const { hostname, protocol } = new URL(baseURL);
-const keyCookie = {
-  name: "mv_preview_key",
-  value: encodeURIComponent(previewKey ?? ""),
-  domain: hostname,
-  path: "/",
-  expires: -1,
-  httpOnly: true,
-  secure: protocol === "https:",
-  sameSite: "Lax" as const,
-};
+const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 
 export default defineConfig({
   testDir: "./e2e",
+  // Gets CI through Vercel's login on a real preview. Does nothing anywhere else.
+  globalSetup: "./e2e/vercelPass.ts",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   reporter: "list",
   use: {
     baseURL,
-    ...(previewKey ? { storageState: { cookies: [keyCookie], origins: [] } } : {}),
+    ...(process.env.E2E_VERCEL_BYPASS ? { storageState: PASS_FILE } : {}),
     trace: "on-first-retry",
   },
   projects: [
@@ -35,12 +23,11 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
     },
     {
-      // Safari's engine, as an iPhone. Only the scanner's load check, the
-      // iPhone check and the preview gate's checks run here (CI installs WebKit
-      // for those jobs).
+      // Safari's engine, as an iPhone. Only the scanner's load check and
+      // the iPhone check run here (CI installs WebKit for those jobs).
       name: "webkit",
       use: { ...devices["iPhone 15"] },
-      testMatch: /(scan-safari|iphone|preview-gate)\.spec\.ts$/,
+      testMatch: /(scan-safari|iphone)\.spec\.ts$/,
     },
   ],
 });
