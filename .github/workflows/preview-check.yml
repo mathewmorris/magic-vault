@@ -1,6 +1,6 @@
 name: Preview check
 # One short check of the real Vercel preview, only once a PR is ready for
-# review: strangers can't get in (e2e/preview-gate.spec.ts), and a quick walk
+# review: strangers can't get in (e2e/preview-strangers.spec.ts), and a quick walk
 # as two test users, whose screenshots go in the PR. Everything else runs on
 # GitHub (look-check.yml), because every page opened on a preview uses Vercel
 # CPU and Neon transfer.
@@ -110,13 +110,13 @@ jobs:
       - name: Quick check
         if: github.event_name != 'workflow_dispatch'
         env:
-          # Previews are closed to anyone without a preview code
-          # (src/middleware.ts). CI gets in with the automation key, the same
-          # value as PREVIEW_AUTOMATION_KEY on Vercel's Preview environment,
-          # kept in a cookie for the preview alone (playwright.config.ts).
-          E2E_PREVIEW_KEY: ${{ secrets.PREVIEW_AUTOMATION_KEY }}
+          # Previews only open for someone signed in to Vercel. CI gets in
+          # with Vercel's "Protection Bypass for Automation" key, traded for a
+          # cookie on this preview alone (e2e/vercelPass.ts).
+          E2E_VERCEL_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: |
-          npx playwright test e2e/preview-gate.spec.ts --project=chromium --workers=1 --retries=1 --reporter=list,github
+          [ -n "$E2E_VERCEL_BYPASS" ] || { echo "::error::The VERCEL_AUTOMATION_BYPASS_SECRET secret is missing. See docs/environment.md."; exit 1; }
+          npx playwright test e2e/preview-strangers.spec.ts --project=chromium --workers=1 --retries=1 --reporter=list,github
           # Casey's and Dana's walk in the default look, Casey's on a phone,
           # and that a real deploy has a build id.
           npx playwright test e2e/look-check.spec.ts e2e/update-notice.spec.ts --project=chromium --workers=2 --retries=1 --reporter=list,github \
@@ -125,7 +125,7 @@ jobs:
       - name: Screenshots of the specs asked for
         if: github.event_name == 'workflow_dispatch'
         env:
-          E2E_PREVIEW_KEY: ${{ secrets.PREVIEW_AUTOMATION_KEY }}
+          E2E_VERCEL_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           SPECS: ${{ inputs.specs }}
         run: |
           [[ "$SPECS" =~ ^e2e/[a-z0-9-]+\.spec\.ts(\ e2e/[a-z0-9-]+\.spec\.ts)*$ ]] || { echo "Name spec files like e2e/copies.spec.ts"; exit 1; }

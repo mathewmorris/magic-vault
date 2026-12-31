@@ -126,6 +126,7 @@ scryfall-data-broker/    # Python card sync
 ### Deployment
 - Vercel hosting, Neon Postgres
 - Push to branch = preview deploy (Neon branch `preview`, test-user sign-in), unless the branch only changes docs
+- Previews are closed by Vercel's own login (a Vercel setting, not code), then the test-user picker. CI gets in through `e2e/vercelPass.ts`
 - Previews run on a free plan with little CPU. Browser tests run on GitHub's machines (`look-check.yml` and friends); never point a big Playwright run at a preview
 - Bundle changes into few pushes. Finish the work, run lint, types and unit tests, then push once. Each push builds a preview and restarts every check
 - Open PRs as drafts. Mark ready for review once CI is green: that runs `preview-check.yml`, one short check of the real preview

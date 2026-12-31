@@ -51,7 +51,7 @@ function logBadResponses(page: Page) {
     if (response.status() < 400) return;
     const request = response.request();
     const headers = await request.allHeaders().catch((): Record<string, string> => ({}));
-    // The log is public, and the cookies hold CI's preview key.
+    // The log is public, and the cookies hold CI's pass to the preview.
     delete headers.cookie;
     const body = await response.text().catch(() => "");
     console.log(
