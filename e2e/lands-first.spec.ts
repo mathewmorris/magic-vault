@@ -3,8 +3,9 @@ import { watchPage } from "./pageWatch";
 import { MODE_COOKIE, THEMES, THEME_COOKIE } from "../src/utils/theme/themes";
 
 // The "Lands first" sort on the deck and collection pages (Mat, Dec 31), on
-// desktop and phone sizes. Only looks at the test users' own cards: Dana's
-// "Atraxa Superfriends" deck and Casey's "Bulk commons" (testUsers.ts).
+// desktop and phone sizes. The deck is Dana's "Atraxa Superfriends"
+// (testUsers.ts), which it only looks at. The collection is its own, made as
+// Casey and destroyed at the end, since people edit the test users' cards.
 //
 // Run by look-check.yml. E2E_SHOTS=<dir> saves screenshots there, and
 // E2E_LOOK_SHOTS=1 prints them to the log as E2E_IMAGE lines.
@@ -12,6 +13,7 @@ import { MODE_COOKIE, THEMES, THEME_COOKIE } from "../src/utils/theme/themes";
 const SHOTS = process.env.E2E_SHOTS;
 const PRINT_SHOTS = process.env.E2E_LOOK_SHOTS === "1";
 const LAND_NAMES = ["Command Tower", "Forest", "Island", "Mountain"];
+const CARD_LIST = ["Birds of Paradise", "Command Tower", "Counterspell", "Forest", "Island", "Lightning Bolt", "Sol Ring"];
 
 test.skip(process.env.E2E_PREVIEW_LOGIN !== "on", "needs the preview test-user login");
 
@@ -62,11 +64,20 @@ function watch(page: Page) {
     problems.filter((problem) => ![...probes].some((url) => problem.endsWith(` ${url}`) || problem.endsWith(`(${url})`)));
 }
 
-/** Puts the search and sort bar at the top of the screen, for the pictures. */
+/** Puts the search and sort bar at the top of the screen, under the page header when that sticks there. */
 async function showList(page: Page, search: string) {
   await page.getByRole("searchbox", { name: search }).evaluate((el) => {
-    window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90);
+    const stuck = [...document.querySelectorAll("header")].filter((h) => getComputedStyle(h).position === "sticky");
+    const covered = Math.max(0, ...stuck.map((h) => h.offsetHeight));
+    window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - covered - 20);
   });
+}
+
+/** Calls a tRPC mutation as the signed-in user (superjson wire format). */
+async function mutate<T>(page: Page, procedure: string, input: unknown): Promise<T> {
+  const response = await page.request.post(`/api/trpc/${procedure}`, { data: { json: input } });
+  expect(response.ok(), `${procedure} answered ${response.status()}`).toBe(true);
+  return ((await response.json()) as { result: { data: { json: T } } }).result.data.json;
 }
 
 async function deckRound(page: Page, size: string) {
@@ -82,6 +93,9 @@ async function deckRound(page: Page, size: string) {
   const group = page.getByRole("button", { name: "Group by type" });
   await expect(board.getByRole("heading", { name: /^Lands/ })).toBeVisible();
 
+  // Small cards with the commander folded away, so the pictures show where the lands are.
+  await page.getByRole("button", { name: /^\W*Commander \(/ }).click();
+  await page.getByRole("button", { name: "Small cards", exact: true }).click();
   await showList(page, "Search this deck");
   await shot(page, `${size}-deck-by-name`);
 
@@ -113,13 +127,27 @@ async function deckRound(page: Page, size: string) {
 async function collectionRound(page: Page, size: string) {
   const problems = watch(page);
   await signIn(page, "Casey");
-  await page.goto("/collections");
-  await page.locator("a[href^='/collection/']").filter({ hasText: "Bulk commons" }).first().click();
-  await page.waitForURL(/\/collection\/(?!create)/);
+  const collection = await mutate<{ id: string }>(page, "collection.create", { name: `E2E lands ${size}`, cards: [] });
+  try {
+    await page.goto(`/collection/${collection.id}?import=1`);
+    const panel = page.getByRole("region", { name: "Import cards" });
+    await panel.getByLabel("Card list").fill(CARD_LIST.map((name) => `1 ${name}`).join("\n"));
+    await panel.getByRole("button", { name: "Preview" }).click();
+    await panel.getByRole("button", { name: `Add ${CARD_LIST.length} cards` }).click();
+    await expect(page.getByRole("status").filter({ hasText: `Added ${CARD_LIST.length} cards.` })).toBeVisible();
+    await sortCollection(page, size);
+    expect(problems()).toEqual([]);
+  } finally {
+    await mutate(page, "collection.softDelete", { collectionId: collection.id });
+    await mutate(page, "collection.destroy", { collectionId: collection.id });
+  }
+}
+
+async function sortCollection(page: Page, size: string) {
   const sort = page.getByRole("combobox", { name: "Sort" });
 
   await sort.selectOption({ label: "Name" });
-  await expect(page.getByLabel("Forest (Non-foil) count")).toBeVisible();
+  await expect(async () => expect(await cardNames(page, "Cards")).toEqual(CARD_LIST)).toPass();
   await showList(page, "Search this collection");
   await shot(page, `${size}-collection-by-name`);
 
@@ -127,7 +155,6 @@ async function collectionRound(page: Page, size: string) {
   await expect(async () => expectLandsFirst(await cardNames(page, "Cards"))).toPass();
   await showList(page, "Search this collection");
   await shot(page, `${size}-collection-lands-first`);
-  expect(problems()).toEqual([]);
 }
 
 test.describe("desktop", () => {
