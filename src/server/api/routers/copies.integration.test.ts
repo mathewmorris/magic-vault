@@ -335,11 +335,13 @@ describe("copies procedures (integration)", () => {
     expect(side.counts.missing).toBe(byBoard.side!.missing);
   });
 
-  test("deck rows: only your own deck", async () => {
+  test("deck rows: someone else's deck shows nothing", async () => {
     const me = await createUser();
     const other = await createUser();
+    await addCard("fow-soa", "fow");
     const theirs = await prisma.deck.create({ data: { name: "Theirs", userId: other.id } });
-    await expect(callerFor(me.id).copies.deckRows({ deckId: theirs.id })).rejects.toThrow("That deck isn't yours");
+    await prisma.cardsOnDecks.create({ data: { deckId: theirs.id, cardId: "fow-soa", board: "main", count: 1 } });
+    expect(await callerFor(me.id).copies.deckRows({ deckId: theirs.id })).toEqual([]);
   });
 
   test("someone else's undo does nothing to your copies", async () => {

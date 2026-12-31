@@ -224,6 +224,12 @@ export default function DeckPage() {
     () => new Map((rowSlotsQuery.data ?? []).map((row) => [`${row.cardId}|${row.board}`, row])),
     [rowSlotsQuery.data],
   );
+  // Anything that changes what you own (the add panel, +1, the drawer) refetches
+  // ownership; the drawer's count follows it.
+  const ownershipUpdatedAt = ownershipQuery.dataUpdatedAt;
+  useEffect(() => {
+    if (copyTracking && ownershipUpdatedAt > 0) void utils.copies.deckRows.invalidate({ deckId: id });
+  }, [copyTracking, ownershipUpdatedAt, id, utils]);
   const slotsFor = useMemo(
     () => (rowSlotsQuery.data ? (cardId: string, board: DeckBoard) => rowSlots.get(`${cardId}|${board}`) : undefined),
     [rowSlotsQuery.data, rowSlots],

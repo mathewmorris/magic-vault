@@ -247,19 +247,18 @@ export type RowSlots = { cardId: string; board: string; covered: number; missing
  * Every row of your deck, counted the way the drawer counts it, so the pill,
  * its Add button and "Cards I need" match the drawer (Mat, Dec 31): a copy
  * already used by another board of this deck doesn't count twice. Brings
- * your copies in step with your collection first. Null when the deck isn't
- * yours.
+ * your copies in step with your collection first. Empty when the deck isn't
+ * yours or is gone, so the page falls back to its own count.
  */
-export async function deckRowSlots(db: Db, userId: string, deckId: string): Promise<RowSlots[] | null> {
+export async function deckRowSlots(db: Db, userId: string, deckId: string): Promise<RowSlots[]> {
   const deck = await db.deck.findFirst({
-    where: { id: deckId, userId, deletedAt: null },
+    where: { id: deckId, userId },
     select: {
       id: true,
       cardEntries: { select: { cardId: true, board: true, count: true, proxies: true, exactPrinting: true } },
     },
   });
-  if (!deck) return null;
-  if (deck.cardEntries.length === 0) return [];
+  if (!deck || deck.cardEntries.length === 0) return [];
 
   const [copies, proposal] = await Promise.all([
     db.cardCopy.findMany({

@@ -67,9 +67,8 @@ export const copiesRouter = createTRPCRouter({
   deckRows: protectedProcedure.input(z.object({ deckId: z.string().min(1) })).query(async ({ ctx, input }) => {
     assertCopyTracking();
     await syncCopies(ctx.prisma, ctx.session.user.id);
-    const rows = await deckRowSlots(ctx.prisma, ctx.session.user.id, input.deckId);
-    if (!rows) throw new TRPCError({ code: "NOT_FOUND", message: "That deck isn't yours" });
-    return rows;
+    // Someone else's deck, or one just deleted, has no rows here: the page keeps its own count.
+    return deckRowSlots(ctx.prisma, ctx.session.user.id, input.deckId);
   }),
 
   // Where your free copies would go in your decks, deck by deck, for you to
