@@ -12,6 +12,8 @@ Mat, right after asking for a lands sort: "also need to filter/sort by card type
 
 **Sort: "Type".** It goes in the order of the deck page's sections, then by subtype, then by name. Elves sit together, and so do Auras.
 
+On a phone the deck's "Jump to" menu moved up beside "Group by type", so the filter doesn't add a line.
+
 **"Lands first" stays.** Type order ends with lands, like the deck page always has. Lands first is the one that puts them on top.
 
 > N.B. There's one list of what counts as which type: `cardTypeGroups` in `src/utils/deck/cardType.ts`. A deck section uses the first type in it, the filter uses all of them.

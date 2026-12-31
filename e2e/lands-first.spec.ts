@@ -131,6 +131,14 @@ async function collectionRound(page: Page, size: string) {
   expect(problems()).toEqual([]);
 }
 
+/** Puts the search bar just under the page's header, which stays on screen on some pages, for the pictures. */
+async function showToolbar(page: Page, search: string) {
+  await page.getByRole("searchbox", { name: search }).evaluate((el) => {
+    const header = [...document.querySelectorAll("header")].find((h) => getComputedStyle(h).position === "sticky");
+    window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - (header?.offsetHeight ?? 0) - 24);
+  });
+}
+
 /** Where each test card's type falls in the deck page's section order. */
 const TYPE_RANK: Record<string, number> = {
   "Birds of Paradise": 0,
@@ -174,7 +182,7 @@ async function deckTypeRound(page: Page, size: string) {
   await type.selectOption({ label: "Artifacts" });
   await expect(async () => expect((await main()).sort()).toEqual(["Arcane Signet", "Sol Ring"])).toPass();
   await expect(page.getByText(/^Showing 2 of /)).toBeVisible();
-  await showList(page, "Search this deck");
+  await showToolbar(page, "Search this deck");
   await shot(page, `${size}-deck-only-artifacts`);
   await page.getByRole("button", { name: "Show all cards" }).click();
   await expect(type).toHaveValue("");
@@ -184,7 +192,7 @@ async function deckTypeRound(page: Page, size: string) {
   await group.click();
   await page.getByRole("combobox", { name: "Sort" }).selectOption({ label: "Type" });
   await expect(async () => expectTypeOrder(await main())).toPass();
-  await showList(page, "Search this deck");
+  await showToolbar(page, "Search this deck");
   await shot(page, `${size}-deck-by-type`);
 
   // A reload keeps the sort but not the filter, so no deck opens half empty.
@@ -207,12 +215,12 @@ async function collectionTypeRound(page: Page, size: string) {
 
   await page.getByRole("combobox", { name: "Sort" }).selectOption({ label: "Type" });
   await expect(async () => expectTypeOrder(await cards())).toPass();
-  await showList(page, "Search this collection");
+  await showToolbar(page, "Search this collection");
   await shot(page, `${size}-collection-by-type`);
 
   await type.selectOption({ label: "Instants" });
   await expect(async () => expect((await cards()).sort()).toEqual(["Giant Growth", "Opt", "Shock"])).toPass();
-  await showList(page, "Search this collection");
+  await showToolbar(page, "Search this collection");
   await shot(page, `${size}-collection-only-instants`);
 
   // It adds up with the other filters, and Clear filters takes it off.
@@ -220,7 +228,8 @@ async function collectionTypeRound(page: Page, size: string) {
   await expect(async () => expect(await cards()).toEqual(["Shock"])).toPass();
   await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(type).toHaveValue("");
-  await expect(page.getByLabel("Forest (Non-foil) count")).toBeVisible();
+  // Forest can be foil on a preview, where people try things out.
+  await expect(async () => expect(await cards()).toContain("Forest")).toPass();
   expect(problems()).toEqual([]);
 }
 

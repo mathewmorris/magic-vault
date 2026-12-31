@@ -1639,6 +1639,26 @@ export default function DeckCardList({ cards, format, ownership, editable = true
           <button type="button" aria-pressed={grouped} className={chip(grouped)} onClick={() => setGrouped(!grouped)}>
             Group by type
           </button>
+          {types.length > 0 && (
+            // The wide screen has the type list beside the deck instead.
+            <select
+              aria-label="Jump to a card type"
+              className={`${selectInput} w-auto xl:hidden`}
+              value=""
+              onChange={(e) => {
+                if (e.target.value) jump(e.target.value);
+              }}
+            >
+              <option value="" disabled>
+                Jump to
+              </option>
+              {types.map((type) => (
+                <option key={type.id} value={type.id}>
+                  {type.label} ({type.count})
+                </option>
+              ))}
+            </select>
+          )}
           <div
             className="inline-flex rounded-full border border-gray-300 p-0.5 dark:border-gray-700"
             role="group"
@@ -1684,26 +1704,6 @@ export default function DeckCardList({ cards, format, ownership, editable = true
                 </button>
               ))}
             </div>
-          )}
-          {types.length > 0 && (
-            // The wide screen has the type list beside the deck instead.
-            <select
-              aria-label="Jump to a card type"
-              className={`${selectInput} w-auto xl:hidden`}
-              value=""
-              onChange={(e) => {
-                if (e.target.value) jump(e.target.value);
-              }}
-            >
-              <option value="" disabled>
-                Jump to
-              </option>
-              {types.map((type) => (
-                <option key={type.id} value={type.id}>
-                  {type.label} ({type.count})
-                </option>
-              ))}
-            </select>
           )}
         </div>
         {filtered && (
