@@ -487,6 +487,9 @@ test("a copy used by the sideboard isn't counted again for the main deck's pill"
       const drawer = page.getByRole("dialog", { name: `Manage: ${card!.name}` });
       await expect(drawer.getByTestId("drawer-strip").getByText("Missing")).toHaveCount(1);
       await expect(drawer.getByTestId("drawer-slots")).toContainText("No free copy");
+      // The 2 copies the main deck uses are named by board, not by this deck's own name.
+      await expect(drawer.getByTestId("drawer-other-copies")).toContainText("this deck's main deck");
+      await expect(drawer.getByTestId("drawer-other-copies")).not.toContainText(deckNameFor(card!.name));
       const add = drawer.getByRole("button", { name: `Add 1 ${card!.name} to ${COLLECTION_NAME}` });
       if ((await page.getByLabel("Collection for missing cards").count()) > 0) await expect(add).toBeVisible();
       await shot(page, `pill-sideboard-${size.name}`);

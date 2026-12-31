@@ -389,11 +389,11 @@ export default function CardDrawer({ deckId, card, onClose, addMissing, deckCoun
                     <span className={`shrink-0 text-right ${mutedText}`}>
                       {copy.where.kind === "free"
                         ? copy.collectionName
-                        : copy.where.proposed
-                          ? `Going to ${copy.where.deckName}`
-                          : copy.where.deckId === deckId && copy.where.board
-                            ? // Another board of this deck: say which, not the deck's own name.
-                              `In this deck's ${(BOARD_NAMES[copy.where.board as DeckBoard] ?? copy.where.board).toLowerCase()}`
+                        : copy.where.deckId === deckId && copy.where.board
+                          ? // Another board of this deck: say which, not the deck's own name.
+                            `${copy.where.proposed ? "Going to" : "In"} this deck's ${(BOARD_NAMES[copy.where.board as DeckBoard] ?? copy.where.board).toLowerCase()}`
+                          : copy.where.proposed
+                            ? `Going to ${copy.where.deckName}`
                             : `In ${copy.where.deckName}`}
                     </span>
                   </li>

@@ -10,7 +10,7 @@ type Db = PrismaClient;
 export type OtherCopy = SlotCopy & {
   where:
     | { kind: "free" }
-    /** board: where the copy sits in that deck, when it's placed (not only proposed). */
+    /** board: where the copy sits, or would go, in that deck. */
     | { kind: "deck"; deckId: string; deckName: string; proposed: boolean; board?: string };
 };
 
@@ -147,6 +147,7 @@ export async function cardInDeck(
             deckId: placement.deckId,
             deckName: deckName.get(placement.deckId) ?? "another deck",
             proposed: true,
+            board: placement.board,
           },
         };
       }
