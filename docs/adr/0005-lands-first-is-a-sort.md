@@ -23,7 +23,7 @@ Mat asked to "sort by lands when viewing deck/collection". Two things weren't sp
 House rules behind it: run with the best option when no rule covers it, and keep changes small.
 
 ## Look at it again when
-- You want the other types up front too. Then it's a "Type" sort with a pick for what leads.
+- Soon: Mat asked the same day to filter and sort by any card type ("not just lands"). That follows in its own PR, and Lands first may fold into it.
 
 ## Mat's grade
 Not graded yet.
