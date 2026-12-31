@@ -412,6 +412,25 @@ describe("with the Stacked view on", () => {
     expect(screen.getByRole("link", { name: "Lightning Bolt" })).toBeTruthy();
   });
 
+  test("shows only one card type, and Show all cards brings the rest back", () => {
+    renderList();
+    const type = screen.getByRole("combobox", { name: "Card type" });
+    // Only the types this deck has.
+    expect(within(type).getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "All types",
+      "Creatures",
+      "Instants",
+    ]);
+
+    fireEvent.change(type, { target: { value: "creatures" } });
+
+    expect(screen.queryByRole("link", { name: "Lightning Bolt" })).toBeNull();
+    expect(screen.getAllByRole("link", { name: /Delver of Secrets/ }).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Showing 1 of 2/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show all cards" }));
+    expect(screen.getByRole("link", { name: "Lightning Bolt" })).toBeTruthy();
+  });
+
   test("jumps to a card type", () => {
     const scrolled: string[] = [];
     // jsdom has no scrollIntoView; stand one in that notes where it went.

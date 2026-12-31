@@ -1,4 +1,4 @@
-import { compareLandsFirst } from "./deck/cardType";
+import { compareLandsFirst, compareTypes, matchesType, type CardTypeGroup } from "./deck/cardType";
 import { isFinish, priceFor, type Finish } from "./price";
 
 /**
@@ -25,7 +25,7 @@ export type ViewEntry = {
   addedAt: Date | string;
 };
 
-export const SORTS = ["recent", "name", "value", "color", "rarity", "set", "lands"] as const;
+export const SORTS = ["recent", "name", "value", "color", "rarity", "set", "type", "lands"] as const;
 export type Sort = (typeof SORTS)[number];
 
 export const SORT_LABELS: Record<Sort, string> = {
@@ -35,6 +35,7 @@ export const SORT_LABELS: Record<Sort, string> = {
   color: "Color",
   rarity: "Rarity",
   set: "Set",
+  type: "Type",
   lands: "Lands first",
 };
 
@@ -73,16 +74,19 @@ export type Filters = {
   colors: ColorFilter[];
   rarities: string[];
   foilsOnly: boolean;
+  /** One card type, or null for all of them. */
+  type: CardTypeGroup | null;
 };
 
-export const NO_FILTERS: Filters = { query: "", colors: [], rarities: [], foilsOnly: false };
+export const NO_FILTERS: Filters = { query: "", colors: [], rarities: [], foilsOnly: false, type: null };
 
 export function hasFilters(filters: Filters): boolean {
   return (
     filters.query.trim() !== "" ||
     filters.colors.length > 0 ||
     filters.rarities.length > 0 ||
-    filters.foilsOnly
+    filters.foilsOnly ||
+    filters.type !== null
   );
 }
 
@@ -130,7 +134,8 @@ export function filterEntries<T extends ViewEntry>(entries: T[], filters: Filter
       matchesQuery(entry, filters.query) &&
       matchesColors(entry, filters.colors) &&
       (filters.rarities.length === 0 || filters.rarities.includes(entry.card.rarity ?? "")) &&
-      (!filters.foilsOnly || isFoil(entry)),
+      (!filters.foilsOnly || isFoil(entry)) &&
+      matchesType(entry.card.typeLine, filters.type),
   );
 }
 
@@ -156,6 +161,7 @@ const COMPARE: Record<Sort, (a: ViewEntry, b: ViewEntry) => number> = {
   set: (a, b) =>
     (a.card.set ?? "~").localeCompare(b.card.set ?? "~") ||
     collectorCompare(a.card.collectorNumber, b.card.collectorNumber),
+  type: (a, b) => compareTypes(a.card.typeLine, b.card.typeLine),
   lands: (a, b) => compareLandsFirst(a.card.typeLine, b.card.typeLine),
 };
 

@@ -34,19 +34,53 @@ const PRECEDENCE: [CardTypeGroup, string][] = [
   ["enchantments", "Enchantment"],
 ];
 
-/**
- * Which deck section a card goes in, from its type line. Double-faced and
- * split cards go by their front face ("Instant // Land" is an instant).
- */
-export function cardTypeGroup(typeLine: string | null): CardTypeGroup {
+/** The front face's type line, cut at the dash: "Artifact Creature" and "Elf Druid". */
+function frontTypes(typeLine: string | null): { types: string[]; subtypes: string } {
   const front = typeLine?.split(" // ")[0] ?? "";
-  // Only the types before the dash, so a subtype can't be mistaken for one.
-  const types = (front.split("—")[0] ?? "").split(/\s+/);
+  const [types = "", subtypes = ""] = front.split("—");
+  return { types: types.split(/\s+/), subtypes: subtypes.trim() };
+}
 
-  for (const [group, type] of PRECEDENCE) {
-    if (types.includes(type)) return group;
-  }
-  return "other";
+/**
+ * Every type a card has, the one that picks its deck section first: an
+ * artifact creature is a creature and an artifact. Double-faced and split
+ * cards go by their front face ("Instant // Land" is an instant).
+ */
+export function cardTypeGroups(typeLine: string | null): [CardTypeGroup, ...CardTypeGroup[]] {
+  // Only the types before the dash, so a subtype can't be mistaken for one.
+  const { types } = frontTypes(typeLine);
+  const [first, ...rest] = PRECEDENCE.filter(([, type]) => types.includes(type)).map(([group]) => group);
+  return first ? [first, ...rest] : ["other"];
+}
+
+/** Which deck section a card goes in: the first of its types. */
+export function cardTypeGroup(typeLine: string | null): CardTypeGroup {
+  return cardTypeGroups(typeLine)[0];
+}
+
+export function isCardTypeGroup(value: unknown): value is CardTypeGroup {
+  return CARD_TYPE_GROUPS.some((group) => group === value);
+}
+
+/** Does a card pass the type filter? Null is "All types". */
+export function matchesType(typeLine: string | null, wanted: CardTypeGroup | null): boolean {
+  return wanted === null || cardTypeGroups(typeLine).includes(wanted);
+}
+
+/** The types in a list of cards, in deck order, for the type filter to offer. */
+export function typesIn(typeLines: (string | null)[]): CardTypeGroup[] {
+  const present = new Set(typeLines.flatMap((typeLine) => cardTypeGroups(typeLine)));
+  return CARD_TYPE_GROUPS.filter((group) => present.has(group));
+}
+
+/**
+ * Sorts by type in the order the deck page shows its sections, then by
+ * subtype, so Elves sit together, and so do Auras. Cards with no subtype come
+ * first in their type.
+ */
+export function compareTypes(a: string | null, b: string | null): number {
+  const rank = (typeLine: string | null) => CARD_TYPE_GROUPS.indexOf(cardTypeGroup(typeLine));
+  return rank(a) - rank(b) || frontTypes(a).subtypes.localeCompare(frontTypes(b).subtypes);
 }
 
 /**

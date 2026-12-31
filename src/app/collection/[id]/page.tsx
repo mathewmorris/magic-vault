@@ -31,6 +31,7 @@ import {
   type Filters,
   type Sort,
 } from "~/utils/collectionView";
+import { typesIn } from "~/utils/deck/cardType";
 import { isFeatureEnabled } from "~/utils/featureFlags";
 import { formatUsd, type Finish } from "~/utils/price";
 import { collectionLabel, mutationErrorMessage } from "~/utils/toastMessages";
@@ -93,6 +94,7 @@ export default function Page() {
   const entries = cardsQuery.data;
   const stats = useMemo(() => collectionStats(entries ?? []), [entries]);
   const shown = useMemo(() => sortEntries(filterEntries(entries ?? [], filters), sort), [entries, filters, sort]);
+  const types = useMemo(() => typesIn((entries ?? []).map(({ card }) => card.typeLine)), [entries]);
   const recent = useMemo(() => recentlyAdded(entries ?? []), [entries]);
   const owned = useMemo(() => ownedCounts(entries ?? []), [entries]);
 
@@ -415,6 +417,7 @@ export default function Page() {
                     onFiltersChange={setFilters}
                     sort={sort}
                     onSortChange={setSort}
+                    types={types}
                     view={view}
                     onViewChange={setView}
                     shown={shown.length}

@@ -4,11 +4,12 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { chip, iconButton, selectInput, textInput } from "~/components/collection/ui";
+import CardTypeSelect from "~/components/CardTypeSelect";
 import { mutedText } from "~/components/home/styles";
 import ManaSymbols from "~/components/ManaSymbols";
 import { CardImage } from "~/components/deck/CardBack";
 import { type RouterOutputs } from "~/utils/api";
-import { CARD_TYPE_GROUP_LABELS } from "~/utils/deck/cardType";
+import { CARD_TYPE_GROUP_LABELS, matchesType, typesIn, type CardTypeGroup } from "~/utils/deck/cardType";
 import { sideboardRefusal, type DeckBoard } from "~/utils/deck/checkDeck";
 import {
   boardLabel,
@@ -1514,6 +1515,8 @@ export default function DeckCardList({ cards, format, ownership, editable = true
   const [collapsed, setCollapsed] = useState<DeckBoard[]>([]);
   const [size, setSize] = useStoredState<CardSize>("deck:size", "medium", isCardSize);
   const [ownFilter, setOwnFilter] = useStoredState<OwnFilter>("deck:own", "all", isOwnFilter);
+  // Not remembered: a deck opening with most of its cards hidden would look broken.
+  const [typeFilter, setTypeFilter] = useState<CardTypeGroup | null>(null);
   const top = useRef<HTMLDivElement>(null);
 
   const rows = useMemo<Row[]>(
@@ -1536,17 +1539,19 @@ export default function DeckCardList({ cards, format, ownership, editable = true
         rows.filter(
           (row) =>
             matchesQuery(row.view, query) &&
+            matchesType(row.view.typeLine, typeFilter) &&
             passesOwnFilter(ownership.get(row.view.id), activeOwnFilter),
         ),
         sort,
       ),
-    [rows, query, sort, ownership, activeOwnFilter],
+    [rows, query, sort, ownership, activeOwnFilter, typeFilter],
   );
+  const deckTypes = useMemo(() => typesIn(rows.map((row) => row.view.typeLine)), [rows]);
   const boards = boardsFor(
     format,
     rows.map((row) => row.board),
   );
-  const filtered = query.trim() !== "" || activeOwnFilter !== "all";
+  const filtered = query.trim() !== "" || activeOwnFilter !== "all" || typeFilter !== null;
   const rowView: RowView = view === "stacked" ? "cards" : view;
   const common = {
     view: rowView,
@@ -1612,6 +1617,7 @@ export default function DeckCardList({ cards, format, ownership, editable = true
               ))}
             </select>
           </label>
+          <CardTypeSelect types={deckTypes} value={typeFilter} onChange={setTypeFilter} />
           {stacks && ownership.size > 0 && (
             <label className="flex items-center gap-2 text-sm">
               <span className={mutedText}>Show</span>
@@ -1710,9 +1716,10 @@ export default function DeckCardList({ cards, format, ownership, editable = true
               onClick={() => {
                 setQuery("");
                 setOwnFilter("all");
+                setTypeFilter(null);
               }}
             >
-              {query.trim() !== "" ? "Clear search" : "Show all cards"}
+              {activeOwnFilter === "all" && typeFilter === null ? "Clear search" : "Show all cards"}
             </button>
           </p>
         )}

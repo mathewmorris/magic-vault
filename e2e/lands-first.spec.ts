@@ -2,7 +2,8 @@ import { test, expect, devices, type Page } from "@playwright/test";
 import { watchPage } from "./pageWatch";
 import { MODE_COOKIE, THEMES, THEME_COOKIE } from "../src/utils/theme/themes";
 
-// The "Lands first" sort on the deck and collection pages (Mat, Dec 31), on
+// The "Lands first" and "Type" sorts and the card type filter on the deck and
+// collection pages (Mat, Dec 31), on
 // desktop and phone sizes. Only looks at the test users' own cards: Dana's
 // "Atraxa Superfriends" deck and Casey's "Bulk commons" (testUsers.ts).
 //
@@ -130,10 +131,105 @@ async function collectionRound(page: Page, size: string) {
   expect(problems()).toEqual([]);
 }
 
+/** Where each test card's type falls in the deck page's section order. */
+const TYPE_RANK: Record<string, number> = {
+  "Birds of Paradise": 0,
+  "Grizzly Bears": 0,
+  "Giant Growth": 1,
+  Opt: 1,
+  "Path to Exile": 1,
+  Shock: 1,
+  "Swords to Plowshares": 1,
+  Cultivate: 2,
+  "Arcane Signet": 3,
+  "Sol Ring": 3,
+  "Doubling Season": 4,
+  "Teferi, Hero of Dominaria": 5,
+  "Command Tower": 6,
+  Forest: 6,
+  Island: 6,
+  Mountain: 6,
+};
+
+function expectTypeOrder(names: string[]) {
+  const ranks = names.flatMap((name) => TYPE_RANK[name] ?? []);
+  expect(new Set(ranks).size, names.join(", ")).toBeGreaterThan(2);
+  expect(ranks, names.join(", ")).toEqual([...ranks].sort((a, b) => a - b));
+}
+
+async function deckTypeRound(page: Page, size: string) {
+  const problems = watch(page);
+  await signIn(page, "Dana");
+  await page.goto("/decks");
+  await page.locator("a[href^='/deck/']").filter({ hasText: "Atraxa Superfriends" }).first().click();
+  await page.waitForURL(/\/deck\/(?!create)/);
+  const board = page.getByRole("region", { name: "Main deck", exact: true });
+  const main = () => cardNames(page, "Main deck");
+  const type = page.getByRole("combobox", { name: "Card type", exact: true });
+  const group = page.getByRole("button", { name: "Group by type" });
+  await expect(board.getByRole("heading", { name: /^Lands/ })).toBeVisible();
+  const everything = await main();
+
+  // One type at a time, and the rest come back.
+  await type.selectOption({ label: "Artifacts" });
+  await expect(async () => expect((await main()).sort()).toEqual(["Arcane Signet", "Sol Ring"])).toPass();
+  await expect(page.getByText(/^Showing 2 of /)).toBeVisible();
+  await showList(page, "Search this deck");
+  await shot(page, `${size}-deck-only-artifacts`);
+  await page.getByRole("button", { name: "Show all cards" }).click();
+  await expect(type).toHaveValue("");
+  await expect(async () => expect(await main()).toEqual(everything)).toPass();
+
+  // Not grouped, sorted by type.
+  await group.click();
+  await page.getByRole("combobox", { name: "Sort" }).selectOption({ label: "Type" });
+  await expect(async () => expectTypeOrder(await main())).toPass();
+  await showList(page, "Search this deck");
+  await shot(page, `${size}-deck-by-type`);
+
+  // A reload keeps the sort but not the filter, so no deck opens half empty.
+  await type.selectOption({ label: "Lands" });
+  await expect(async () => expect((await main()).every((name) => LAND_NAMES.includes(name))).toBe(true)).toPass();
+  await page.reload();
+  await expect(page.getByRole("combobox", { name: "Sort" })).toHaveValue("type");
+  await expect(type).toHaveValue("");
+  expect(problems()).toEqual([]);
+}
+
+async function collectionTypeRound(page: Page, size: string) {
+  const problems = watch(page);
+  await signIn(page, "Casey");
+  await page.goto("/collections");
+  await page.locator("a[href^='/collection/']").filter({ hasText: "Bulk commons" }).first().click();
+  await page.waitForURL(/\/collection\/(?!create)/);
+  const type = page.getByRole("combobox", { name: "Card type", exact: true });
+  const cards = () => cardNames(page, "Cards");
+
+  await page.getByRole("combobox", { name: "Sort" }).selectOption({ label: "Type" });
+  await expect(async () => expectTypeOrder(await cards())).toPass();
+  await showList(page, "Search this collection");
+  await shot(page, `${size}-collection-by-type`);
+
+  await type.selectOption({ label: "Instants" });
+  await expect(async () => expect((await cards()).sort()).toEqual(["Giant Growth", "Opt", "Shock"])).toPass();
+  await showList(page, "Search this collection");
+  await shot(page, `${size}-collection-only-instants`);
+
+  // It adds up with the other filters, and Clear filters takes it off.
+  await page.getByRole("button", { name: "Red", exact: true }).click();
+  await expect(async () => expect(await cards()).toEqual(["Shock"])).toPass();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(type).toHaveValue("");
+  await expect(page.getByLabel("Forest (Non-foil) count")).toBeVisible();
+  expect(problems()).toEqual([]);
+}
+
 test.describe("desktop", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
   test("desktop: a deck shows its lands first", ({ page }) => deckRound(page, "desktop"));
   test("desktop: a collection shows its lands first", ({ page }) => collectionRound(page, "desktop"));
+  test("desktop: a deck filters and sorts by type", ({ page }) => deckTypeRound(page, "desktop"));
+  test("desktop: a collection filters and sorts by type", ({ page }) => collectionTypeRound(page, "desktop"));
 });
 
 // Pixel 7 sizes and touch, minus its browser pick, which can't change inside a describe.
@@ -144,4 +240,6 @@ test.describe("phone", () => {
   test.use(pixel7);
   test("phone: a deck shows its lands first", ({ page }) => deckRound(page, "phone"));
   test("phone: a collection shows its lands first", ({ page }) => collectionRound(page, "phone"));
+  test("phone: a deck filters and sorts by type", ({ page }) => deckTypeRound(page, "phone"));
+  test("phone: a collection filters and sorts by type", ({ page }) => collectionTypeRound(page, "phone"));
 });

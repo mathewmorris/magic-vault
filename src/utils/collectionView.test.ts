@@ -72,6 +72,20 @@ describe("filterEntries", () => {
     expect(hasFilters(NO_FILTERS)).toBe(false);
   });
 
+  it("filters by card type, and an artifact creature is both", () => {
+    const golem = entry("Solemn Simulacrum", { typeLine: "Artifact Creature — Golem" });
+
+    expect(names(filterEntries([...all, golem], { ...NO_FILTERS, type: "artifacts" }))).toEqual([
+      "Sol Ring",
+      "Solemn Simulacrum",
+    ]);
+    expect(names(filterEntries([...all, golem], { ...NO_FILTERS, type: "creatures" }))).toEqual([
+      "Llanowar Elves",
+      "Solemn Simulacrum",
+    ]);
+    expect(hasFilters({ ...NO_FILTERS, type: "lands" })).toBe(true);
+  });
+
   it("matches every word of the query against name, type and set, ignoring accents", () => {
     expect(names(filterEntries(all, { ...NO_FILTERS, query: "lim-dul" }))).toEqual(["Lim-Dûl's Vault"]);
     expect(names(filterEntries(all, { ...NO_FILTERS, query: "elf druid" }))).toEqual(["Llanowar Elves"]);
@@ -141,6 +155,19 @@ describe("sortEntries", () => {
       "Lightning Bolt",
       "Lim-Dûl's Vault",
       "Llanowar Elves",
+    ]);
+  });
+
+  it("sorts by type in the deck page's order, then by name", () => {
+    const forest = entry("Forest", { typeLine: "Basic Land — Forest" });
+    const shock = entry("Shock", { typeLine: "Instant" });
+
+    expect(names(sortEntries([forest, sol, shock, bolt, elf], "type"))).toEqual([
+      "Llanowar Elves",
+      "Lightning Bolt",
+      "Shock",
+      "Sol Ring",
+      "Forest",
     ]);
   });
 

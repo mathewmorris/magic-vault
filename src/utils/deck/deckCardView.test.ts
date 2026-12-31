@@ -162,6 +162,19 @@ describe("sortDeckEntries", () => {
     expect(sortDeckEntries([dragon, bolt, ring], "price").map((e) => e.view.id)).toEqual(["ring", "bolt", "dragon"]);
   });
 
+  test("by type in section order, then by name", () => {
+    const forest = entry({ id: "forest", name: "Forest", type_line: "Basic Land — Forest" });
+    const elf = entry({ id: "elf", name: "Llanowar Elves", type_line: "Creature — Elf Druid" });
+    const shock = entry({ id: "shock", name: "Shock" });
+
+    expect(sortDeckEntries([forest, shock, bolt, elf], "type").map((e) => e.view.id)).toEqual([
+      "elf",
+      "bolt",
+      "shock",
+      "forest",
+    ]);
+  });
+
   test("lands first, then the rest, by name inside each part", () => {
     const tower = entry({ id: "tower", name: "Command Tower", type_line: "Land" });
     const forest = entry({ id: "forest", name: "Forest", type_line: "Basic Land — Forest" });

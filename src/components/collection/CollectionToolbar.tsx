@@ -15,6 +15,8 @@ import {
   type Filters,
   type Sort,
 } from "~/utils/collectionView";
+import CardTypeSelect from "~/components/CardTypeSelect";
+import { type CardTypeGroup } from "~/utils/deck/cardType";
 import { chip, COLOR_SWATCH, selectInput, textInput } from "./ui";
 import { searchInputProps } from "~/components/searchInputProps";
 
@@ -25,6 +27,8 @@ type CollectionToolbarProps = {
   onFiltersChange: (filters: Filters) => void;
   sort: Sort;
   onSortChange: (sort: Sort) => void;
+  /** The card types in this collection, for the type filter. */
+  types: CardTypeGroup[];
   view: View;
   onViewChange: (view: View) => void;
   shown: number;
@@ -41,6 +45,7 @@ export default function CollectionToolbar({
   onFiltersChange,
   sort,
   onSortChange,
+  types,
   view,
   onViewChange,
   shown,
@@ -76,6 +81,7 @@ export default function CollectionToolbar({
             ))}
           </select>
         </label>
+        <CardTypeSelect types={types} value={filters.type} onChange={(type) => onFiltersChange({ ...filters, type })} />
         <div className="inline-flex rounded-full border border-gray-300 p-0.5 dark:border-gray-700" role="group" aria-label="View">
           {(["art", "cards"] as const).map((option) => (
             <button

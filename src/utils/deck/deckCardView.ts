@@ -5,7 +5,7 @@
  */
 import { smallImageUrl, type CardImageSource } from "~/utils/cardImage";
 import { cardFinishes, defaultFinish, priceFor, type Finish } from "~/utils/price";
-import { CARD_TYPE_GROUPS, cardTypeGroup, compareLandsFirst, type CardTypeGroup } from "./cardType";
+import { CARD_TYPE_GROUPS, cardTypeGroup, compareLandsFirst, compareTypes, type CardTypeGroup } from "./cardType";
 import { type DeckBoard } from "./checkDeck";
 
 /** The Card columns this file reads. */
@@ -137,13 +137,14 @@ export function matchesQuery(view: DeckCardView, query: string): boolean {
   return [view.name, view.typeLine, view.oracleText].some((field) => field?.toLowerCase().includes(needle));
 }
 
-export const DECK_SORTS = ["name", "manaValue", "price", "lands"] as const;
+export const DECK_SORTS = ["name", "manaValue", "price", "type", "lands"] as const;
 export type DeckSort = (typeof DECK_SORTS)[number];
 
 export const DECK_SORT_LABELS: Record<DeckSort, string> = {
   name: "Name",
   manaValue: "Mana value",
   price: "Price (high to low)",
+  type: "Type",
   lands: "Lands first",
 };
 
@@ -158,6 +159,7 @@ export function sortDeckEntries<T extends { view: DeckCardView }>(entries: T[], 
     name: byName,
     manaValue: (a, b) => a.view.manaValue - b.view.manaValue || byName(a, b),
     price: (a, b) => (b.view.priceCents ?? -1) - (a.view.priceCents ?? -1) || byName(a, b),
+    type: (a, b) => compareTypes(a.view.typeLine, b.view.typeLine) || byName(a, b),
     lands: (a, b) => compareLandsFirst(a.view.typeLine, b.view.typeLine) || byName(a, b),
   };
   return [...entries].sort(compare[sort]);
