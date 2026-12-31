@@ -1,3 +1,4 @@
+import { compareLandsFirst } from "./deck/cardType";
 import { isFinish, priceFor, type Finish } from "./price";
 
 /**
@@ -24,7 +25,7 @@ export type ViewEntry = {
   addedAt: Date | string;
 };
 
-export const SORTS = ["recent", "name", "value", "color", "rarity", "set"] as const;
+export const SORTS = ["recent", "name", "value", "color", "rarity", "set", "lands"] as const;
 export type Sort = (typeof SORTS)[number];
 
 export const SORT_LABELS: Record<Sort, string> = {
@@ -34,6 +35,7 @@ export const SORT_LABELS: Record<Sort, string> = {
   color: "Color",
   rarity: "Rarity",
   set: "Set",
+  lands: "Lands first",
 };
 
 export function isSort(value: unknown): value is Sort {
@@ -154,6 +156,7 @@ const COMPARE: Record<Sort, (a: ViewEntry, b: ViewEntry) => number> = {
   set: (a, b) =>
     (a.card.set ?? "~").localeCompare(b.card.set ?? "~") ||
     collectorCompare(a.card.collectorNumber, b.card.collectorNumber),
+  lands: (a, b) => compareLandsFirst(a.card.typeLine, b.card.typeLine),
 };
 
 /** A sorted copy; ties fall back to name so the order never jumps around. */

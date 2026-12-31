@@ -144,6 +144,31 @@ describe("sortEntries", () => {
     ]);
   });
 
+  it("puts lands first, then the rest, by name inside each part", () => {
+    const tower = entry("Command Tower", { typeLine: "Land" });
+    const forest = entry("Forest", { typeLine: "Basic Land — Forest" });
+
+    expect(names(sortEntries([sol, forest, bolt, tower], "lands"))).toEqual([
+      "Command Tower",
+      "Forest",
+      "Lightning Bolt",
+      "Sol Ring",
+    ]);
+  });
+
+  it("goes by the front face, and keeps land creatures with the creatures, like the deck page", () => {
+    const pathway = entry("Barkchannel Pathway // Tidechannel Pathway", { typeLine: "Land // Land" });
+    const spell = entry("Bala Ged Recovery // Bala Ged Sanctuary", { typeLine: "Sorcery // Land" });
+    const arbor = entry("Dryad Arbor", { typeLine: "Land Creature — Forest Dryad" });
+
+    expect(names(sortEntries([arbor, spell, pathway, entry("No type", { typeLine: null })], "lands"))).toEqual([
+      "Barkchannel Pathway // Tidechannel Pathway",
+      "Bala Ged Recovery // Bala Ged Sanctuary",
+      "Dryad Arbor",
+      "No type",
+    ]);
+  });
+
   it("doesn't change the list it was given", () => {
     const copy = [...all];
     sortEntries(all, "name");

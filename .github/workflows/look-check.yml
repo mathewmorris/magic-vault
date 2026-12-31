@@ -37,7 +37,7 @@ jobs:
               e2e/card-copies.spec.ts e2e/deck-combos.spec.ts
               e2e/collection-finishes.spec.ts e2e/app-icons.spec.ts
               e2e/add-panel-keyboard.spec.ts e2e/update-notice.spec.ts
-              e2e/copies.spec.ts
+              e2e/copies.spec.ts e2e/lands-first.spec.ts
           - name: iPhone check
             shots: iphone-shots
             browser: webkit

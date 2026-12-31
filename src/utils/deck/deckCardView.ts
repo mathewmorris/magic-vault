@@ -5,7 +5,7 @@
  */
 import { smallImageUrl, type CardImageSource } from "~/utils/cardImage";
 import { cardFinishes, defaultFinish, priceFor, type Finish } from "~/utils/price";
-import { CARD_TYPE_GROUPS, cardTypeGroup, type CardTypeGroup } from "./cardType";
+import { CARD_TYPE_GROUPS, cardTypeGroup, compareLandsFirst, type CardTypeGroup } from "./cardType";
 import { type DeckBoard } from "./checkDeck";
 
 /** The Card columns this file reads. */
@@ -137,13 +137,14 @@ export function matchesQuery(view: DeckCardView, query: string): boolean {
   return [view.name, view.typeLine, view.oracleText].some((field) => field?.toLowerCase().includes(needle));
 }
 
-export const DECK_SORTS = ["name", "manaValue", "price"] as const;
+export const DECK_SORTS = ["name", "manaValue", "price", "lands"] as const;
 export type DeckSort = (typeof DECK_SORTS)[number];
 
 export const DECK_SORT_LABELS: Record<DeckSort, string> = {
   name: "Name",
   manaValue: "Mana value",
   price: "Price (high to low)",
+  lands: "Lands first",
 };
 
 export function isDeckSort(value: unknown): value is DeckSort {
@@ -157,13 +158,23 @@ export function sortDeckEntries<T extends { view: DeckCardView }>(entries: T[], 
     name: byName,
     manaValue: (a, b) => a.view.manaValue - b.view.manaValue || byName(a, b),
     price: (a, b) => (b.view.priceCents ?? -1) - (a.view.priceCents ?? -1) || byName(a, b),
+    lands: (a, b) => compareLandsFirst(a.view.typeLine, b.view.typeLine) || byName(a, b),
   };
   return [...entries].sort(compare[sort]);
 }
 
-/** Entries split by card type in deck order, leaving out empty groups. */
-export function groupByType<T extends { view: DeckCardView }>(entries: T[]): { group: CardTypeGroup; entries: T[] }[] {
-  return CARD_TYPE_GROUPS.flatMap((group) => {
+/**
+ * Entries split by card type in deck order, leaving out empty groups. Sorted
+ * by lands, the Lands group moves to the front: otherwise the sort would do
+ * nothing you can see while cards are grouped by type.
+ */
+export function groupByType<T extends { view: DeckCardView }>(
+  entries: T[],
+  sort: DeckSort = "name",
+): { group: CardTypeGroup; entries: T[] }[] {
+  const order: CardTypeGroup[] =
+    sort === "lands" ? ["lands", ...CARD_TYPE_GROUPS.filter((group) => group !== "lands")] : [...CARD_TYPE_GROUPS];
+  return order.flatMap((group) => {
     const inGroup = entries.filter((entry) => entry.view.group === group);
     return inGroup.length > 0 ? [{ group, entries: inGroup }] : [];
   });

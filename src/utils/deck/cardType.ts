@@ -48,3 +48,12 @@ export function cardTypeGroup(typeLine: string | null): CardTypeGroup {
   }
   return "other";
 }
+
+/**
+ * Sorts lands ahead of everything else. A land here is whatever sits in the
+ * deck page's Lands section, so the deck and collection pages always agree.
+ */
+export function compareLandsFirst(a: string | null, b: string | null): number {
+  const rank = (typeLine: string | null) => (cardTypeGroup(typeLine) === "lands" ? 0 : 1);
+  return rank(a) - rank(b);
+}

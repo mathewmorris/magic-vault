@@ -1220,10 +1220,10 @@ function StackedCard({
   );
 }
 
-/** Stacks by type when grouped, by mana value otherwise (lands in their own stack). */
-function stacksFor<T extends Row>(rows: T[], grouped: boolean): { key: string; label: string; rows: T[] }[] {
+/** Stacks by type when grouped, by mana value otherwise (lands in their own stack, last unless sorted by lands). */
+function stacksFor<T extends Row>(rows: T[], grouped: boolean, sort: DeckSort): { key: string; label: string; rows: T[] }[] {
   if (grouped) {
-    return groupByType(rows).map(({ group, entries }) => ({
+    return groupByType(rows, sort).map(({ group, entries }) => ({
       key: group,
       label: CARD_TYPE_GROUP_LABELS[group],
       rows: entries,
@@ -1239,7 +1239,9 @@ function stacksFor<T extends Row>(rows: T[], grouped: boolean): { key: string; l
   const stacks = [...byCost.entries()]
     .sort(([a], [b]) => a - b)
     .map(([cost, inStack]) => ({ key: `mv${cost}`, label: cost === 7 ? "7+ mana" : `${cost} mana`, rows: inStack }));
-  return lands.length > 0 ? [...stacks, { key: "lands", label: "Lands", rows: lands }] : stacks;
+  if (lands.length === 0) return stacks;
+  const landStack = { key: "lands", label: "Lands", rows: lands };
+  return sort === "lands" ? [landStack, ...stacks] : [...stacks, landStack];
 }
 
 /**
@@ -1249,6 +1251,7 @@ function stacksFor<T extends Row>(rows: T[], grouped: boolean): { key: string; l
 function StackedBoard({
   rows,
   grouped,
+  sort,
   format,
   board,
   size,
@@ -1257,6 +1260,7 @@ function StackedBoard({
 }: {
   rows: Row[];
   grouped: boolean;
+  sort: DeckSort;
   format: string;
   board: DeckBoard;
   size: CardSize;
@@ -1265,7 +1269,7 @@ function StackedBoard({
 }) {
   return (
     <div className={`grid items-start gap-x-3 gap-y-6 ${STACK_GRID[size]}`}>
-      {stacksFor(rows, grouped).map((stack) => (
+      {stacksFor(rows, grouped, sort).map((stack) => (
         <div
           key={stack.key}
           id={grouped ? typeAnchor(board, stack.key) : undefined}
@@ -1559,7 +1563,7 @@ export default function DeckCardList({ cards, format, ownership, editable = true
   const navBoard: DeckBoard = shown.some((row) => row.board === "main") ? "main" : (shown[0]?.board ?? "main");
   const types: TypeJump[] =
     stacks && grouped
-      ? groupByType(shown.filter((row) => row.board === navBoard)).map(({ group, entries }) => ({
+      ? groupByType(shown.filter((row) => row.board === navBoard), sort).map(({ group, entries }) => ({
           id: typeAnchor(navBoard, group),
           label: CARD_TYPE_GROUP_LABELS[group],
           count: total(entries),
@@ -1763,6 +1767,7 @@ export default function DeckCardList({ cards, format, ownership, editable = true
               <StackedBoard
                 rows={boardRows}
                 grouped={grouped}
+                sort={sort}
                 format={format}
                 board={board}
                 size={size}
@@ -1771,7 +1776,7 @@ export default function DeckCardList({ cards, format, ownership, editable = true
               />
             ) : grouped && !(tightList && board === "commander") ? (
               <div className={tightList ? (types.length > 0 ? GROUP_COLUMNS_BESIDE_NAV : GROUP_COLUMNS) : "flex flex-col gap-3"}>
-                {groupByType(boardRows).map(({ group, entries }) => (
+                {groupByType(boardRows, sort).map(({ group, entries }) => (
                   <div
                     key={group}
                     id={typeAnchor(board, group)}

@@ -161,9 +161,31 @@ describe("sortDeckEntries", () => {
   test("by price, priciest first and unpriced last", () => {
     expect(sortDeckEntries([dragon, bolt, ring], "price").map((e) => e.view.id)).toEqual(["ring", "bolt", "dragon"]);
   });
+
+  test("lands first, then the rest, by name inside each part", () => {
+    const tower = entry({ id: "tower", name: "Command Tower", type_line: "Land" });
+    const forest = entry({ id: "forest", name: "Forest", type_line: "Basic Land — Forest" });
+    const seat = entry({ id: "seat", name: "Seat of the Synod", type_line: "Artifact Land" });
+
+    expect(sortDeckEntries([ring, seat, bolt, forest, tower], "lands").map((e) => e.view.id)).toEqual([
+      "tower",
+      "forest",
+      "seat",
+      "bolt",
+      "ring",
+    ]);
+  });
 });
 
 describe("groupByType", () => {
+  test("sorted by lands, the Lands group comes first and the rest keep their order", () => {
+    const land = entry({ id: "tower", name: "Command Tower", type_line: "Land" });
+    const elf = entry({ id: "elf", name: "Llanowar Elves", type_line: "Creature — Elf Druid" });
+    const bolt = entry({});
+
+    expect(groupByType([bolt, elf, land], "lands").map(({ group }) => group)).toEqual(["lands", "creatures", "instants"]);
+  });
+
   test("groups in deck order and skips empty groups", () => {
     const land = entry({ id: "tower", name: "Command Tower", type_line: "Land" });
     const elf = entry({ id: "elf", name: "Llanowar Elves", type_line: "Creature — Elf Druid" });
