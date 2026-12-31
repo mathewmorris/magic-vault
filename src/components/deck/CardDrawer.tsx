@@ -115,7 +115,7 @@ function StateIcon({ state }: { state: Slot["state"] }) {
   );
 }
 
-function SlotLine({ group }: { group: SlotGroup }) {
+function SlotLine({ group, ownSome }: { group: SlotGroup; ownSome: boolean }) {
   const { slot, count } = group;
   const times = count > 1 ? <span className="font-semibold">{count}× </span> : null;
   const look = STATE_LOOK[slot.state];
@@ -147,7 +147,9 @@ function SlotLine({ group }: { group: SlotGroup }) {
       where = slot.proposed ? `Going to ${slot.deckName}` : `In ${slot.deckName}`;
       break;
     case "missing":
-      what = "Not owned";
+      // You may own the card, with every copy already used elsewhere (say,
+      // this deck's sideboard): then it's not "not owned" (Mat, Dec 31).
+      what = ownSome ? "No free copy" : "Not owned";
       where = "Missing";
       break;
   }
@@ -199,6 +201,8 @@ export default function CardDrawer({ deckId, card, onClose, addMissing, deckCoun
     onSettled: () => {
       setSynced(true);
       void utils.copies.card.invalidate(input);
+      // The deck page's pills count from the same copies.
+      void utils.copies.deckRows.invalidate({ deckId });
     },
   });
   const syncRef = useRef(sync.mutate);
@@ -367,7 +371,7 @@ export default function CardDrawer({ deckId, card, onClose, addMissing, deckCoun
             <h3 className={sectionHeading}>This deck</h3>
             <ul className="flex flex-col gap-1.5" data-testid="drawer-slots">
               {groupSlots(data.slots).map((group, index) => (
-                <SlotLine key={index} group={group} />
+                <SlotLine key={index} group={group} ownSome={data.otherCopies.length > 0} />
               ))}
             </ul>
           </section>
@@ -387,7 +391,10 @@ export default function CardDrawer({ deckId, card, onClose, addMissing, deckCoun
                         ? copy.collectionName
                         : copy.where.proposed
                           ? `Going to ${copy.where.deckName}`
-                          : `In ${copy.where.deckName}`}
+                          : copy.where.deckId === deckId && copy.where.board
+                            ? // Another board of this deck: say which, not the deck's own name.
+                              `In this deck's ${(BOARD_NAMES[copy.where.board as DeckBoard] ?? copy.where.board).toLowerCase()}`
+                            : `In ${copy.where.deckName}`}
                     </span>
                   </li>
                 ))}

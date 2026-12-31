@@ -1,13 +1,17 @@
 import { type PrismaClient } from "@prisma/client";
 
 import { proposeForUser } from "~/server/copies/sync";
+import { ownershipKey } from "~/utils/deck/ownership";
 import { normalImageUrl } from "~/utils/cardImage";
 import { buildSlots, slotCounts, type ElsewhereCopy, type Slot, type SlotCopy } from "~/utils/copies/slots";
 
 type Db = PrismaClient;
 
 export type OtherCopy = SlotCopy & {
-  where: { kind: "free" } | { kind: "deck"; deckId: string; deckName: string; proposed: boolean };
+  where:
+    | { kind: "free" }
+    /** board: where the copy sits in that deck, when it's placed (not only proposed). */
+    | { kind: "deck"; deckId: string; deckName: string; proposed: boolean; board?: string };
 };
 
 export type CopyHistoryLine = {
@@ -108,35 +112,13 @@ export async function cardInDeck(
     proposal.placements.filter((p) => copyById.has(p.copyId)).map((p) => [p.copyId, p]),
   );
 
-  const here = copies.filter((copy) => copy.deckId === deck.id && (copy.board ?? "main") === input.board);
-  const proposedHere = copies.filter((copy) => {
-    const placement = proposedFor.get(copy.id);
-    return placement?.deckId === deck.id && placement.board === input.board && placement.cardId === input.cardId;
-  });
-  const elsewhere = copies.flatMap((copy): ElsewhereCopy[] => {
-    if (copy.deckId && copy.deckId !== deck.id) {
-      return [{ deckId: copy.deckId, deckName: copy.deck?.name ?? "another deck", proposed: false, copy: toSlotCopy(copy) }];
-    }
-    const placement = proposedFor.get(copy.id);
-    if (!copy.deckId && placement && placement.deckId !== deck.id) {
-      return [
-        {
-          deckId: placement.deckId,
-          deckName: deckName.get(placement.deckId) ?? "another deck",
-          proposed: true,
-          copy: toSlotCopy(copy),
-        },
-      ];
-    }
-    return [];
-  });
-
-  const slots = buildSlots({
-    count: entry.count,
-    proxies: entry.proxies,
-    here: here.map(toSlotCopy),
-    proposedHere: proposedHere.map(toSlotCopy),
-    elsewhere: elsewhere.filter((other) => !entry.exactPrinting || other.copy.cardId === input.cardId),
+  const slots = slotsForEntry({
+    deckId: deck.id,
+    entry: { cardId: input.cardId, board: input.board, ...entry },
+    copies,
+    proposedFor,
+    deckName,
+    toSlotCopy,
   });
 
   const inSlots = new Set(slots.flatMap((slot) => ("copy" in slot ? [slot.copy.copyId] : [])));
@@ -147,7 +129,13 @@ export async function cardInDeck(
       if (copy.deckId) {
         return {
           ...slotCopy,
-          where: { kind: "deck", deckId: copy.deckId, deckName: copy.deck?.name ?? "another deck", proposed: false },
+          where: {
+            kind: "deck",
+            deckId: copy.deckId,
+            deckName: copy.deck?.name ?? "another deck",
+            proposed: false,
+            board: copy.board ?? "main",
+          },
         };
       }
       const placement = proposedFor.get(copy.id);
@@ -196,4 +184,126 @@ export async function cardInDeck(
     otherCopies,
     history,
   };
+}
+
+type LiveCopy = {
+  id: string;
+  cardId: string;
+  deckId: string | null;
+  board: string | null;
+  deck: { name: string } | null;
+};
+
+/**
+ * One deck row's slots, from your copies of that card (any printing): the
+ * ones on this board first, then proxies, then free copies proposed here,
+ * then copies sitting in or proposed to another deck, then missing. The
+ * drawer and the deck page's pill both count from this, so they agree.
+ */
+export function slotsForEntry<C extends LiveCopy>(input: {
+  deckId: string;
+  entry: { cardId: string; board: string; count: number; proxies: number; exactPrinting: boolean };
+  copies: C[];
+  proposedFor: Map<string, { deckId: string; board: string; cardId: string }>;
+  deckName: Map<string, string>;
+  toSlotCopy: (copy: C) => SlotCopy;
+}): Slot[] {
+  const { deckId, entry, copies, proposedFor, deckName, toSlotCopy } = input;
+  const here = copies.filter((copy) => copy.deckId === deckId && (copy.board ?? "main") === entry.board);
+  const proposedHere = copies.filter((copy) => {
+    const placement = proposedFor.get(copy.id);
+    return placement?.deckId === deckId && placement.board === entry.board && placement.cardId === entry.cardId;
+  });
+  const elsewhere = copies.flatMap((copy): ElsewhereCopy[] => {
+    if (copy.deckId && copy.deckId !== deckId) {
+      return [{ deckId: copy.deckId, deckName: copy.deck?.name ?? "another deck", proposed: false, copy: toSlotCopy(copy) }];
+    }
+    const placement = proposedFor.get(copy.id);
+    if (!copy.deckId && placement && placement.deckId !== deckId) {
+      return [
+        {
+          deckId: placement.deckId,
+          deckName: deckName.get(placement.deckId) ?? "another deck",
+          proposed: true,
+          copy: toSlotCopy(copy),
+        },
+      ];
+    }
+    return [];
+  });
+  return buildSlots({
+    count: entry.count,
+    proxies: entry.proxies,
+    here: here.map(toSlotCopy),
+    proposedHere: proposedHere.map(toSlotCopy),
+    elsewhere: elsewhere.filter((other) => !entry.exactPrinting || other.copy.cardId === entry.cardId),
+  });
+}
+
+/** One deck row's numbers on the deck page: how many of its count are covered, and how many are missing. */
+export type RowSlots = { cardId: string; board: string; covered: number; missing: number };
+
+/**
+ * Every row of your deck, counted the way the drawer counts it, so the pill,
+ * its Add button and "Cards I need" match the drawer (Mat, Dec 31): a copy
+ * already used by another board of this deck doesn't count twice. Brings
+ * your copies in step with your collection first. Null when the deck isn't
+ * yours.
+ */
+export async function deckRowSlots(db: Db, userId: string, deckId: string): Promise<RowSlots[] | null> {
+  const deck = await db.deck.findFirst({
+    where: { id: deckId, userId, deletedAt: null },
+    select: {
+      id: true,
+      cardEntries: { select: { cardId: true, board: true, count: true, proxies: true, exactPrinting: true } },
+    },
+  });
+  if (!deck) return null;
+  if (deck.cardEntries.length === 0) return [];
+
+  const [copies, proposal] = await Promise.all([
+    db.cardCopy.findMany({
+      where: { userId, leftAt: null, collection: { deletedAt: null } },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, cardId: true, finish: true, deckId: true, board: true, deck: { select: { name: true } } },
+    }),
+    proposeForUser(db, userId),
+  ]);
+  const cardIds = [...new Set([...deck.cardEntries.map((entry) => entry.cardId), ...copies.map((copy) => copy.cardId)])];
+  const cards = await db.card.findMany({ where: { id: { in: cardIds } }, select: { id: true, oracle_id: true } });
+  const cardById = new Map(cards.map((card) => [card.id, card]));
+  const keyOf = (cardId: string) => {
+    const card = cardById.get(cardId);
+    return card ? ownershipKey(card) : `card:${cardId}`;
+  };
+  const byKey = new Map<string, typeof copies>();
+  for (const copy of copies) {
+    const key = keyOf(copy.cardId);
+    const list = byKey.get(key);
+    if (list) list.push(copy);
+    else byKey.set(key, [copy]);
+  }
+  const proposedFor = new Map(proposal.placements.map((p) => [p.copyId, p]));
+  const deckName = new Map(proposal.decks.map((d) => [d.deckId, d.name]));
+  const toSlotCopy = (copy: (typeof copies)[number]): SlotCopy => ({
+    copyId: copy.id,
+    cardId: copy.cardId,
+    setCode: null,
+    collectorNumber: null,
+    finish: copy.finish,
+    collectionName: "",
+  });
+
+  return deck.cardEntries.map((entry) => {
+    const slots = slotsForEntry({
+      deckId: deck.id,
+      entry,
+      copies: byKey.get(keyOf(entry.cardId)) ?? [],
+      proposedFor,
+      deckName,
+      toSlotCopy,
+    });
+    const missing = slotCounts(slots).missing;
+    return { cardId: entry.cardId, board: entry.board, covered: Math.max(0, entry.count) - missing, missing };
+  });
 }

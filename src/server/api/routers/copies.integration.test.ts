@@ -302,6 +302,46 @@ describe("copies procedures (integration)", () => {
     expect(await prisma.cardCopy.count({ where: { userId: me.id, deckId: blue.id } })).toBe(2);
   });
 
+  test("deck rows count like the drawer: a copy used by the sideboard isn't counted for the main deck", async () => {
+    const me = await createUser();
+    await addCard("fow-soa", "fow");
+    const binder = await createCollection(me.id, { name: "Binder" });
+    await prisma.cardsOnCollections.create({ data: { collectionId: binder.id, cardId: "fow-soa", count: 2 } });
+    const blue = await prisma.deck.create({ data: { name: "Blue Power", userId: me.id, built: true } });
+    await prisma.cardsOnDecks.createMany({
+      data: [
+        { deckId: blue.id, cardId: "fow-soa", board: "main", count: 2 },
+        { deckId: blue.id, cardId: "fow-soa", board: "side", count: 1 },
+      ],
+    });
+    const caller = callerFor(me.id);
+    await caller.copies.sync();
+    // One copy sits in the sideboard, the way Mat's did.
+    const [first] = await prisma.cardCopy.findMany({ where: { userId: me.id }, orderBy: { createdAt: "asc" } });
+    await prisma.cardCopy.update({ where: { id: first!.id }, data: { deckId: blue.id, board: "side" } });
+
+    const rows = await caller.copies.deckRows({ deckId: blue.id });
+    const byBoard = Object.fromEntries(rows.map((row) => [row.board, row]));
+    expect(byBoard.main).toMatchObject({ covered: 1, missing: 1 });
+    expect(byBoard.side).toMatchObject({ covered: 1, missing: 0 });
+
+    // The drawer says the same, and names the sideboard for the other copy.
+    const main = await caller.copies.card({ deckId: blue.id, cardId: "fow-soa", board: "main" });
+    expect(main.counts.missing).toBe(byBoard.main!.missing);
+    expect(main.otherCopies.map((copy) => copy.where)).toEqual([
+      expect.objectContaining({ kind: "deck", deckId: blue.id, board: "side" }),
+    ]);
+    const side = await caller.copies.card({ deckId: blue.id, cardId: "fow-soa", board: "side" });
+    expect(side.counts.missing).toBe(byBoard.side!.missing);
+  });
+
+  test("deck rows: only your own deck", async () => {
+    const me = await createUser();
+    const other = await createUser();
+    const theirs = await prisma.deck.create({ data: { name: "Theirs", userId: other.id } });
+    await expect(callerFor(me.id).copies.deckRows({ deckId: theirs.id })).rejects.toThrow("That deck isn't yours");
+  });
+
   test("someone else's undo does nothing to your copies", async () => {
     const me = await createUser();
     const someoneElse = await createUser();
