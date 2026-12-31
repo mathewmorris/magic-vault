@@ -201,6 +201,7 @@ function OwnedBadge({
   handlers: Handlers;
 }) {
   if (!entry) return null;
+  const proxies = Math.min(row.proxies, count);
   const covered = rowCovered(row, entry.owned, count, handlers.slotsFor);
   const className = `shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${
     covered === count
@@ -936,6 +937,7 @@ function NeedBadge({
   handlers: Handlers;
 }) {
   if (!entry) return null;
+  const proxies = Math.min(row.proxies, count);
   const need = count - rowCovered(row, entry.owned, count, handlers.slotsFor);
   const copies = isFeatureEnabled("deckCopies");
   if (need <= 0) {
@@ -1174,6 +1176,7 @@ function StackedCard({
   handlers?: Handlers;
 }) {
   const { view, count } = row;
+  const proxies = Math.min(row.proxies, count);
   const need = owned ? count - rowCovered(row, owned.owned, count, handlers?.slotsFor) : 0;
   // Where your copies are and how many are proxies (Reid's ask), on the card's strip too.
   const copies = isFeatureEnabled("deckCopies");
@@ -1549,24 +1552,22 @@ export default function DeckCardList({ cards, format, ownership, editable = true
   );
   // The drawer's count for a row, when there is one, for "Cards I need" and "Cards I have".
   const { slotsFor } = handlers;
-  const rowMissing = (row: Row) => {
-    const slots = slotsFor?.(row.view.id, row.board);
-    return slots ? Math.max(0, row.count - slots.covered) : undefined;
-  };
   // The ownership filter is part of the toolbar, which waits on the Stacked view's flag.
   const activeOwnFilter: OwnFilter = stacks && ownership.size > 0 ? ownFilter : "all";
-  const shown = useMemo(
-    () =>
-      sortDeckEntries(
+  const shown = useMemo(() => {
+    const rowMissing = (row: Row) => {
+      const slots = slotsFor?.(row.view.id, row.board);
+      return slots ? Math.max(0, row.count - slots.covered) : undefined;
+    };
+    return sortDeckEntries(
         rows.filter(
           (row) =>
             matchesQuery(row.view, query) &&
             passesOwnFilter(ownership.get(row.view.id), activeOwnFilter, rowMissing(row)),
         ),
         sort,
-      ),
-    [rows, query, sort, ownership, activeOwnFilter, slotsFor],
-  );
+      );
+  }, [rows, query, sort, ownership, activeOwnFilter, slotsFor]);
   const boards = boardsFor(
     format,
     rows.map((row) => row.board),
