@@ -1659,52 +1659,55 @@ export default function DeckCardList({ cards, format, ownership, editable = true
               ))}
             </select>
           )}
-          <div
-            className="inline-flex rounded-full border border-gray-300 p-0.5 dark:border-gray-700"
-            role="group"
-            aria-label="View"
-          >
-            {views.map((option) => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={view === option}
-                onClick={() => setView(option)}
-                className={`rounded-full px-3 py-1 text-sm font-medium transition ${
-                  view === option
-                    ? "bg-pink-600 text-white"
-                    : "text-gray-700 hover:text-pink-600 dark:text-gray-300 dark:hover:text-pink-300"
-                }`}
-              >
-                {DECK_VIEW_LABELS[option]}
-              </button>
-            ))}
-          </div>
-          {sized && (
+          {/* Together, so the size buttons never wrap onto a line of their own. */}
+          <div className="flex flex-wrap items-center gap-2">
             <div
               className="inline-flex rounded-full border border-gray-300 p-0.5 dark:border-gray-700"
               role="group"
-              aria-label="Card size"
+              aria-label="View"
             >
-              {CARD_SIZES.map((option) => (
+              {views.map((option) => (
                 <button
                   key={option}
                   type="button"
-                  aria-pressed={size === option}
-                  aria-label={CARD_SIZE_NAMES[option]}
-                  title={CARD_SIZE_NAMES[option]}
-                  onClick={() => setSize(option)}
-                  className={`rounded-full px-2.5 py-1 text-sm font-medium transition ${
-                    size === option
+                  aria-pressed={view === option}
+                  onClick={() => setView(option)}
+                  className={`rounded-full px-3 py-1 text-sm font-medium transition ${
+                    view === option
                       ? "bg-pink-600 text-white"
                       : "text-gray-700 hover:text-pink-600 dark:text-gray-300 dark:hover:text-pink-300"
                   }`}
                 >
-                  {CARD_SIZE_LABELS[option]}
+                  {DECK_VIEW_LABELS[option]}
                 </button>
               ))}
             </div>
-          )}
+            {sized && (
+              <div
+                className="inline-flex rounded-full border border-gray-300 p-0.5 dark:border-gray-700"
+                role="group"
+                aria-label="Card size"
+              >
+                {CARD_SIZES.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    aria-pressed={size === option}
+                    aria-label={CARD_SIZE_NAMES[option]}
+                    title={CARD_SIZE_NAMES[option]}
+                    onClick={() => setSize(option)}
+                    className={`rounded-full px-2.5 py-1 text-sm font-medium transition ${
+                      size === option
+                        ? "bg-pink-600 text-white"
+                        : "text-gray-700 hover:text-pink-600 dark:text-gray-300 dark:hover:text-pink-300"
+                    }`}
+                  >
+                    {CARD_SIZE_LABELS[option]}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
         {filtered && (
           <p className={`text-sm ${mutedText}`} aria-live="polite">

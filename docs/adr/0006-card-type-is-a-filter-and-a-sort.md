@@ -12,7 +12,7 @@ Mat, right after asking for a lands sort: "also need to filter/sort by card type
 
 **Sort: "Type".** It goes in the order of the deck page's sections, then by subtype, then by name. Elves sit together, and so do Auras.
 
-On a phone the deck's "Jump to" menu moved up beside "Group by type", so the filter doesn't add a line.
+On a phone the deck's "Jump to" menu moved up beside "Group by type", so the filter doesn't add a line. On a desktop the deck's view and size buttons now share a second line, which gives the search box its room back.
 
 **"Lands first" stays.** Type order ends with lands, like the deck page always has. Lands first is the one that puts them on top.
 
@@ -25,7 +25,7 @@ On a phone the deck's "Jump to" menu moved up beside "Group by type", so the fil
 - **Remember the filter like the sort.** Lost: the next deck would open with most of its cards missing.
 - **Sort by type, then straight to name.** Lost: decks start grouped by type and sorted by name, so picking Type would change nothing you can see.
 
-What we gave up: you can't pick two types at once, like instants and sorceries.
+What we gave up: you can't pick two types at once, like instants and sorceries. On a phone, the collection page's Art and Cards buttons move down a line.
 
 House rules behind it: run with the best option when no rule covers it, and keep changes small.
 
