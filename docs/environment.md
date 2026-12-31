@@ -27,7 +27,7 @@ Every setting the app reads. For local dev, copy `.env.example` to `.env.local` 
 
 Previews open with a Vercel login. Sign in as someone on the Vercel team (a free Pro Viewer seat is enough), then pick a test user. Everyone else lands on Vercel's login page. Why: [adr/0003](adr/0003-previews-open-with-a-vercel-login.md).
 
-> N.B. The lock is a setting on Vercel (Settings, Deployment Protection, Vercel Authentication), not code. Turn it off and every preview, old ones too, is open to anyone with the link. The Preview check goes red on the next PR if that happens.
+> N.B. The lock is a setting on Vercel (Settings, Deployment Protection, Vercel Authentication, on Standard Protection), not code. Turn it off and every preview, old ones too, is open to anyone with the link. The Preview check goes red on the next PR if that happens.
 
 > N.B. If you replace the automation key on Vercel, replace the `VERCEL_AUTOMATION_BYPASS_SECRET` secret on GitHub too, or the Preview check can't get in.
 

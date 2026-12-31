@@ -6,7 +6,7 @@ Dec 31, 2026. Mat asked for it: "since we have vercel pro, can we get reid a log
 Previews are test builds, so they're closed to strangers. On the free Vercel plan only one outside person could get in with a login, so we built our own door: a code for Mat, a code for Reid, a key for CI. With Vercel Pro, Reid gets a free seat, and the door is code we no longer need to own.
 
 ## What we picked
-Vercel's own login (Vercel Authentication), on previews only. Mat and Reid sign in to Vercel once and previews open. Everyone else gets Vercel's login page. The test-user picker stays.
+Vercel's own login (Vercel Authentication), with Vercel's Standard Protection. Mat and Reid sign in to Vercel once and previews open. Everyone else gets Vercel's login page. The test-user picker stays.
 
 > N.B. The lock is now a setting on Vercel, not code. Turn it off and every preview, old ones too, is open to anyone with the link. The Preview check asks a real preview as a stranger, and goes red if that ever happens.
 
@@ -19,8 +19,8 @@ Vercel's own login (Vercel Authentication), on previews only. Mat and Reid sign 
 - **Vercel's login.** Won: nothing to type, nothing to pay, and taking someone off the team closes the door.
 
 **What it covers**
-- **Vercel's Standard Protection.** Lost for now: it also locks production's own `vercel.app` deploy addresses, and nobody asked for that.
-- **Previews only.** Won: the live site doesn't change at all. Vercel labels this option "legacy", so it could go away one day.
+- **Previews only.** Lost: Vercel labels it "legacy", so it could go away one day.
+- **Vercel's Standard Protection.** Won: Mat turned it on. It's the one Vercel recommends. It covers every preview and production's `vercel.app` addresses too. The live site, magic-vault.mathewmorris.com, stays open to everyone.
 
 **How CI gets in**
 - **GitHub proves who it is, no stored key (Vercel's Trusted Sources).** Lost, though we wanted it. The proof has to be sent with every single request and Vercel documents no cookie for it. From a browser test, that would also send it to every other site a page loads from, like Scryfall.
@@ -40,7 +40,7 @@ House rules behind it: lock down access so only what needs it has it, never expo
 
 ## Look at it again when
 - Vercel gives Trusted Sources a cookie. Then CI needs no stored key.
-- Vercel drops the previews-only option.
+- Someone still uses the live site through a `vercel.app` address. They get Vercel's login now, and need magic-vault.mathewmorris.com instead.
 - Someone needs a preview who shouldn't see the other projects on the team.
 
 ## Mat's grade
