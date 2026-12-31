@@ -66,10 +66,29 @@ const OWN_FILTER_LABELS: Record<OwnFilter, string> = { all: "All cards", need: "
 const isOwnFilter = (value: unknown): value is OwnFilter => value === "all" || value === "need" || value === "have";
 
 /** Does a card pass the ownership filter? Cards with no ownership info only show under "All cards". */
-export function passesOwnFilter(entry: OwnershipEntry | undefined, filter: OwnFilter): boolean {
+export function passesOwnFilter(entry: OwnershipEntry | undefined, filter: OwnFilter, rowMissing?: number): boolean {
   if (filter === "all") return true;
   if (!entry) return false;
-  return filter === "need" ? entry.missing > 0 : entry.missing === 0;
+  // The drawer's count for this row, when there is one (see rowCovered).
+  const missing = rowMissing ?? entry.missing;
+  return filter === "need" ? missing > 0 : missing === 0;
+}
+
+/**
+ * How many of a row's copies are covered: its proxies plus the copies you
+ * own, or the drawer's count when there is one, so a copy used by another
+ * board of the deck isn't counted twice.
+ */
+export function rowCovered(
+  row: { view: { id: string }; board: DeckBoard; proxies: number },
+  owned: number,
+  count: number,
+  slotsFor?: Handlers["slotsFor"],
+): number {
+  const slots = slotsFor?.(row.view.id, row.board);
+  if (slots) return Math.max(0, Math.min(count, slots.covered));
+  const proxies = Math.min(row.proxies, count);
+  return proxies + Math.min(owned, count - proxies);
 }
 
 /** Where a type's section starts, for the type list to jump to. */
@@ -112,6 +131,13 @@ type Handlers = {
    * Opens the "Manage this card" drawer (issue 206, step 2). Given, the owned
    * pill opens the drawer instead of adding the missing copies.
    */
+  /**
+   * The drawer's count for a row (issue 206, Mat Dec 31): how many of its
+   * copies are covered, with a copy already used by another board of this
+   * deck left out. Given, the pill, its Add amount and "Cards I need" use it
+   * instead of everything you own.
+   */
+  slotsFor?: (cardId: string, board: DeckBoard) => { covered: number } | undefined;
   onManage?: (card: {
     cardId: string;
     name: string;
@@ -176,7 +202,7 @@ function OwnedBadge({
 }) {
   if (!entry) return null;
   const proxies = Math.min(row.proxies, count);
-  const covered = proxies + Math.min(entry.owned, count - proxies);
+  const covered = rowCovered(row, entry.owned, count, handlers.slotsFor);
   const className = `shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${
     covered === count
       ? "bg-green-50 text-green-700 dark:bg-green-950/50 dark:text-green-400"
@@ -912,7 +938,7 @@ function NeedBadge({
 }) {
   if (!entry) return null;
   const proxies = Math.min(row.proxies, count);
-  const need = count - proxies - Math.min(entry.owned, count - proxies);
+  const need = count - rowCovered(row, entry.owned, count, handlers.slotsFor);
   const copies = isFeatureEnabled("deckCopies");
   if (need <= 0) {
     // Hidden until the row is hovered on a screen with a mouse, so a long list stays calm.
@@ -1151,7 +1177,7 @@ function StackedCard({
 }) {
   const { view, count } = row;
   const proxies = Math.min(row.proxies, count);
-  const need = owned ? count - proxies - Math.min(owned.owned, count - proxies) : 0;
+  const need = owned ? count - rowCovered(row, owned.owned, count, handlers?.slotsFor) : 0;
   // Where your copies are and how many are proxies (Reid's ask), on the card's strip too.
   const copies = isFeatureEnabled("deckCopies");
   const canAddMissing = need > 0 && Boolean(handlers?.onAddMissing ?? handlers?.onManage);
@@ -1524,20 +1550,24 @@ export default function DeckCardList({ cards, format, ownership, editable = true
       })),
     [cards],
   );
+  // The drawer's count for a row, when there is one, for "Cards I need" and "Cards I have".
+  const { slotsFor } = handlers;
   // The ownership filter is part of the toolbar, which waits on the Stacked view's flag.
   const activeOwnFilter: OwnFilter = stacks && ownership.size > 0 ? ownFilter : "all";
-  const shown = useMemo(
-    () =>
-      sortDeckEntries(
+  const shown = useMemo(() => {
+    const rowMissing = (row: Row) => {
+      const slots = slotsFor?.(row.view.id, row.board);
+      return slots ? Math.max(0, row.count - slots.covered) : undefined;
+    };
+    return sortDeckEntries(
         rows.filter(
           (row) =>
             matchesQuery(row.view, query) &&
-            passesOwnFilter(ownership.get(row.view.id), activeOwnFilter),
+            passesOwnFilter(ownership.get(row.view.id), activeOwnFilter, rowMissing(row)),
         ),
         sort,
-      ),
-    [rows, query, sort, ownership, activeOwnFilter],
-  );
+      );
+  }, [rows, query, sort, ownership, activeOwnFilter, slotsFor]);
   const boards = boardsFor(
     format,
     rows.map((row) => row.board),

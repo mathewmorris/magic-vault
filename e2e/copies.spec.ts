@@ -449,6 +449,58 @@ test("taking a card from 4 down to 1 sends the other 3 copies back to the collec
   }
 });
 
+test("a copy used by the sideboard isn't counted again for the main deck's pill", async ({ page }) => {
+  // Mat, Dec 31: Force of Will in Blue Power, 11 main and 1 sideboard. The
+  // pill said "own 11 of 11" and Add offered 5 instead of 6, while the
+  // drawer showed one missing, because the pill counted every copy he owns
+  // for each board. Here: own 2, the main deck takes both, so the sideboard
+  // is short one, and its pill has to say so.
+  await signIn(page, USER);
+  const request = page.request;
+
+  const card = await pickCard(request);
+  test.skip(!card, `${USER} already owns every card this test can use`);
+  const collection = await mutate<{ id: string }>(request, "collection.create", {
+    name: COLLECTION_NAME,
+    cards: [card!.id, card!.id],
+  });
+  const deck = await mutate<{ id: string }>(request, "deck.create", { name: deckNameFor(card!.name), format: "modern" });
+
+  try {
+    await mutate(request, "deck.setCount", { deckId: deck.id, cardId: card!.id, board: "main", count: 2 });
+    await mutate(request, "deck.setCount", { deckId: deck.id, cardId: card!.id, board: "side", count: 1 });
+    await mutate(request, "deck.setBuilt", { id: deck.id, built: true });
+
+    for (const size of [
+      { name: "desktop", width: 1280, height: 900 },
+      { name: "phone", width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize({ width: size.width, height: size.height });
+      await page.goto(`/deck/${deck.id}`);
+      const main = page.locator('section[aria-label="Main deck"]').getByRole("button", { name: `Manage ${card!.name}` }).first();
+      const side = page.locator('section[aria-label="Sideboard"]').getByRole("button", { name: `Manage ${card!.name}` }).first();
+      await expect(main).toHaveText("own 2 of 2");
+      await expect(side).toHaveText("own 0 of 1");
+
+      // The drawer agrees: one missing, and the Add offers 1.
+      await side.click();
+      const drawer = page.getByRole("dialog", { name: `Manage: ${card!.name}` });
+      await expect(drawer.getByTestId("drawer-strip").getByText("Missing")).toHaveCount(1);
+      await expect(drawer.getByTestId("drawer-slots")).toContainText("No free copy");
+      // The 2 copies the main deck uses are named by board, not by this deck's own name.
+      await expect(drawer.getByTestId("drawer-other-copies")).toContainText("this deck's main deck");
+      await expect(drawer.getByTestId("drawer-other-copies")).not.toContainText(deckNameFor(card!.name));
+      const add = drawer.getByRole("button", { name: `Add 1 ${card!.name} to ${COLLECTION_NAME}` });
+      if ((await page.getByLabel("Collection for missing cards").count()) > 0) await expect(add).toBeVisible();
+      await shot(page, `pill-sideboard-${size.name}`);
+      await drawer.getByRole("button", { name: "Close" }).click();
+    }
+  } finally {
+    await mutate(request, "deck.softDelete", { deckId: deck.id });
+    await mutate(request, "collection.softDelete", { collectionId: collection.id });
+  }
+});
+
 async function settled(drawer: Locator) {
   await drawer.evaluate(async (element) => {
     await Promise.all(element.getAnimations().map((animation) => animation.finished));

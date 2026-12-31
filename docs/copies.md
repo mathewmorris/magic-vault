@@ -50,6 +50,8 @@ N.B. The drawer updates in place when the server answers (Mat on PR 215): it onl
 
 N.B. Taking a card down in a deck (4 to 1, or out entirely) sends the copies the deck no longer asks for back to the collection, newest first, each with a "Came out of [deck]" line in its history. It happens on the next sync, which runs before the drawer or the review reads anything. A deleted deck keeps its copies so recovering it brings them back (Mat on PR 215).
 
+N.B. With copy tracking on, the owned pill under each card counts like the drawer (Mat, Dec 31): a copy already used by another board of the deck doesn't count again. Its Add button offers what the drawer shows missing, and the "Cards I need" filter follows it too. See ADR 0003. The deck header's "Own X of Y" and the deck tiles still use the older count.
+
 ## Data
 
 - `CardCopy`: user, collection, printing (`cardId`), finish, condition, language, the deck and board it sits in (if any), and `leftAt`.

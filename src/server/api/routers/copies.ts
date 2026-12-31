@@ -2,7 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
-import { cardInDeck } from "~/server/copies/card";
+import { cardInDeck, deckRowSlots } from "~/server/copies/card";
 import { applyPlacements, placementReview, undoPlacements } from "~/server/copies/placements";
 import { proposeForUser, syncCopies } from "~/server/copies/sync";
 import { DECK_BOARDS } from "~/utils/deck/checkDeck";
@@ -60,6 +60,16 @@ export const copiesRouter = createTRPCRouter({
       if (!card) throw new TRPCError({ code: "NOT_FOUND", message: "That card isn't in your deck" });
       return card;
     }),
+
+  // Every row of your deck, counted the way the drawer counts it, for the
+  // deck page's pills and Add buttons (Mat, Dec 31). Syncs first, so a copy
+  // you just added counts straight away.
+  deckRows: protectedProcedure.input(z.object({ deckId: z.string().min(1) })).query(async ({ ctx, input }) => {
+    assertCopyTracking();
+    await syncCopies(ctx.prisma, ctx.session.user.id);
+    // Someone else's deck, or one just deleted, has no rows here: the page keeps its own count.
+    return deckRowSlots(ctx.prisma, ctx.session.user.id, input.deckId);
+  }),
 
   // Where your free copies would go in your decks, deck by deck, for you to
   // review before anything moves (step 2b).

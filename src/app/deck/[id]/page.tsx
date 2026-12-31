@@ -91,6 +91,7 @@ export default function DeckPage() {
       utils.deck.getById.invalidate({ id }),
       utils.deck.ownership.invalidate({ deckId: id }),
       utils.deck.getAll.invalidate(),
+      utils.copies.deckRows.invalidate({ deckId: id }),
     ]);
   }
 
@@ -213,6 +214,26 @@ export default function DeckPage() {
   const deckCopies = isFeatureEnabled("deckCopies");
   // Real copies (issue 206, step 2): the owned pill opens the Manage drawer.
   const copyTracking = isFeatureEnabled("copyTracking");
+  // The drawer's count for every row, so the pill and its Add amount match
+  // the drawer (Mat, Dec 31): a copy used by another board isn't counted twice.
+  const rowSlotsQuery = api.copies.deckRows.useQuery(
+    { deckId: id },
+    { enabled: copyTracking && id !== "" && deckQuery.data?.isOwner === true, retry: shouldRetry },
+  );
+  const rowSlots = useMemo(
+    () => new Map((rowSlotsQuery.data ?? []).map((row) => [`${row.cardId}|${row.board}`, row])),
+    [rowSlotsQuery.data],
+  );
+  // Anything that changes what you own (the add panel, +1, the drawer) refetches
+  // ownership; the drawer's count follows it.
+  const ownershipUpdatedAt = ownershipQuery.dataUpdatedAt;
+  useEffect(() => {
+    if (copyTracking && ownershipUpdatedAt > 0) void utils.copies.deckRows.invalidate({ deckId: id });
+  }, [copyTracking, ownershipUpdatedAt, id, utils]);
+  const slotsFor = useMemo(
+    () => (rowSlotsQuery.data ? (cardId: string, board: DeckBoard) => rowSlots.get(`${cardId}|${board}`) : undefined),
+    [rowSlotsQuery.data, rowSlots],
+  );
   const [managing, setManaging] = useState<ManagedCard | null>(null);
   // The managed card's row as the deck has it now, so the drawer follows -1 and +1.
   const managingEntry = managing
@@ -259,6 +280,7 @@ export default function DeckPage() {
     try {
       const { collectionName } = await collectionTarget.add(target, [card]);
       toast.success(`Added ${card.quantity} ${card.name} to ${collectionName}.`);
+      void utils.copies.deckRows.invalidate({ deckId: id });
       return true;
     } catch (error) {
       toast.error(mutationErrorMessage(`add ${card.name} to your collection`, error));
@@ -844,6 +866,7 @@ export default function DeckPage() {
                   cards={deck.cards}
                   format={deck.format}
                   ownership={ownershipByCardId}
+                  slotsFor={copyTracking && isOwner ? slotsFor : undefined}
                   editable={editable}
                   disabled={moveCard.isLoading || switchPrinting.isLoading}
                   onIncrement={(cardId, board) => addCard.mutate({ deckId: deck.id, cardId, board })}
